@@ -1,0 +1,46 @@
+# Development subset for the ingest: the songs it downloads when --all is not passed.
+# One song per line as zetarakuId<TAB>title. zetarakuId alone is not unique (standard and DX versions share it),
+# but the pair is unique across songs.json. Blank lines and lines starting with # are ignored.
+#
+# These cover what songs.json shows: chart counts, naming and identity edge cases, dates and levels.
+# Still to cover from the first run's report: an ogg track, a track with no &demo_seek, the longest track,
+# a chart with &feat_ext, and the song of your 600-note chart. Swap any line below for them.
+
+# five charts (Re:Master); ASCII title
+only my railgun	only my railgun
+# Japanese title with romanized form, aliases and designer
+おじゃま虫	おじゃま虫
+# standard version: shares its zetarakuId with the DX version
+君の知らない物語	君の知らない物語
+# DX version: same zetarakuId, title ends in [DX], different charts
+君の知らない物語	君の知らない物語 [DX]
+# utage chart; zetaraku also lists it as the removed (宴) Love You, which songs:build merges into this entry
+[協]Love You	[協] Love You
+# no releaseDate
+Bring it on	Bring it on
+# symbol-only title
+∀	∀
+# zetarakuId contains a slash
+1/3の純情な感情	13の純情な感情
+# fullwidth Latin title
+ｉｓｏｐｈｏｔｅ	ｉｓｏｐｈｏｔｅ
+# longest title
+False Amber (from the Black Bazaar, Or by A Kervan Trader from the Lands Afar, Or Buried Beneath the Shifting Sands That Lead Everywhere but Nowhere)	False Amber (from the Black Bazaar, Or by A Kervan Trader from the Lands Afar, Or Buried Beneath the Shifting Sands That Lead Everywhere but Nowhere)
+# typographic quotes and parentheses
+Signs Of Love (“Never More” ver.)	Signs Of Love (“Never More” ver.)
+# oldest release date
+BaBan!! －甘い罠－	BaBan!! －甘い罠－
+# newest release date
+Usagi Flap	Usagi Flap
+# a level 15 chart
+PANDORA PARADOXXX	PANDORA PARADOXXX
+# uncertain level (?)
+[X]人マニア	[X] 人マニア
+# plain case: four charts, ASCII title, no aliases
+-OutsideR:RequieM-	-OutsideRRequieM-
+# wildcard from 2014: widens the chance of an ogg track, a missing demo_seek or a long chart
+患部で止まってすぐ溶ける～狂気の優曇華院	患部で止まってすぐ溶ける～狂気の優曇華院 [DX]
+# wildcard from 2019: widens the chance of an ogg track, a missing demo_seek or a long chart
+メルティランドナイトメア	メルティランドナイトメア
+# wildcard from 2023: widens the chance of an ogg track, a missing demo_seek or a long chart
+つるぺったん	つるぺったん

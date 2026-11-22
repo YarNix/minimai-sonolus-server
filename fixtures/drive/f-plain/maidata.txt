@@ -1,0 +1,15 @@
+&title=Plain Song
+&genre=Test Genre
+&wholebpm=120
+&demo_seek=12.5
+&des=Song Designer
+&des_5=Master Maker
+&lv_2=2
+&lv_3=5
+&lv_4=8+
+&lv_5=11
+&first=0.25
+&inote_2=(120){4}1,2,3,4,
+&inote_3=(120){4}1,2,3,4,
+&inote_4=(120){4}1,2,3,4,
+&inote_5=(120){4}1h[4:1],

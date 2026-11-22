@@ -1,0 +1,32 @@
+{
+ "songs": [
+  {
+   "songId": "Plain Song", "title": "Plain Song", "category": "Test Category", "bpm": 121, "version": "Version One",
+   "sheets": [
+    { "type": "std", "difficulty": "basic", "level": "2", "internalLevelValue": 2, "version": "Version One", "regions": { "jp": true, "intl": true, "usa": true, "cn": false } },
+    { "type": "std", "difficulty": "advanced", "level": "5", "internalLevelValue": 5, "version": "Version One", "regions": { "jp": true, "intl": true, "usa": true, "cn": false } },
+    { "type": "std", "difficulty": "expert", "level": "8+", "internalLevelValue": 8.7, "version": "Version One", "regions": { "jp": true, "intl": true, "usa": true, "cn": false } },
+    { "type": "std", "difficulty": "master", "level": "11", "internalLevel": "11.4", "internalLevelValue": 11.4, "version": "Version One", "regions": { "jp": true, "intl": true, "usa": true, "cn": false } }
+   ]
+  },
+  {
+   "songId": "おぐ", "title": "おぐ", "category": "Test Category", "bpm": null, "version": "Version Two",
+   "sheets": [
+    { "type": "dx", "difficulty": "basic", "level": "3", "internalLevelValue": 3, "version": "Version Two", "regions": { "jp": true, "intl": false, "usa": false, "cn": false } },
+    { "type": "dx", "difficulty": "advanced", "level": "6", "internalLevelValue": 6.2, "version": "Version Two", "regions": { "jp": true, "intl": false, "usa": false, "cn": false } }
+   ]
+  },
+  {
+   "songId": "(宴) Shared", "title": "(宴) Shared", "category": "宴会場", "bpm": null, "version": "Version One",
+   "sheets": [{ "type": "utage", "difficulty": "【宴】", "level": "*", "internalLevelValue": 0 }]
+  },
+  {
+   "songId": "[協]Shared", "title": "[協]Shared", "category": "宴会場", "bpm": null, "version": "Version Two",
+   "sheets": [{ "type": "utage", "difficulty": "【協】", "level": "12?", "internalLevelValue": 12 }]
+  }
+ ],
+ "versions": [
+  { "version": "Version One", "abbr": "One (壱)" },
+  { "version": "Version Two", "abbr": "Two+ (弐)" }
+ ]
+}

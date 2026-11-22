@@ -1,0 +1,74 @@
+[
+ {
+  "id": "f-plain",
+  "zetarakuId": "Plain Song",
+  "title": "Plain Song",
+  "artist": "Artist A",
+  "designer": "Zed",
+  "releaseDate": "2020-01-01",
+  "levels": [
+   "2",
+   "5",
+   "8+",
+   "11"
+  ],
+  "communityNames": [
+   "Plain",
+   "PS"
+  ]
+ },
+ {
+  "id": "f-ogg",
+  "zetarakuId": "おぐ",
+  "title": "おぐ",
+  "artist": "Artist B",
+  "releaseDate": "2024-06-01",
+  "levels": [
+   "3",
+   "6"
+  ],
+  "romanizedTitle": "ogu",
+  "romanizedArtist": "Artist B"
+ },
+ {
+  "id": "f-shared",
+  "zetarakuId": "(宴) Shared",
+  "title": "[協] Shared",
+  "artist": "Artist C",
+  "releaseDate": "2017-12-05",
+  "levels": [
+   "*"
+  ]
+ },
+ {
+  "id": "f-shared",
+  "zetarakuId": "[協]Shared",
+  "title": "[協] Shared",
+  "artist": "Artist C",
+  "releaseDate": "2023-09-14",
+  "levels": [
+   "12?"
+  ]
+ },
+ {
+  "id": "f-nocover",
+  "zetarakuId": "No Cover",
+  "title": "No Cover",
+  "artist": "Artist D",
+  "levels": [
+   "1"
+  ]
+ },
+ {
+  "id": "f-guess",
+  "zetarakuId": "Guess",
+  "title": "Guess",
+  "artist": "Artist E",
+  "designer": "Zed",
+  "releaseDate": "2021-03-03",
+  "levels": [
+   "4",
+   "7"
+  ]
+ }
+]

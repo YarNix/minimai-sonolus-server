@@ -1,0 +1,5 @@
+&title=Ogg Song
+&lv_2=3
+&lv_3=6
+&inote_2=(120){4}1,
+&inote_3=(120){4}2,

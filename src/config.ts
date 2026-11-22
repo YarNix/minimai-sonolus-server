@@ -85,7 +85,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
         songsJson: resolve(env.SONGS_JSON ?? './data/songs.json'),
         zetarakuJson: resolve(env.ZETARAKU_JSON ?? './data/zetaraku.json'),
         aliasesTsv: resolve(env.ALIASES_TSV ?? './data/aliases.tsv'),
-        devSongs: resolve(env.DEV_SONGS ?? './dev-songs.txt'),
+        devSongs: resolve(env.DEV_SONGS ?? './fixtures/dev-songs.txt'),
         drive: env.DRIVE ?? 'auto',
         driveRoot: env.DRIVE_ROOT || undefined,
         adminToken: env.ADMIN_TOKEN || undefined,
