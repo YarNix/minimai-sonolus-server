@@ -4,7 +4,7 @@ import type { BuildRequest, Kind } from './keys.js'
 
 export type Built = { body: Buffer; contentType: string }
 export type Builders = Record<Kind, (request: BuildRequest) => Promise<Built>>
-/** `bpm` is the song's, for the count-in of a maidata without `&wholebpm`. */
+/** `bpm` is the song's, for the count-in; `&wholebpm` only without it. */
 export type Converter = (maidata: string, inote: number, bpm?: number) => Promise<Buffer>
 
 export class NotImplementedError extends Error {}
