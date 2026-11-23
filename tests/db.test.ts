@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, describe, it } from 'node:test'
+
+import type { Catalog, Chart } from '../src/catalog/schema.js'
+import { loadConfig } from '../src/config.js'
+import { type Database, openDatabase } from '../src/db/database.js'
+import { boardsOf, openBoard, recordLevels } from '../src/db/levels.js'
+import { loadMigrations, migrate, splitStatements } from '../src/db/migrations.js'
+import { dataKeysBySha1, loadResources, saveResource, saveResources } from '../src/db/resources.js'
+import { boardForPlay } from '../src/db/results.js'
+import { DbSessions } from '../src/db/sessions.js'
+import { dataKey } from '../src/files/keys.js'
+import { ResourceIndex } from '../src/files/route.js'
+import { runIngest } from '../src/ingest/run.js'
+import { diffVersions, versionsOfCatalog } from '../src/ingest/versions.js'
+import { sweepFiles } from '../src/files/sweep.js'
+import { MemoryStore } from '../src/storage/memoryStore.js'
+import { FIXTURES, fixtureDrive, ingestSample } from './support.js'
+
+const { catalog } = await ingestSample()
+const built = catalog.songs.flatMap((s) => s.charts).filter((c) => c.notesHash)
+
+/** The catalog with `change` applied to a copy of the chart named `name`. */
+const changed = (from: Catalog, name: string, change: (chart: Chart) => void): Catalog => {
+    const copy = structuredClone(from)
+    change(copy.songs.flatMap((s) => s.charts).find((c) => c.name === name)!)
+    return copy
+}
+
+// PGlite in memory, or a real server: TEST_DATABASE_URL names a database the tests may empty (all its tables go).
+const TEST_URL = process.env.TEST_DATABASE_URL
+const empty = async () => {
+    const db = await openDatabase(TEST_URL ?? 'pglite:memory')
+    if (TEST_URL) await db.exec(`drop schema if exists supabase_migrations cascade; drop view if exists watchable_replays; drop table if exists best_scores, replays, pending_uploads, leaderboards, sessions, players, levels, songs, resources cascade`)
+    return db
+}
+const fresh = async () => {
+    const db = await empty()
+    await migrate(db)
+    return db
+}
+
+describe('migrations', () => {
+    const history = (db: Database) => db.query<{ version: string; name: string }>('select version, name from supabase_migrations.schema_migrations order by version')
+
+    it('apply once, then nothing, recorded where the Supabase CLI looks', async () => {
+        const db = await empty()
+        const files = await loadMigrations()
+        assert.deepEqual(await migrate(db), files.map((m) => m.version))
+        assert.deepEqual(await migrate(db), [])
+        assert.deepEqual(await history(db), files.map(({ version, name }) => ({ version, name })))
+        const tables = await db.query<{ tablename: string; rowsecurity: boolean }>(`select tablename, rowsecurity from pg_tables where schemaname = 'public'`)
+        assert.equal(tables.length, 9)
+        assert.ok(tables.every((t) => t.rowsecurity), 'row-level security on every table')
+        await db.close()
+    })
+    it('skip the files the CLI applied', async () => {
+        const db = await empty()
+        const [first, ...rest] = await loadMigrations()
+        // As `supabase db push` does: the file's statements, then its row in the record.
+        for (const statement of splitStatements(first!.sql)) await db.query(statement)
+        await db.exec(`create schema supabase_migrations; create table supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text)`)
+        await db.query('insert into supabase_migrations.schema_migrations (version, name) values ($1, $2)', [first!.version, first!.name])
+        assert.deepEqual(await migrate(db), rest.map((m) => m.version))
+        await db.close()
+    })
+    it('refuse a file not named <version>_<name>.sql', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'migrations-'))
+        await writeFile(join(dir, 'tables.sql'), 'select 1;')
+        await assert.rejects(loadMigrations(dir), /<version>_<name>\.sql/)
+    })
+})
+
+const RULES = catalog.scoreRules!
+const songOf = (chart: Chart) => catalog.songs.find((s) => s.charts.includes(chart))!
+const keyOf = (chart: Chart) => dataKey(songOf(chart), chart)
+/** A resources row for a level's data, as ingest stores it. */
+const storeData = (db: Database, chart: Chart) => saveResources(db, [{ kind: 'level_data', key: keyOf(chart), size: 1, sha1: 'a'.repeat(40) }])
+/** A play uploaded on the level's notes: its board, as the upload finds or creates it. */
+const play = (db: Database, chart: Chart, notesHash = chart.notesHash!, rules = RULES) =>
+    db.transaction((tx) => boardForPlay(tx, chart.name, notesHash, rules, chart.notes!))
+const count = async (db: Database, table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`))[0]!.n
+
+describe('songs and levels', () => {
+    it('records every song and level, a data key only once its data is stored, and creates no board', async () => {
+        const db = await fresh()
+        await recordLevels(db, catalog)
+        assert.equal(await count(db, 'songs'), catalog.songs.length)
+        assert.equal(await count(db, 'levels'), catalog.songs.flatMap((s) => s.charts).length, 'every level named, built or not')
+        assert.equal(await count(db, 'leaderboards'), 0, 'boards come from plays')
+        const level = async () => (await db.query<{ data_key: string | null }>('select data_key from levels where name = $1', [built[0]!.name]))[0]!
+        assert.equal((await level()).data_key, null)
+        await storeData(db, built[0]!)
+        await recordLevels(db, catalog)
+        assert.equal((await level()).data_key, keyOf(built[0]!))
+        const song = (await db.query<{ bgm_key: string }>('select bgm_key from songs where song_key = $1', [songOf(built[0]!).songKey]))[0]!
+        assert.match(song.bgm_key, /^[0-9a-f]{40}$/)
+        await db.close()
+    })
+    it('never writes an override or hidden', async () => {
+        const db = await fresh()
+        await storeData(db, built[0]!)
+        await recordLevels(db, catalog)
+        await db.query('update levels set data_key_override = $1 where name = $2', [keyOf(built[0]!), built[0]!.name])
+        await db.query('update songs set hidden = true')
+        await recordLevels(db, catalog)
+        assert.equal((await db.query<{ o: string }>('select data_key_override as o from levels where name = $1', [built[0]!.name]))[0]!.o, keyOf(built[0]!))
+        assert.equal((await db.query('select 1 from songs where not hidden')).length, 0)
+        await db.close()
+    })
+    it('rolls back the whole record when a write fails', async () => {
+        const db = await fresh()
+        await assert.rejects(recordLevels(db, changed(catalog, built[0]!.name, (c) => (c.slot = Number.NaN))))
+        assert.equal(await count(db, 'songs'), 0)
+        await db.close()
+    })
+})
+
+describe('boards', () => {
+    let db: Database
+    before(async () => {
+        db = await fresh()
+        await recordLevels(db, catalog)
+    })
+    after(() => db.close())
+    const [first, second, third] = built
+
+    it('are created by the first play, and used by the next', async () => {
+        const board = await play(db, first!)
+        assert.equal(await play(db, first!), board)
+        assert.deepEqual((await boardsOf(db, first!.name)).map((b) => [b.id, b.archived]), [[board, false]])
+    })
+    it('stay put when the same catalog is recorded again, or only the served data changed', async () => {
+        assert.deepEqual(await recordLevels(db, catalog), { archived: [], reopened: [] })
+        assert.deepEqual(await recordLevels(db, changed(catalog, first!.name, (c) => (c.contentHash = 'f'.repeat(40)))), { archived: [], reopened: [] })
+    })
+    it('are archived when the notes change, and no new one is made until a play', async () => {
+        const next = changed(catalog, first!.name, (c) => (c.notesHash = 'a'.repeat(40)))
+        assert.deepEqual(await recordLevels(db, next), { archived: [first!.name], reopened: [] })
+        assert.equal(await openBoard(db, first!.name), undefined)
+        const board = await play(db, first!, 'a'.repeat(40))
+        assert.deepEqual((await boardsOf(db, first!.name)).map((b) => b.archived), [true, false])
+        assert.equal((await openBoard(db, first!.name))?.id, board)
+    })
+    it('reopen the earlier board when the notes change back, its scores with it', async () => {
+        const [earlier] = await boardsOf(db, first!.name)
+        assert.deepEqual(await recordLevels(db, catalog), { archived: [first!.name], reopened: [first!.name] })
+        assert.equal((await openBoard(db, first!.name))?.id, earlier!.id)
+    })
+    it('are archived by new scoring rules; the next play makes a board under them', async () => {
+        await play(db, second!)
+        const settled = await recordLevels(db, { ...catalog, scoreRules: 'next-rules' })
+        assert.deepEqual(settled.archived.sort(), [first!.name, second!.name].sort())
+        const board = await play(db, second!, second!.notesHash, 'next-rules')
+        assert.deepEqual([(await openBoard(db, second!.name))?.id, (await openBoard(db, second!.name))?.scoreRules], [board, 'next-rules'])
+        // Back on the old rules, the old boards reopen.
+        assert.deepEqual((await recordLevels(db, catalog)).reopened.sort(), [first!.name, second!.name].sort())
+    })
+    it('are archived by a play on notes the level serves now, when ingest has not settled them yet', async () => {
+        const open = (await openBoard(db, second!.name))!
+        const board = await play(db, second!, 'b'.repeat(40))
+        assert.notEqual(board, open.id)
+        assert.equal((await boardsOf(db, second!.name)).find((b) => b.id === open.id)?.archived, true)
+        await recordLevels(db, catalog)
+    })
+    it('are archived when the level stops building', async () => {
+        assert.deepEqual((await recordLevels(db, changed(catalog, first!.name, (c) => (c.unbuildable = 'broken')))).archived, [first!.name])
+        await recordLevels(db, catalog)
+    })
+    it('of a level with overridden data are left alone', async () => {
+        await storeData(db, first!)
+        await db.query('update levels set data_key_override = $1 where name = $2', [keyOf(first!), first!.name])
+        const open = await openBoard(db, first!.name)
+        assert.deepEqual(await recordLevels(db, changed(catalog, first!.name, (c) => (c.notesHash = 'c'.repeat(40)))), { archived: [], reopened: [] })
+        assert.equal((await openBoard(db, first!.name))?.id, open?.id)
+        await db.query('update levels set data_key_override = null where name = $1', [first!.name])
+    })
+    it('end up one per notes and rules when two first plays race', async () => {
+        const [a, b] = await Promise.all([play(db, third!), play(db, third!)])
+        assert.equal(a, b)
+        assert.equal((await boardsOf(db, third!.name)).length, 1)
+    })
+})
+
+describe('resources', () => {
+    it("bring every file's hash back after a restart, and are written only when new or changed", async () => {
+        const db = await fresh()
+        const saved: string[] = []
+        const index = new ResourceIndex((entry) => (saved.push(entry.key), void saveResource(db, entry)))
+        index.record('level_cover', 'k1', Buffer.from('cover'))
+        index.record('level_cover', 'k1', Buffer.from('cover'))
+        index.record('level_data', 'k2', Buffer.from('data'))
+        assert.deepEqual(saved, ['k1', 'k2'])
+        await new Promise((r) => setTimeout(r, 50))
+
+        const restarted = new ResourceIndex()
+        restarted.load(await loadResources(db))
+        assert.equal(restarted.sha1('level_cover', 'k1'), index.sha1('level_cover', 'k1'))
+        assert.match(restarted.sha1('level_cover', 'k1') ?? '', /^[0-9a-f]{40}$/)
+        assert.equal(restarted.sha1('level_data', 'k2'), index.sha1('level_data', 'k2'))
+        // Level data is found by its hash, and two keys may share one.
+        await saveResources(db, [{ kind: 'level_data', key: 'k3', size: 4, sha1: index.sha1('level_data', 'k2')! }])
+        assert.deepEqual((await dataKeysBySha1(db, index.sha1('level_data', 'k2')!)).sort(), ['k2', 'k3'])
+        assert.deepEqual(await dataKeysBySha1(db, index.sha1('level_cover', 'k1')!), [], 'only level data')
+        await db.close()
+    })
+})
+
+describe('deleting files nothing refers to', () => {
+    it('stamps them, deletes them with their objects after 7 days, and unstamps one referred to again', async () => {
+        const db = await fresh()
+        const store = new MemoryStore()
+        const [kept, dropped, back] = built
+        for (const chart of [kept!, dropped!, back!]) {
+            await storeData(db, chart)
+            await store.put(`level/data/${keyOf(chart)}`, Buffer.from('level'))
+        }
+        await recordLevels(db, catalog)
+        // Two levels' data keys move on (as when Drive's maidata changes), so nothing refers to the old ones.
+        await db.query('update levels set data_key = null where name = any($1::text[])', [[dropped!.name, back!.name]])
+        assert.deepEqual(await sweepFiles({ db, store }), { stamped: 2, deleted: 0 })
+        assert.deepEqual(await sweepFiles({ db, store }), { stamped: 0, deleted: 0 }, 'stamped once')
+        // A week on, one of them is referred to again just before the scan.
+        await db.query(`update resources set unreferenced_since = now() - interval '8 days' where unreferenced_since is not null`)
+        await db.query('update levels set data_key = $1 where name = $2', [keyOf(back!), back!.name])
+        assert.deepEqual(await sweepFiles({ db, store }), { stamped: 0, deleted: 1 })
+        assert.equal(await store.head(`level/data/${keyOf(dropped!)}`), null)
+        assert.ok(await store.head(`level/data/${keyOf(back!)}`))
+        assert.ok(await store.head(`level/data/${keyOf(kept!)}`))
+        const left = await db.query<{ key: string; unreferenced_since: Date | null }>('select key, unreferenced_since from resources order by key')
+        assert.deepEqual(left.map((r) => [r.key, r.unreferenced_since]), [keyOf(kept!), keyOf(back!)].sort().map((k) => [k, null]))
+        await db.close()
+    })
+})
+
+describe('sessions in the database', () => {
+    const profile = (id: string, handle: string) => ({ id, handle, name: `name-${handle}`, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as never
+
+    it('signs a player in across a restart, refreshes the name, and expires', async () => {
+        const db = await fresh()
+        let clock = Date.parse('2026-11-20T00:00:00Z')
+        const sessions = new DbSessions(db, () => clock)
+        const { session, expiration } = await sessions.create(profile('a'.repeat(64), 'one'))
+        assert.equal(expiration - clock, 30 * 24 * 3600 * 1000)
+        assert.deepEqual(await new DbSessions(db, () => clock).user(session), { id: 'a'.repeat(64), handle: 'one', name: 'name-one' })
+        assert.equal(await sessions.user('nope'), undefined)
+        assert.equal(await sessions.user(undefined), undefined)
+
+        await sessions.create(profile('a'.repeat(64), 'renamed'))
+        assert.equal((await sessions.user(session))?.handle, 'renamed', 'one player row, refreshed')
+        const stored = await db.query<{ token_hash: string }>('select token_hash from sessions')
+        assert.ok(stored.every((r) => r.token_hash !== session), 'only the hash is stored')
+
+        clock = expiration
+        assert.equal(await sessions.user(session), undefined)
+        await sessions.create(profile('b'.repeat(64), 'two'))
+        assert.equal((await db.query('select * from sessions')).length, 1, 'expired sessions are deleted')
+        await db.close()
+    })
+})
+
+describe('what changed against the previous catalog', () => {
+    const name = built[0]!.name
+
+    it('counts every built level as new without a previous catalog', () => assert.equal(diffVersions(versionsOfCatalog(undefined), catalog).changes.length, built.length))
+    it('finds a notes change and a data-only change', () => {
+        let next = changed(catalog, name, (c) => (c.notesHash = 'd'.repeat(40)))
+        next = changed(next, built[2]!.name, (c) => (c.contentHash = 'e'.repeat(40)))
+        const diff = diffVersions(versionsOfCatalog(catalog), next)
+        assert.deepEqual(diff.changes.map((c) => [c.name, c.reason]), [[name, 'notes']])
+        assert.deepEqual(diff.contentOnly, [built[2]!.name])
+        assert.equal(diff.unchanged, built.length - 2)
+    })
+    it('finds a scoring-rule change on every level, but not against a catalog without rules', () => {
+        const diff = diffVersions(versionsOfCatalog(catalog), { ...catalog, scoreRules: 'next-rules' })
+        assert.deepEqual([diff.changes.length, new Set(diff.changes.map((c) => c.reason))], [built.length, new Set(['rules'])])
+        assert.equal(diffVersions(versionsOfCatalog({ ...catalog, scoreRules: undefined }), { ...catalog, scoreRules: 'next-rules' }).changes.length, 0)
+    })
+    it('does not compare with a catalog from before notes hashes', () => {
+        const old = structuredClone(catalog)
+        for (const c of old.songs.flatMap((s) => s.charts)) delete c.notesHash
+        const diff = diffVersions(versionsOfCatalog(old), catalog)
+        assert.deepEqual([diff.changes.length, diff.noEarlierHash], [0, built.length])
+    })
+})
+
+describe('runIngest', () => {
+    const ingestTwice = async (db?: Database) => {
+        const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
+        const config = loadConfig({ SONGS_JSON: join(FIXTURES, 'songs.sample.json'), ZETARAKU_JSON: join(FIXTURES, 'zetaraku.sample.json'), CATALOG_PATH: join(dir, 'catalog.json') })
+        const store = new MemoryStore()
+        const runs: Awaited<ReturnType<typeof runIngest>>[] = []
+        const lines: string[][] = []
+        for (let i = 0; i < 2; i++) {
+            const log: string[] = []
+            runs.push(await runIngest(config, { drive: fixtureDrive(), store, db }, { all: true, log: (l) => log.push(l) }))
+            lines.push(log)
+        }
+        return { runs, lines, store }
+    }
+
+    it('stores each level data once, and records it with the songs and levels', async () => {
+        const db = await fresh()
+        const { runs, lines, store } = await ingestTwice(db)
+        assert.equal(runs[0]!.storedData, built.length)
+        assert.equal(runs[1]!.storedData, 0, 'nothing changed, nothing stored')
+        assert.equal((await store.list('level/data/')).length, built.length)
+        assert.equal((await db.query(`select 1 from resources where kind = 'level_data'`)).length, built.length)
+        assert.equal((await db.query('select 1 from levels where data_key is not null')).length, built.length)
+        assert.match(lines[0]!.find((l) => l.startsWith('levels against'))!, /^levels against the previous catalog: [1-9]\d* new, 0 notes changed/)
+        assert.match(lines[1]!.find((l) => l.startsWith('levels against'))!, /: 0 new, 0 notes changed, 0 data changed with the same notes, [1-9]\d* unchanged$/)
+        assert.ok(lines[1]!.includes('boards: 0 archived, 0 reopened'))
+        await db.close()
+    })
+    it('stores level data without a database too', async () => {
+        const { runs } = await ingestTwice()
+        assert.equal(runs[0]!.storedData, built.length)
+        assert.equal(runs[0]!.settled, undefined)
+    })
+})

@@ -14,8 +14,8 @@ import { ingestSample } from './support.js'
 const { catalog } = await ingestSample()
 const index = buildKeyIndex(catalog)
 const request = (kind: BuildRequest['kind']) => [...index.values()].find((r) => r.kind === kind)!
-const cover = request('cover')
-const data = request('data')
+const cover = request('level_cover')
+const data = request('level_data')
 const sha1 = (text: string) => createHash('sha1').update(text).digest('hex')
 
 describe('file route', () => {
@@ -36,65 +36,65 @@ describe('file route', () => {
         preview: async () => ({ body: Buffer.from('x'), contentType: 'audio/mpeg' }),
     }
     const app = express()
-    app.get('/files/:kind/:key', createFileHandler({ store, index, builders, resources, failurePauseMs: 600_000, now: () => clock }))
+    app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, failurePauseMs: 600_000, now: () => clock }))
     const server = app.listen(0)
     const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    const get = (kind: string, key: string) => fetch(`${base()}/files/${kind}/${key}`)
+    const get = (kind: string, key: string) => fetch(`${base()}/files/${objectName(kind, key)}`)
 
     after(() => server.close())
 
     it('answers 404 for an unknown kind, a malformed key and an unknown key', async () => {
         assert.equal((await get('video', cover.key)).status, 404)
-        assert.equal((await get('cover', 'nothex')).status, 404)
-        assert.equal((await get('cover', 'a'.repeat(40))).status, 404)
+        assert.equal((await get('level_cover', 'nothex')).status, 404)
+        assert.equal((await get('level_cover', 'a'.repeat(40))).status, 404)
     })
 
     it('builds on the first request with the contract headers, then serves from storage', async () => {
-        const first = await get('cover', cover.key)
+        const first = await get('level_cover', cover.key)
         assert.equal(first.status, 200)
         assert.equal(first.headers.get('content-type'), 'image/jpeg')
         assert.equal(first.headers.get('cache-control'), 'public, max-age=31536000, immutable')
         assert.equal(first.headers.get('content-length'), '11')
         assert.equal(await first.text(), 'cover-bytes')
         assert.equal(first.headers.get('content-encoding'), null)
-        const second = await get('cover', cover.key)
+        const second = await get('level_cover', cover.key)
         assert.equal(await second.text(), 'cover-bytes')
         assert.equal(calls.cover, 1)
     })
 
-    it('remembers the SHA-1 of a built cover', () => assert.equal(resources.sha1('cover', cover.key), sha1('cover-bytes')))
+    it('remembers the SHA-1 of a built cover', () => assert.equal(resources.sha1('level_cover', cover.key), sha1('cover-bytes')))
 
     it('builds once for ten simultaneous requests, and remembers the SHA-1 of any kind', async () => {
-        const responses = await Promise.all(Array.from({ length: 10 }, () => get('data', data.key)))
+        const responses = await Promise.all(Array.from({ length: 10 }, () => get('level_data', data.key)))
         assert.deepEqual(new Set(responses.map((r) => r.status)), new Set([200]))
         assert.equal(calls.data, 1)
-        assert.equal(resources.sha1('data', data.key), sha1('level-bytes'))
+        assert.equal(resources.sha1('level_data', data.key), sha1('level-bytes'))
     })
 
     it('hashes a stored file it has no hash for as it serves it', async () => {
-        const bgm = request('bgm')
-        await store.put(objectName('bgm', bgm.key), Buffer.from('stored-before'))
-        assert.equal(resources.sha1('bgm', bgm.key), undefined)
-        assert.equal(await (await get('bgm', bgm.key)).text(), 'stored-before')
-        for (let i = 0; i < 100 && !resources.sha1('bgm', bgm.key); i++) await new Promise((r) => setTimeout(r, 5))
-        assert.equal(resources.sha1('bgm', bgm.key), sha1('stored-before'))
+        const bgm = request('level_bgm')
+        await store.put(objectName('level_bgm', bgm.key), Buffer.from('stored-before'))
+        assert.equal(resources.sha1('level_bgm', bgm.key), undefined)
+        assert.equal(await (await get('level_bgm', bgm.key)).text(), 'stored-before')
+        for (let i = 0; i < 100 && !resources.sha1('level_bgm', bgm.key); i++) await new Promise((r) => setTimeout(r, 5))
+        assert.equal(resources.sha1('level_bgm', bgm.key), sha1('stored-before'))
     })
 
     it('serves an object that is no longer in the catalog index', async () => {
         const old = 'b'.repeat(40)
-        await store.put(objectName('data', old), Buffer.from('archived'))
-        assert.equal(await (await get('data', old)).text(), 'archived')
+        await store.put(objectName('level_data', old), Buffer.from('archived'))
+        assert.equal(await (await get('level_data', old)).text(), 'archived')
     })
 
     it('answers 502 after a failed build and does not retry until the pause has passed', async () => {
-        const other = [...index.values()].filter((r) => r.kind === 'data')[1]!
+        const other = [...index.values()].filter((r) => r.kind === 'level_data')[1]!
         failData = true
-        assert.equal((await get('data', other.key)).status, 502)
-        assert.equal((await get('data', other.key)).status, 502)
+        assert.equal((await get('level_data', other.key)).status, 502)
+        assert.equal((await get('level_data', other.key)).status, 502)
         assert.equal(calls.data, 2)
         failData = false
         clock = 600_001
-        assert.equal((await get('data', other.key)).status, 200)
+        assert.equal((await get('level_data', other.key)).status, 200)
         assert.equal(calls.data, 3)
     })
 })
@@ -114,20 +114,20 @@ describe('warming a file', () => {
         const resources = new ResourceIndex()
         const count = { n: 0 }
         const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused } })
-        files.warm('cover', cover.key)
-        files.warm('cover', cover.key)
-        await until(() => resources.sha1('cover', cover.key) !== undefined)
+        files.warm('level_cover', cover.key)
+        files.warm('level_cover', cover.key)
+        await until(() => resources.sha1('level_cover', cover.key) !== undefined)
         assert.equal(count.n, 1)
-        assert.ok(await store.get(objectName('cover', cover.key)))
+        assert.ok(await store.get(objectName('level_cover', cover.key)))
     })
     it('reads the hash of a stored file without building it', async () => {
         const store = new MemoryStore()
-        await store.put(objectName('cover', cover.key), Buffer.from('stored-bytes'))
+        await store.put(objectName('level_cover', cover.key), Buffer.from('stored-bytes'))
         const resources = new ResourceIndex()
         const count = { n: 0 }
         const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused } })
-        files.warm('cover', cover.key)
-        await until(() => resources.sha1('cover', cover.key) !== undefined)
+        files.warm('level_cover', cover.key)
+        await until(() => resources.sha1('level_cover', cover.key) !== undefined)
         assert.equal(count.n, 0)
     })
     it('swallows a failed build and reports it', async () => {
@@ -138,7 +138,7 @@ describe('warming a file', () => {
             builders: { cover: unused, data: unused, bgm: unused, preview: unused },
             onError: (error) => errors.push(error),
         })
-        files.warm('cover', cover.key)
+        files.warm('level_cover', cover.key)
         await until(() => errors.length === 1)
     })
 })

@@ -59,7 +59,7 @@ describe('content hash', async () => {
     it('is the SHA-1 of the level data the server serves', async () => {
         const builders = createBuilders(sources, simaiConverter)
         for (const { song, chart } of charts.filter((c) => c.chart.contentHash)) {
-            const served = gunzipSync((await builders.data({ kind: 'data', key: 'k', song, chart })).body)
+            const served = gunzipSync((await builders.data({ kind: 'level_data', key: 'k', song, chart })).body)
             assert.equal(chart.contentHash, createHash('sha1').update(served).digest('hex'), `${song.title} ${chart.inote}`)
         }
     })

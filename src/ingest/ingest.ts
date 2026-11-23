@@ -1,6 +1,6 @@
 import { chartDesigner, matchCharts, readMaidata, rowInote, songFields } from '../catalog/maidata.js'
 import { levelHash } from '../converter/index.js'
-import { buildLevelData } from '../converter/level.js'
+import { type LevelData, buildLevelData } from '../converter/level.js'
 import { SCORE_RULES_VERSION, countNotes, notesDiffOf, officialNotes } from '../converter/notes.js'
 import { notesHash } from '../converter/notesHash.js'
 import { makeLevelName, makeSongKey, matchPrevious } from '../catalog/names.js'
@@ -8,6 +8,7 @@ import { ratingOf } from '../catalog/search.js'
 import { type Catalog, type Chart, type FileRef, REGIONS, SCHEMA_VERSION, SLOT_LABELS, type Song, slotOf } from '../catalog/schema.js'
 import { matchSheets, type ZetarakuIndex } from '../catalog/zetaraku.js'
 import { type DriveFile, DriveError, type DriveSource } from '../drive/source.js'
+import { dataKey } from '../files/keys.js'
 import type { SourceCache } from '../files/sources.js'
 import type { SongRow } from './rows.js'
 
@@ -24,7 +25,14 @@ export type IngestReportRow = {
 /** How the charts' note counts compare with zetaraku's official ones. */
 export type NotesCheck = { exact: number; differs: number; noOfficial: number; unbuildable: number }
 
-export type IngestDeps = { drive: DriveSource; sources: SourceCache; zetaraku?: ZetarakuIndex; now?: () => Date }
+export type IngestDeps = {
+    drive: DriveSource
+    sources: SourceCache
+    zetaraku?: ZetarakuIndex
+    now?: () => Date
+    /** Hears each chart's level data as built, under its data key (to store it). */
+    onLevelData?: (key: string, level: LevelData) => Promise<void>
+}
 
 const fileRef = (file: DriveFile): FileRef => ({
     id: file.id,
@@ -37,17 +45,25 @@ export const SOURCE_FILES = { maidata: /^maidata\.txt$/i, track: /^track\.(mp3|o
 
 const findFile = (files: DriveFile[], pattern: RegExp) => files.find((f) => pattern.test(f.name))
 
-/** Note counts and hashes of the chart as the server will build it; a chart the converter rejects gets why instead. */
-const builtOf = (maidataText: string, inote: number, bpm: number | undefined, warnings: string[]): Pick<Chart, 'notes' | 'contentHash' | 'notesHash' | 'unbuildable'> => {
+/**
+ * The chart as the server will serve it: its level data, with note counts and hashes. A chart the converter rejects
+ * gets why instead.
+ */
+const builtOf = (
+    maidataText: string,
+    inote: number,
+    bpm: number | undefined,
+    warnings: string[],
+): { fields: Pick<Chart, 'notes' | 'contentHash' | 'notesHash' | 'unbuildable'>; level?: LevelData } => {
     try {
         const ignored: string[] = []
         const level = buildLevelData(maidataText, inote, bpm, ignored)
         for (const warning of ignored) warnings.push(`&inote_${inote}: ${warning}`)
-        return { notes: countNotes(level.entities), contentHash: levelHash(level), notesHash: notesHash(level) }
+        return { fields: { notes: countNotes(level.entities), contentHash: levelHash(level), notesHash: notesHash(level) }, level }
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         warnings.push(`&inote_${inote}: the converter cannot build it, so it is hidden (${reason})`)
-        return { unbuildable: reason }
+        return { fields: { unbuildable: reason } }
     }
 }
 
@@ -145,12 +161,13 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
             status: 'available',
             charts: [],
         }
+        const levels: [Chart, LevelData][] = []
         song.charts = matches.map((m) => {
             const sheet = sheets?.sheets[m.index]
             if (sheets && !sheet) warnings.push(`&inote_${m.inote}: no ${sheets.type} sheet in zetaraku data`)
             // zetaraku gives some utage charts no level (`*`, internal 0); the row's level beats none.
             const known = sheet && sheet.level !== '*' ? sheet : undefined
-            const built = builtOf(maidataText, m.inote, song.bpm, warnings)
+            const { fields: built, level } = builtOf(maidataText, m.inote, song.bpm, warnings)
             const notesDiff = built.notes && notesDiffOf(built.notes, sheet?.noteCounts)
             const chart: Chart = {
                 slot: slotOf(m.inote),
@@ -167,8 +184,10 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
                 officialNotes: officialNotes(sheet?.noteCounts),
             }
             checked.set(chart, !built.notes ? 'unbuildable' : !officialNotes(sheet?.noteCounts) ? 'noOfficial' : notesDiff ? 'differs' : 'exact')
+            if (level) levels.push([chart, level])
             return chart
         })
+        for (const [chart, level] of levels) await deps.onLevelData?.(dataKey(song, chart), level)
         songs.push(song)
         report.push({
             songKey,

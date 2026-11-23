@@ -1,9 +1,10 @@
 import type { SourceCache } from './sources.js'
 import type { Thumbnailer } from './thumbnail.js'
-import type { BuildRequest, Kind } from './keys.js'
+import type { BuildRequest, LevelItem } from './keys.js'
 
 export type Built = { body: Buffer; contentType: string }
-export type Builders = Record<Kind, (request: BuildRequest) => Promise<Built>>
+/** A builder for each of a level's items; the file route picks one by the kind's item (`level_bgm` is `bgm`). */
+export type Builders = Record<LevelItem, (request: BuildRequest) => Promise<Built>>
 /** `bpm` is the song's, for the count-in; `&wholebpm` only without it. */
 export type Converter = (maidata: string, inote: number, bpm?: number) => Promise<Buffer>
 

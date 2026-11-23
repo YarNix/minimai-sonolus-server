@@ -1,0 +1,89 @@
+// One ingest run, shared by `npm run ingest` and the server's maintenance.
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+
+import { loadCatalog, validateCatalog } from '../catalog/load.js'
+import type { Catalog } from '../catalog/schema.js'
+import { indexZetaraku, type ZetarakuData } from '../catalog/zetaraku.js'
+import type { Config } from '../config.js'
+import type { Database } from '../db/database.js'
+import { levelBody } from '../converter/index.js'
+import { type Settled, recordLevels } from '../db/levels.js'
+import { type ResourceRow, saveResources } from '../db/resources.js'
+import { ListedDrive, listAll } from '../drive/prefetch.js'
+import { type DriveSource, hasBatch } from '../drive/source.js'
+import { objectName } from '../files/keys.js'
+import { SourceCache } from '../files/sources.js'
+import type { ObjectStore } from '../storage/objectStore.js'
+import { parseDevSongs, selectSongs } from './devSelect.js'
+import { ingestSongs } from './ingest.js'
+import type { SongRow } from './rows.js'
+import { changedLines, describeDiff, diffVersions, versionsOfCatalog } from './versions.js'
+
+export type IngestOptions = {
+    /** Every song in songs.json; otherwise only those in dev-songs.txt. */
+    all: boolean
+    /** Download source files again even when cached. */
+    refresh?: boolean
+    log?: (line: string) => void
+}
+
+export type IngestPaths = Pick<Config, 'songsJson' | 'zetarakuJson' | 'devSongs' | 'catalogPath'>
+
+/**
+ * Reads songs.json and the metadata, ingests, and writes the catalog (only when it validates). Every level's data is
+ * stored as it is built (a key already stored is skipped). With a database, the level data's rows, the songs and
+ * levels and the settled boards are recorded first, so a failure there keeps the old catalog.
+ */
+export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; store: ObjectStore; db?: Database }, options: IngestOptions) => {
+    const log = options.log ?? console.log
+    const rows = JSON.parse(await readFile(paths.songsJson, 'utf8')) as SongRow[]
+    const selected = options.all ? rows : selectSongs(rows, parseDevSongs(await readFile(paths.devSongs, 'utf8')))
+    if (!options.all) log(`development subset: ${selected.length} of ${rows.length} songs (pass --all for everything)`)
+
+    const zetaraku = await readFile(paths.zetarakuJson, 'utf8').then(
+        (text) => indexZetaraku(JSON.parse(text) as ZetarakuData),
+        () => (log(`${paths.zetarakuJson} not found (npm run songs:build): no internal levels, versions or categories`), undefined),
+    )
+    const previous: Catalog | undefined = await loadCatalog(paths.catalogPath).catch(() => undefined)
+    let drive = deps.drive
+    if (hasBatch(drive)) {
+        const { listings, requests } = await listAll(drive, selected.map((row) => row.id))
+        log(`listed ${listings.size} song folders in ${requests} Drive API requests`)
+        drive = new ListedDrive(drive, listings)
+    }
+    const sources = new SourceCache(deps.store, drive, options.refresh ?? false)
+    const dataPrefix = objectName('level_data', '')
+    const stored = new Set((await deps.store.list(dataPrefix)).map((name) => name.slice(dataPrefix.length)))
+    const levelData: ResourceRow[] = []
+    let storedData = 0
+    const onLevelData = async (key: string, level: Parameters<typeof levelBody>[0]) => {
+        const body = levelBody(level)
+        if (!stored.has(key)) {
+            await deps.store.put(objectName('level_data', key), body, { contentType: 'application/octet-stream' })
+            stored.add(key)
+            storedData++
+        }
+        levelData.push({ kind: 'level_data', key, size: body.length, sha1: createHash('sha1').update(body).digest('hex') })
+    }
+    const { catalog, report, notesCheck } = await ingestSongs(selected, previous, { drive, sources, zetaraku, onLevelData })
+
+    const errors = validateCatalog(catalog)
+    if (errors.length > 0) throw new Error(`the new catalog is invalid, kept the old one: ${errors.slice(0, 5).join('; ')}`)
+    let settled: Settled | undefined
+    if (deps.db) {
+        await saveResources(deps.db, levelData)
+        settled = await recordLevels(deps.db, catalog)
+    }
+    const versions = diffVersions(versionsOfCatalog(previous), catalog)
+    await mkdir(dirname(paths.catalogPath), { recursive: true })
+    await writeFile(paths.catalogPath, JSON.stringify(catalog, null, 2))
+    log(`wrote ${paths.catalogPath}: ${catalog.songs.length} songs, ${sources.downloads} Drive downloads, ${storedData} level data files stored`)
+    const { exact, differs, noOfficial, unbuildable } = notesCheck
+    log(`note counts against zetaraku: ${exact} exact, ${differs} differ (npm run charts:notes-diff), ${noOfficial} without official counts, ${unbuildable} unbuildable`)
+    log(describeDiff(versions))
+    for (const line of changedLines(versions)) log(line)
+    if (settled) log(`boards: ${settled.archived.length} archived, ${settled.reopened.length} reopened`)
+    return { catalog, report, notesCheck, versions, settled, downloads: sources.downloads, storedData }
+}

@@ -2,12 +2,22 @@ import { createHash } from 'node:crypto'
 
 import type { Catalog, Chart, Song } from '../catalog/schema.js'
 
-export const KINDS = ['data', 'bgm', 'preview', 'cover'] as const
-export type Kind = (typeof KINDS)[number]
+/** What a level is served with: its data, music, preview and cover. */
+export const LEVEL_ITEMS = ['data', 'bgm', 'preview', 'cover'] as const
+export type LevelItem = (typeof LEVEL_ITEMS)[number]
+
+/**
+ * A file's kind is `<type>_<item>`, and it is stored and served at `<type>/<item>/<key>` (`/files/` in front for the
+ * URL). The catalog's files are a level's: `level_data` at `level/data/<key>`; a replay's are `replay_data` and
+ * `replay_configuration`.
+ */
+export const KINDS = LEVEL_ITEMS.map((item) => `level_${item}` as const)
+export type Kind = `level_${LevelItem}`
+export const itemOf = (kind: Kind) => kind.slice('level_'.length) as LevelItem
 
 export const RECIPES = { converter: '2', audio: '1', preview: '1', thumbnail: '2' }
 
-/** What a key hashes: the kind, the source files' ids and modified times, and the recipe. */
+/** What a key hashes: the item, the source files' ids and modified times, and the recipe. */
 export type KeyInputs = (string | number)[]
 
 const hashOf = (inputs: KeyInputs) => createHash('sha1').update(inputs.join('|')).digest('hex')
@@ -35,39 +45,23 @@ export const coverKey = (song: Song) => {
     return inputs && hashOf(inputs)
 }
 
-/** Every key the catalog serves, once each, with its inputs; a data key with its level name. */
-export const catalogKeys = (catalog: Catalog) => {
-    const keys = new Map<string, { kind: Kind; key: string; inputs: KeyInputs; levelName?: string }>()
-    const add = (kind: Kind, inputs: KeyInputs | undefined, levelName?: string) => {
-        if (!inputs) return
-        const key = hashOf(inputs)
-        if (!keys.has(key)) keys.set(key, { kind, key, inputs, levelName })
-    }
-    for (const song of catalog.songs) {
-        add('bgm', bgmInputs(song))
-        add('preview', previewInputs(song))
-        add('cover', coverInputs(song))
-        for (const chart of song.charts) add('data', dataInputs(song, chart), chart.name)
-    }
-    return [...keys.values()]
-}
-
 export type BuildRequest = { kind: Kind; key: string; song: Song; chart?: Chart }
 
-export const objectName = (kind: Kind, k: string) => `${kind}/${k}`
+/** Where a file of any kind is stored, and served under `/files/`: `<type>/<item>/<key>`. */
+export const objectName = (kind: string, key: string) => `${kind.replace('_', '/')}/${key}`
 
 export const buildKeyIndex = (catalog: Catalog) => {
     const index = new Map<string, BuildRequest>()
     for (const song of catalog.songs) {
         const shared: [Kind, string | undefined][] = [
-            ['bgm', bgmKey(song)],
-            ['preview', previewKey(song)],
-            ['cover', coverKey(song)],
+            ['level_bgm', bgmKey(song)],
+            ['level_preview', previewKey(song)],
+            ['level_cover', coverKey(song)],
         ]
         for (const [kind, k] of shared) if (k) index.set(objectName(kind, k), { kind, key: k, song })
         for (const chart of song.charts) {
             const k = dataKey(song, chart)
-            index.set(objectName('data', k), { kind: 'data', key: k, song, chart })
+            index.set(objectName('level_data', k), { kind: 'level_data', key: k, song, chart })
         }
     }
     return index

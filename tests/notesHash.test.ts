@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { describe, it } from 'node:test'
 
+import { countNotes } from '../src/converter/notes.js'
 import { type LevelEntities, type LevelEntity, isScoredArchetype, notesHash } from '../src/converter/notesHash.js'
 
 // Two of the engine's test levels (minimai commit 9d30999), level data as the engine builds it.
@@ -47,7 +48,7 @@ describe('notesHash on the engine test levels', () => {
 })
 
 describe('all the miscellaneous changes at once, on every test level', () => {
-    it('leave the hash alone', () => {
+    it('leave the hash alone, and the counts with it', () => {
         for (const name of names) {
             const original = load(name)
             const level = clone(original)
@@ -64,6 +65,8 @@ describe('all the miscellaneous changes at once, on every test level', () => {
             }
             level.entities.reverse()
             assert.equal(notesHash(level), notesHash(original), name)
+            // A board is (level, notes hash, rules), so the counts must follow from the hash under the same rules.
+            assert.deepEqual(countNotes(level.entities), countNotes(original.entities), name)
         }
     })
 })
@@ -153,7 +156,8 @@ describe('changes that must move the hash', () => {
 
     it('a note moves', () => assert.notEqual(moved((l) => set(first(l, 'NormalTapNote'), '#BEAT', numberOf(first(l, 'NormalTapNote'), '#BEAT') + 0.25)), expected))
     it('a note changes button', () => assert.notEqual(moved((l) => set(first(l, 'NormalTapNote'), 'button', 8)), expected))
-    it('a note changes kind', () => assert.notEqual(moved((l) => (first(l, 'NormalTapNote').archetype = 'BreakTapNote')), expected))
+    it('a note changes kind, so a change of counts always changes the hash', () =>
+        assert.notEqual(moved((l) => (first(l, 'NormalTapNote').archetype = 'BreakTapNote')), expected))
     it('a note is added', () =>
         assert.notEqual(moved((l) => l.entities.push({ ...structuredClone(first(l, 'NormalTapNote')), name: 'extra', })), expected))
     it('a note is removed', () => assert.notEqual(moved((l) => l.entities.splice(l.entities.indexOf(first(l, 'NormalTapNote')), 1)), expected))

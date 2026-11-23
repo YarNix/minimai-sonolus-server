@@ -1,0 +1,100 @@
+// songs and levels, the catalog's overlay, written by ingest and at catalog load; and settling boards.
+import type { Catalog } from '../catalog/schema.js'
+import { SCORE_RULES_VERSION } from '../converter/notes.js'
+import { bgmKey, coverKey, dataKey, previewKey } from '../files/keys.js'
+import type { Database, Queryable } from './database.js'
+
+/** The levels whose open board settling archived, and those whose archived board it reopened. */
+export type Settled = { archived: string[]; reopened: string[] }
+
+/**
+ * Records the catalog's songs and levels, then settles their boards, in one transaction. Only Drive's side is
+ * written, never an override or `hidden`. A level's `data_key` is set once its data is stored (it has a `resources`
+ * row); until then it is null, and the server falls back to the key computed from the catalog.
+ */
+export const recordLevels = async (db: Database, catalog: Catalog, rules = catalog.scoreRules ?? SCORE_RULES_VERSION): Promise<Settled> =>
+    db.transaction(async (tx) => {
+        const songs = catalog.songs.map((s) => ({
+            song_key: s.songKey,
+            folder_id: s.folderId,
+            bgm_key: bgmKey(s),
+            cover_key: coverKey(s) ?? null,
+            preview_key: previewKey(s) ?? null,
+        }))
+        await tx.query(
+            `insert into songs (song_key, folder_id, bgm_key, cover_key, preview_key)
+             select x.song_key, x.folder_id, x.bgm_key, x.cover_key, x.preview_key
+             from jsonb_to_recordset($1::jsonb) as x (song_key text, folder_id text, bgm_key text, cover_key text, preview_key text)
+             on conflict (song_key) do update set folder_id = excluded.folder_id, bgm_key = excluded.bgm_key,
+                 cover_key = excluded.cover_key, preview_key = excluded.preview_key, updated_at = now()
+             where (songs.folder_id, songs.bgm_key, songs.cover_key, songs.preview_key)
+                 is distinct from (excluded.folder_id, excluded.bgm_key, excluded.cover_key, excluded.preview_key)`,
+            [JSON.stringify(songs)],
+        )
+        const levels = catalog.songs.flatMap((s) =>
+            s.charts.map((c) => ({
+                name: c.name,
+                song_key: s.songKey,
+                slot: c.slot,
+                inote: c.inote,
+                data_key: c.unbuildable ? null : dataKey(s, c),
+                unbuildable: c.unbuildable ?? null,
+            })),
+        )
+        await tx.query(
+            `insert into levels (name, song_key, slot, inote, data_key, unbuildable)
+             select x.name, x.song_key, x.slot, x.inote, r.key, x.unbuildable
+             from jsonb_to_recordset($1::jsonb) as x (name text, song_key text, slot int, inote int, data_key text, unbuildable text)
+             left join resources r on r.key = x.data_key
+             on conflict (name) do update set song_key = excluded.song_key, slot = excluded.slot, inote = excluded.inote,
+                 data_key = excluded.data_key, unbuildable = excluded.unbuildable, last_seen = now()`,
+            [JSON.stringify(levels)],
+        )
+        // A level's notes as Drive serves them: none when it does not build. A chart from before notes hashes is left
+        // out, so its board is not archived for want of one.
+        const effective = catalog.songs.flatMap((s) =>
+            s.charts.flatMap((c): { name: string; notes_hash: string | null }[] =>
+                c.unbuildable ? [{ name: c.name, notes_hash: null }] : c.notesHash ? [{ name: c.name, notes_hash: c.notesHash }] : [],
+            ),
+        )
+        return settleBoards(tx, effective, rules)
+    })
+
+/**
+ * Settles the boards of levels whose served notes may have changed. Never creates a board: the first play uploaded
+ * to a level does. An open board on other notes or rules is archived; when no board is open, an archived one with
+ * these notes and rules is reopened, so its scores show again. A level with overridden level data is left alone.
+ */
+export const settleBoards = async (tx: Queryable, levels: { name: string; notes_hash: string | null }[], rules: string): Promise<Settled> => {
+    // The upload that creates a board takes the same lock, so neither sees the other half done.
+    await tx.query('lock table leaderboards in share row exclusive mode')
+    const given = `jsonb_to_recordset($1::jsonb) as x (name text, notes_hash text) join levels l on l.name = x.name and l.data_key_override is null`
+    const archived = await tx.query<{ level_name: string }>(
+        `update leaderboards b set archived = true from ${given}
+         where b.level_name = x.name and not b.archived and (b.notes_hash is distinct from x.notes_hash or b.score_rules <> $2)
+         returning b.level_name`,
+        [JSON.stringify(levels), rules],
+    )
+    const reopened = await tx.query<{ level_name: string }>(
+        `update leaderboards b set archived = false from ${given}
+         where b.level_name = x.name and b.archived and b.notes_hash = x.notes_hash and b.score_rules = $2
+           and not exists (select 1 from leaderboards o where o.level_name = b.level_name and not o.archived)
+         returning b.level_name`,
+        [JSON.stringify(levels), rules],
+    )
+    return { archived: archived.map((r) => r.level_name), reopened: reopened.map((r) => r.level_name) }
+}
+
+export type BoardRow = { id: number; notesHash: string; scoreRules: string; archived: boolean }
+
+/** A level's boards, oldest first. */
+export const boardsOf = async (db: Queryable, levelName: string): Promise<BoardRow[]> =>
+    (
+        await db.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean }>(
+            'select id, notes_hash, score_rules, archived from leaderboards where level_name = $1 order by id',
+            [levelName],
+        )
+    ).map((r) => ({ id: Number(r.id), notesHash: r.notes_hash, scoreRules: r.score_rules, archived: r.archived }))
+
+/** A level's open board, or undefined while it has none. */
+export const openBoard = async (db: Queryable, levelName: string) => (await boardsOf(db, levelName)).find((b) => !b.archived)

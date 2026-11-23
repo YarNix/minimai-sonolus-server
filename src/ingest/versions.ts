@@ -1,19 +1,19 @@
-// Which levels changed version in an ingest: against level_versions when there is a database, else against the
-// previous catalog. A new board version starts when what the player has to do changes (notesHash), when the counts
-// change under the same hash, or when the engine's scoring rules change (every chart then starts a new board). A
-// changed contentHash alone (count-in, metadata) keeps the board.
-import type { Catalog, Chart, NoteCounts } from '../catalog/schema.js'
+// What changed for each level in an ingest, against the previous catalog, for the run's log. A level's notes
+// (notesHash) or the engine's scoring rules changing moves it to another board: with a database, settling the
+// boards archives its open one. A changed contentHash alone (count-in, metadata) keeps the board. The counts follow
+// from the notes and the rules, so they are not compared on their own.
+import type { Catalog, Chart } from '../catalog/schema.js'
 import { SCORE_RULES_VERSION } from '../converter/notes.js'
 
 /** `rules` is undefined only for a chart from a catalog older than `Catalog.scoreRules`: not compared. */
-export type ChartVersion = { notesHash: string; contentHash: string; notes: NoteCounts; rules?: string }
+export type ChartVersion = { notesHash: string; contentHash: string; rules?: string }
 
-export type VersionChange = { name: string; reason: 'new' | 'notes' | 'counts' | 'rules'; before?: ChartVersion; after: ChartVersion }
+export type VersionChange = { name: string; reason: 'new' | 'notes' | 'rules'; before?: ChartVersion; after: ChartVersion }
 
 export type VersionDiff = {
-    /** Levels that start a new board version (or their first). */
+    /** Levels new to the catalog, or on other notes or rules than before. */
     changes: VersionChange[]
-    /** Levels whose served data changed while the board stays. */
+    /** Levels whose served data changed with the same notes. */
     contentOnly: string[]
     unchanged: number
     /** Levels known before without a notesHash (a catalog older than 2026-11-20): not compared. */
@@ -21,9 +21,7 @@ export type VersionDiff = {
 }
 
 export const versionOf = (chart: Chart, rules: string | undefined): ChartVersion | undefined =>
-    chart.notesHash && chart.contentHash && chart.notes ? { notesHash: chart.notesHash, contentHash: chart.contentHash, notes: chart.notes, rules } : undefined
-
-const sameCounts = (a: NoteCounts, b: NoteCounts) => (Object.keys(a) as (keyof NoteCounts)[]).every((k) => a[k] === b[k])
+    chart.notesHash && chart.contentHash ? { notesHash: chart.notesHash, contentHash: chart.contentHash, rules } : undefined
 
 /**
  * `before` maps a level name to its last known version; a name mapped to undefined was known without a hash.
@@ -42,7 +40,6 @@ export const diffVersions = (before: ReadonlyMap<string, ChartVersion | undefine
         const earlier = before.get(chart.name)
         if (!earlier) diff.noEarlierHash++
         else if (earlier.notesHash !== after.notesHash) diff.changes.push({ name: chart.name, reason: 'notes', before: earlier, after })
-        else if (!sameCounts(earlier.notes, after.notes)) diff.changes.push({ name: chart.name, reason: 'counts', before: earlier, after })
         else if (earlier.rules !== undefined && earlier.rules !== after.rules) diff.changes.push({ name: chart.name, reason: 'rules', before: earlier, after })
         else if (earlier.contentHash !== after.contentHash) diff.contentOnly.push(chart.name)
         else diff.unchanged++
@@ -50,17 +47,17 @@ export const diffVersions = (before: ReadonlyMap<string, ChartVersion | undefine
     return diff
 }
 
-/** The stopgap without a database: the previous catalog's charts, by level name. */
+/** The previous catalog's charts, by level name. */
 export const versionsOfCatalog = (catalog: Catalog | undefined) =>
     new Map((catalog?.songs ?? []).flatMap((s) => s.charts).map((c) => [c.name, versionOf(c, catalog?.scoreRules)] as const))
 
 const count = (diff: VersionDiff, reason: VersionChange['reason']) => diff.changes.filter((c) => c.reason === reason).length
 
 /** One line for the run summary and the admin post. */
-export const describeDiff = (diff: VersionDiff, against: string) =>
+export const describeDiff = (diff: VersionDiff) =>
     [
-        `board versions against ${against}: ${count(diff, 'new')} new levels, ${count(diff, 'notes')} notes changed, ${count(diff, 'counts')} counts changed`,
-        count(diff, 'rules') ? `${count(diff, 'rules')} new boards for new scoring rules` : undefined,
+        `levels against the previous catalog: ${count(diff, 'new')} new, ${count(diff, 'notes')} notes changed`,
+        count(diff, 'rules') ? `${count(diff, 'rules')} under new scoring rules` : undefined,
         `${diff.contentOnly.length} data changed with the same notes, ${diff.unchanged} unchanged`,
         diff.noEarlierHash ? `${diff.noEarlierHash} not compared (no earlier notes hash)` : undefined,
     ]
@@ -70,7 +67,7 @@ export const describeDiff = (diff: VersionDiff, against: string) =>
 /** Changed levels (not new ones), for the log. */
 export const changedLines = (diff: VersionDiff, limit = 20) => {
     const changed = diff.changes.filter((c) => c.reason !== 'new')
-    const lines = changed.slice(0, limit).map((c) => `  ${c.name}: ${c.reason === 'rules' ? 'scoring rules changed' : `${c.reason} changed`}`)
+    const lines = changed.slice(0, limit).map((c) => `  ${c.name}: ${c.reason === 'rules' ? 'scoring rules changed' : 'notes changed'}`)
     if (changed.length > limit) lines.push(`  ... and ${changed.length - limit} more`)
     return lines
 }

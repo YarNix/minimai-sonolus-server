@@ -28,7 +28,7 @@ export type Chart = {
     officialNotes?: NoteCounts
     /** SHA-1 of the level data as served (`levelHash`), count-in included; never decides a board. Absent like `notes`. */
     contentHash?: string
-    /** SHA-1 of what the player has to do (`notesHash`): the board version. Absent like `notes`. */
+    /** SHA-1 of what the player has to do (`notesHash`): with the scoring rules, which board a play goes on. Absent like `notes`. */
     notesHash?: string
     /** Why the converter rejects the chart; such a chart is kept in the catalog but not served. */
     unbuildable?: string

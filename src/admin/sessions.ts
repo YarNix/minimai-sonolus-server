@@ -1,0 +1,40 @@
+// Sonolus sign-in sessions: in Postgres when there is a database (src/db/sessions.ts), else in memory, where a
+// restart signs everyone out (the app then shows them signed out).
+import { randomBytes } from 'node:crypto'
+
+import type { ServiceUserProfile } from '@sonolus/core'
+
+export type SessionUser = { id: string; handle: string; name: string }
+
+export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
+
+export type SessionStore = {
+    create: (profile: ServiceUserProfile) => Promise<{ session: string; expiration: number }>
+    user: (session: string | undefined) => Promise<SessionUser | undefined>
+}
+
+export const newSessionToken = () => randomBytes(32).toString('hex')
+
+export class MemorySessions implements SessionStore {
+    private sessions = new Map<string, { user: SessionUser; expiration: number }>()
+
+    constructor(private now: () => number = Date.now) {}
+
+    async create(profile: ServiceUserProfile) {
+        const session = newSessionToken()
+        const expiration = this.now() + SESSION_LIFETIME_MS
+        this.sessions.set(session, { user: { id: profile.id, handle: profile.handle, name: profile.name }, expiration })
+        return { session, expiration }
+    }
+
+    async user(session: string | undefined) {
+        if (!session) return undefined
+        const entry = this.sessions.get(session)
+        if (!entry) return undefined
+        if (entry.expiration <= this.now()) {
+            this.sessions.delete(session)
+            return undefined
+        }
+        return entry.user
+    }
+}

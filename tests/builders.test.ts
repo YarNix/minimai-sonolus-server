@@ -21,21 +21,21 @@ describe('audio builders', () => {
 
     it('serves an MP3 track as it is and re-encodes the rest', async () => {
         const builders = createBuilders(sources, convert, { audio })
-        assert.equal((await builders.bgm(request('bgm', plain))).contentType, 'audio/mpeg')
+        assert.equal((await builders.bgm(request('level_bgm', plain))).contentType, 'audio/mpeg')
         assert.deepEqual(calls, [])
-        assert.equal((await builders.bgm(request('bgm', ogg))).body.toString(), 'mp3')
+        assert.equal((await builders.bgm(request('level_bgm', ogg))).body.toString(), 'mp3')
         assert.deepEqual(calls, [`mp3 ${ogg.files.track.ext}`])
     })
     it('cuts the preview from the preview start', async () => {
         calls.length = 0
         const withSeek = { ...plain, demoSeek: 12.5 }
-        assert.equal((await createBuilders(sources, convert, { audio }).preview(request('preview', withSeek))).body.toString(), 'preview')
+        assert.equal((await createBuilders(sources, convert, { audio }).preview(request('level_preview', withSeek))).body.toString(), 'preview')
         assert.deepEqual(calls, [`preview ${plain.files.track.ext} 12.5`])
     })
     it('fails without ffmpeg', async () => {
         const builders = createBuilders(sources, convert)
-        await assert.rejects(builders.bgm(request('bgm', ogg)), NotImplementedError)
-        await assert.rejects(builders.preview(request('preview', { ...plain, demoSeek: 1 })), NotImplementedError)
+        await assert.rejects(builders.bgm(request('level_bgm', ogg)), NotImplementedError)
+        await assert.rejects(builders.preview(request('level_preview', { ...plain, demoSeek: 1 })), NotImplementedError)
     })
 })
 
@@ -45,9 +45,9 @@ describe('cover builder', () => {
 
     it('serves the thumbnail as JPEG', async () => {
         const thumbnail = async (image: Buffer) => Buffer.concat([Buffer.from('thumb:'), image])
-        const built = await createBuilders(sources, convert, { thumbnail }).cover(request('cover', plain))
+        const built = await createBuilders(sources, convert, { thumbnail }).cover(request('level_cover', plain))
         assert.deepEqual(built, { body: Buffer.concat([Buffer.from('thumb:'), await original()]), contentType: 'image/jpeg' })
     })
     it('serves the cover as Drive has it without a thumbnailer', async () =>
-        assert.deepEqual((await createBuilders(sources, convert).cover(request('cover', plain))).body, await original()))
+        assert.deepEqual((await createBuilders(sources, convert).cover(request('level_cover', plain))).body, await original()))
 })

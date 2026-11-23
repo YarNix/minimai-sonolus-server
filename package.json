@@ -15,8 +15,7 @@
     "songs:build": "tsx tools/build-songs.ts",
     "ingest": "tsx src/ingest/cli.ts",
     "engine:archetypes": "tsx tools/engine-tool.ts archetypes.py src/converter/archetypes.generated.ts",
-    "engine:goldens": "tsx tools/engine-tool.ts golden_levels.py fixtures/levels fixtures/maidata.txt",
-    "db:supabase": "tsx tools/supabase-migrations.ts"
+    "engine:goldens": "tsx tools/engine-tool.ts golden_levels.py fixtures/levels fixtures/maidata.txt"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1171.0",

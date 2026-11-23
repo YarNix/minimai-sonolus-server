@@ -4,7 +4,7 @@ import type { Request, Response } from 'express'
 
 import type { ObjectStore } from '../storage/objectStore.js'
 import type { Builders } from './builders.js'
-import { type BuildRequest, KINDS, type Kind, objectName } from './keys.js'
+import { type BuildRequest, KINDS, type Kind, itemOf, objectName } from './keys.js'
 import { SingleFlight } from './singleFlight.js'
 import { readAll } from './sources.js'
 
@@ -19,7 +19,7 @@ const sha1Of = (body: Buffer) => createHash('sha1').update(body).digest('hex')
 export class ResourceIndex {
     private entries = new Map<string, { size: number; sha1?: string }>()
 
-    constructor(private onRecord?: (entry: ResourceEntry) => void) {}
+    constructor(private onRecord?: (entry: Required<ResourceEntry>) => void) {}
 
     /** Entries recorded earlier (from the database at startup). */
     load(entries: Iterable<ResourceEntry>) {
@@ -55,10 +55,10 @@ export type FileRouteDeps = {
 }
 
 const DEFAULT_TYPES: Record<Kind, string> = {
-    data: 'application/octet-stream',
-    bgm: 'audio/mpeg',
-    preview: 'audio/mpeg',
-    cover: 'image/jpeg',
+    level_data: 'application/octet-stream',
+    level_bgm: 'audio/mpeg',
+    level_preview: 'audio/mpeg',
+    level_cover: 'image/jpeg',
 }
 
 const isKind = (value: string): value is Kind => (KINDS as readonly string[]).includes(value)
@@ -86,7 +86,7 @@ export const createFiles = (deps: FileRouteDeps): Files => {
     const build = (name: string, request: BuildRequest) =>
         flight
             .run(name, async () => {
-                const result = await deps.builders[request.kind](request)
+                const result = await deps.builders[itemOf(request.kind)](request)
                 await deps.store.put(name, result.body, { contentType: result.contentType })
                 deps.resources?.record(request.kind, request.key, result.body)
                 return result
@@ -109,7 +109,8 @@ export const createFiles = (deps: FileRouteDeps): Files => {
     }
 
     const handler = async (req: Request, res: Response) => {
-        const kind = String(req.params.kind)
+        // `/files/<type>/<item>/<key>`: the kind is `<type>_<item>`.
+        const kind = `${String(req.params.type)}_${String(req.params.item)}`
         const key = String(req.params.key)
         if (!isKind(kind) || !/^[0-9a-f]{40}$/.test(key)) return void res.status(404).end()
         const name = objectName(kind, key)
