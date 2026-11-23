@@ -60,6 +60,13 @@ describe('matchCharts', () => {
         const md = readMaidata('&inote_7=1,\n')
         assert.deepEqual(matchCharts(['*'], md), [{ index: 0, inote: 7, guessed: true }])
     })
+    it("confirms an utage chart whose &lv_N holds one of its kinds in place of the level", () => {
+        const md = readMaidata('&lv_7=藍\n&inote_7=1,\n')
+        assert.deepEqual(matchCharts(['13?'], md, ['藍']), [{ index: 0, inote: 7, guessed: false }])
+        assert.deepEqual(matchCharts(['13?'], md, ['協']), [{ index: 0, inote: 7, guessed: true }], 'another kind is still a guess')
+        const two = readMaidata('&lv_2=協\n&inote_2=1,\n&lv_7=宴\n&inote_7=1,\n')
+        assert.deepEqual(matchCharts(['13?'], two, ['宴']), [{ index: 0, inote: 7, guessed: false }], 'picks the chart of that kind')
+    })
     it('skips levels that have no chart and empty slots', () => {
         const md = readMaidata('&lv_2=1\n&inote_2=1,\n')
         assert.deepEqual(matchCharts(['1', null, '9'], md).map((m) => m.index), [0])

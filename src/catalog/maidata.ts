@@ -53,8 +53,11 @@ export const rowInote = (levels: unknown[], index: number) => (levels.length > 1
 /** `index` is the level's position in the song row's levels. */
 export type ChartMatch = { index: number; inote: number; guessed: boolean }
 
-/** Pairs each of a song row's levels with its &inote_N chart; `guessed` when it could not be confirmed. */
-export const matchCharts = (levels: (string | null)[], maidata: Record<string, string>): ChartMatch[] => {
+/**
+ * Pairs each of a song row's levels with its &inote_N chart; `guessed` when it could not be confirmed. `kinds` are the
+ * utage kinds (`協`) an utage chart's &lv_N may hold in place of its level, which then confirm it.
+ */
+export const matchCharts = (levels: (string | null)[], maidata: Record<string, string>, kinds: string[] = []): ChartMatch[] => {
     const inotes = inoteNumbers(maidata)
     if (levels.length > 1) {
         // Basic to Re:Master by position. Not by &lv_N, which often keeps the rating from when the chart was
@@ -63,9 +66,11 @@ export const matchCharts = (levels: (string | null)[], maidata: Record<string, s
     }
     const [level] = levels
     if (!level) return []
-    // An utage chart: by &lv_N, since the folder may hold several charts, else the only one or &inote_7.
-    const byLevel = inotes.find((n) => normalizeLevel(maidata[`lv_${n}`] ?? '') === normalizeLevel(level))
-    const inote = byLevel ?? (inotes.length === 1 ? inotes[0] : rowInote(levels, 0))
+    // An utage chart: by &lv_N, since the folder may hold several charts; many hold the kind there instead of the
+    // level. Else the only chart, or &inote_7.
+    const lv = (n: number) => normalizeLevel(maidata[`lv_${n}`] ?? '')
+    const confirmed = inotes.find((n) => lv(n) === normalizeLevel(level)) ?? inotes.find((n) => kinds.includes(lv(n)))
+    const inote = confirmed ?? (inotes.length === 1 ? inotes[0] : rowInote(levels, 0))
     if (inote === undefined || !inotes.includes(inote)) return []
-    return [{ index: 0, inote, guessed: byLevel === undefined }]
+    return [{ index: 0, inote, guessed: confirmed === undefined }]
 }

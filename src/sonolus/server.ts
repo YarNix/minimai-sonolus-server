@@ -2,6 +2,7 @@ import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, S
 import express from 'express'
 
 import { validateCatalog } from '../catalog/load.js'
+import { type Playlist, groupPlaylists } from '../catalog/playlists.js'
 import { createRelations } from '../catalog/related.js'
 import type { Catalog, Song } from '../catalog/schema.js'
 import { type Entry, type Query, paginate, runQuery, servedSongs, toEntries } from '../catalog/search.js'
@@ -80,6 +81,7 @@ export const createApp = (deps: AppDeps) => {
         const entries = toEntries(served)
         const order = catalog.versions ?? []
         const index = buildKeyIndex(catalog)
+        const playlists = groupPlaylists(served)
         return {
             catalog,
             entries,
@@ -87,7 +89,9 @@ export const createApp = (deps: AppDeps) => {
             /** The newest version that has songs here (zetaraku may list one before any of its songs is on Drive). */
             currentVersion: order.findLast((v) => entries.some((e) => e.song.version === v && e.song.type !== 'utage')),
             byName: new Map(entries.map((e) => [e.chart.name, e])),
-            songsByKey: new Map(served.map((s) => [s.songKey, s])),
+            /** Each served song's playlist, and the playlists by name (a group also by each member's key). */
+            playlistOf: playlists.bySong,
+            playlistsByName: playlists.byName,
             texts: new WeakMap<Song, string>(),
             index,
             files: createFiles({
@@ -121,7 +125,9 @@ export const createApp = (deps: AppDeps) => {
         coverCdns: config.coverCdns,
     }
     const levelModel = (entry: Entry, bests?: Bests) => toLevelModel(entry, itemDeps, bests)
-    const playlistModel = (song: Song, bests?: Bests) => toPlaylistModel(song, itemDeps, bests)
+    const playlistModel = (playlist: Playlist, bests?: Bests) => toPlaylistModel(playlist, itemDeps, bests)
+    /** The playlists of songs, once each, in the order of their first song. */
+    const playlistsOf = (songs: Song[]) => [...new Set(songs.map((song) => view.playlistOf.get(song)!))]
     // Each kind of link on its own, as the section type takes one search form or the other.
     const linked = (link?: SectionLink) => (!link ? {} : link.type === 'search' ? { search: { value: link } } : { search: { value: link } })
     const iconOf = (title: string) => (title === '#RANDOM' ? { icon: 'shuffle' as const } : {})
@@ -133,12 +139,12 @@ export const createApp = (deps: AppDeps) => {
         items: entries.map((entry) => levelModel(entry, bests)) satisfies LevelItemModel[],
         ...linked(link),
     })
-    /** A playlist section of songs, linked like a level section. */
+    /** A playlist section of these songs' playlists, linked like a level section. */
     const playlistSection = (title: string, songs: Song[], link?: SectionLink, bests?: Bests) => ({
         title,
         ...iconOf(title),
         itemType: 'playlist' as const,
-        items: songs.map((song) => playlistModel(song, bests)) satisfies PlaylistItemModel[],
+        items: playlistsOf(songs).map((playlist) => playlistModel(playlist, bests)) satisfies PlaylistItemModel[],
         ...linked(link),
     })
     const RANDOM: SectionLink = { type: 'search', rawOptions: { random: true } }
@@ -220,22 +226,26 @@ export const createApp = (deps: AppDeps) => {
 
     sonolus.playlist.listHandler = async ({ search, page, session }) => {
         const bests = await bestsFor(session)
-        const { pageCount, items } = paginate(songsOf(listed(search)), page)
-        return { searches: sonolus.playlist.searches, pageCount, items: items.map((song) => playlistModel(song, bests)) }
+        const { pageCount, items } = paginate(playlistsOf(songsOf(listed(search))), page)
+        return { searches: sonolus.playlist.searches, pageCount, items: items.map((playlist) => playlistModel(playlist, bests)) }
     }
 
     sonolus.playlist.detailsHandler = async ({ itemName, session }) => {
-        const song = view.songsByKey.get(itemName)
-        if (!song) return 404
+        const playlist = view.playlistsByName.get(itemName)
+        if (!playlist) return 404
         const bests = await bestsFor(session)
-        const item = playlistModel(song, bests)
+        const item = playlistModel(playlist, bests)
+        const others = view.relations
+            .randomSongs(seed(), playlist.songs[0])
+            .map(songOf)
+            .filter((song) => !playlist.songs.includes(song))
         return {
             item,
             description: item.description,
             actions: sonolus.playlist.actions,
             hasCommunity: false,
             leaderboards: [],
-            sections: [playlistSection('#RANDOM', view.relations.randomSongs(seed(), song).map(songOf), RANDOM, bests)],
+            sections: [playlistSection('#RANDOM', others, RANDOM, bests)],
         }
     }
 

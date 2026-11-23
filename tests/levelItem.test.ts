@@ -155,7 +155,7 @@ describe('genre names', () => {
 
 describe('toPlaylistModel', () => {
     const song = entry('Plain Song', '11').song
-    const playlist = toPlaylistModel(song, deps)
+    const playlist = toPlaylistModel({ name: song.songKey, title: song.title, songs: [song] }, deps)
 
     it('lists the levels from the hardest down', () => {
         assert.deepEqual(

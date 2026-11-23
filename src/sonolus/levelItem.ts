@@ -1,6 +1,7 @@
 import type { DatabaseTag, LocalizationText, Srl } from '@sonolus/core'
 import type { LevelItemModel, PlaylistItemModel } from '@sonolus/express'
 
+import type { Playlist } from '../catalog/playlists.js'
 import { type Entry, ratingOf } from '../catalog/search.js'
 import { type Chart, type Song, TYPE_LABELS, difficultyLabel } from '../catalog/schema.js'
 import { totalNotes } from '../converter/notes.js'
@@ -142,16 +143,20 @@ export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bes
 }
 
 /** A song as a playlist of its levels, hardest first (Re:Master to Basic). */
-export const toPlaylistModel = (song: Song, deps: ItemDeps, bests?: Bests): PlaylistItemModel => {
-    const charts = [...song.charts].sort((a, b) => b.slot - a.slot)
+/** A playlist: a song's levels, hardest first, or a group's, member by member. */
+export const toPlaylistModel = (playlist: Playlist, deps: ItemDeps, bests?: Bests): PlaylistItemModel => {
+    const [first] = playlist.songs as [Song, ...Song[]]
+    const designers = [...new Set(playlist.songs.map((s) => s.designer).filter((d) => d !== undefined))]
     return {
-        name: song.songKey,
+        name: playlist.name,
         version: 1,
-        title: song.title,
-        subtitle: song.artist,
-        author: song.designer ?? 'Unknown',
-        tags: tagsOf(songTags(song)),
-        levels: charts.map((chart) => toLevelModel({ song, chart }, deps, bests)),
-        thumbnail: coverSrl(song, deps),
+        title: playlist.title,
+        subtitle: first.artist,
+        author: designers.length > 0 ? designers.join(', ') : 'Unknown',
+        tags: tagsOf(songTags(first)),
+        levels: playlist.songs.flatMap((song) =>
+            [...song.charts].sort((a, b) => b.slot - a.slot).map((chart) => toLevelModel({ song, chart }, deps, bests)),
+        ),
+        thumbnail: coverSrl(first, deps),
     }
 }

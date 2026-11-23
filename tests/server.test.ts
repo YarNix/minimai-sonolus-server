@@ -129,9 +129,10 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.match(item.cover.hash ?? '', /^[0-9a-f]{40}$/)
     })
 
-    it('lists each song as a playlist of its levels, hardest first', async () => {
-        const playlists = await json<{ items: { name: string; levels: Item[] }[] }>('/sonolus/playlists/list')
-        assert.equal(playlists.items.length, 5)
+    it('lists each song as a playlist of its levels, hardest first; utage songs of one title share one', async () => {
+        const playlists = await json<{ items: { name: string; title: string; levels: Item[] }[] }>('/sonolus/playlists/list')
+        assert.equal(playlists.items.length, 4)
+        assert.equal(playlists.items.find((p) => p.title === '[協] Shared')?.levels.length, 2, 'the two [協] Shared songs')
         const plain = playlists.items.find((p) => p.levels[0]?.title === 'Plain Song')!
         assert.deepEqual(plain.levels.map((l) => l.rating), [11.4, 8.7, 5, 2])
         const details = await json<{ item: { name: string; levels: Item[] } }>(`/sonolus/playlists/${encodeURIComponent(plain.name)}`)

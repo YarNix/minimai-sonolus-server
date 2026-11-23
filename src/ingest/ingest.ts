@@ -6,10 +6,11 @@ import { notesHash } from '../converter/notesHash.js'
 import { makeLevelName, makeSongKey, matchPrevious } from '../catalog/names.js'
 import { ratingOf } from '../catalog/search.js'
 import { type Catalog, type Chart, type FileRef, REGIONS, SCHEMA_VERSION, SLOT_LABELS, type Song, slotOf } from '../catalog/schema.js'
-import { matchSheets, type ZetarakuIndex } from '../catalog/zetaraku.js'
+import { matchSheets, type ZetarakuIndex, type ZetarakuSong } from '../catalog/zetaraku.js'
 import { type DriveFile, DriveError, type DriveSource } from '../drive/source.js'
 import { dataKey } from '../files/keys.js'
 import type { SourceCache } from '../files/sources.js'
+import { parseFolderName } from '../songdb/names.js'
 import type { SongRow } from './rows.js'
 
 export type IngestReportRow = {
@@ -67,6 +68,30 @@ const builtOf = (
     }
 }
 
+/**
+ * Utage folders whose &lv_N holds a kind that is neither zetaraku's nor their own tag's, by folder name. With
+ * those two, they confirm the chart (`matchCharts`).
+ */
+export const UTAGE_KIND_ALIASES: Record<string, string> = {
+    // 騷, wrong form of 騒.
+    '[騒] ありきたりな恋の歌 [1P]': '騷',
+    '[騒] ありきたりな恋の歌 [2P]': '騷',
+    // zetaraku: 【音】.
+    '[音] 裏表ラバーズ': '宴',
+}
+
+/** zetaraku's kind of an utage song: its sheet's difficulty is the kind in brackets, 【協】. */
+const zetarakuKind = (song: ZetarakuSong | undefined) => {
+    const difficulty = song?.sheets.find((s) => s.type === 'utage')?.difficulty ?? ''
+    return /^【(.+)】$/.exec(difficulty)?.[1]
+}
+
+/** The kinds an utage chart's &lv_N may hold: zetaraku's, the folder's tag (`[協] Love You`), and an alias. */
+const utageKinds = (row: SongRow, zSong: ZetarakuSong | undefined): string[] => {
+    const kinds = [zetarakuKind(zSong), parseFolderName(row.title).utage?.kind, UTAGE_KIND_ALIASES[row.title]]
+    return kinds.filter((kind) => kind !== undefined)
+}
+
 /** After this many failed downloads in a row, ingest stops downloading and uses only what is cached. */
 export const MAX_FAILED_DOWNLOADS = 5
 
@@ -120,7 +145,7 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
         }
         const maidataText = bytes.toString('utf8')
         const maidata = readMaidata(maidataText)
-        const matches = matchCharts(row.levels, maidata)
+        const matches = matchCharts(row.levels, maidata, utageKinds(row, zSong))
         for (const m of matches) if (m.guessed) warnings.push(`level ${row.levels[m.index]}: no &lv_N matched, assumed &inote_${m.inote}`)
         row.levels.forEach((level, index) => {
             if (level && !matches.some((m) => m.index === index)) warnings.push(`${SLOT_LABELS[slotOf(rowInote(row.levels, index))] ?? 'Utage'} (${level}): no chart in the folder`)
