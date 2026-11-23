@@ -1,0 +1,327 @@
+{
+ "info": {
+  "title": "minimai"
+ },
+ "posts": [],
+ "playlists": [],
+ "replays": [],
+ "skins": [
+  {
+   "name": "minimai-flat",
+   "version": 4,
+   "title": "Minimai Flat",
+   "subtitle": "Flat shapes, drawn from config",
+   "author": "Unknown",
+   "tags": [],
+   "description": "",
+   "data": {
+    "hash": "8b9750ad7e51654b0d03774a0a32f4012536f5c6",
+    "url": "/sonolus/repository/8b9750ad7e51654b0d03774a0a32f4012536f5c6"
+   },
+   "texture": {
+    "hash": "b1525d8713fffd4aa9b3b907d83ef6272bda42e2",
+    "url": "/sonolus/repository/b1525d8713fffd4aa9b3b907d83ef6272bda42e2"
+   },
+   "thumbnail": {
+    "hash": "4ba5c31d9df1bf9591e7be893159122cb30f6497",
+    "url": "/sonolus/repository/4ba5c31d9df1bf9591e7be893159122cb30f6497"
+   }
+  },
+  {
+   "version": 4,
+   "title": "Pixel",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.2.0",
+   "name": "pixel",
+   "data": {
+    "hash": "630253de35e78c67d6a1d50f859b60d299a36ec7",
+    "url": "/sonolus/repository/630253de35e78c67d6a1d50f859b60d299a36ec7"
+   },
+   "texture": {
+    "hash": "0fa7bd6d8905e861b080304f5d0f6278fb537688",
+    "url": "/sonolus/repository/0fa7bd6d8905e861b080304f5d0f6278fb537688"
+   },
+   "thumbnail": {
+    "hash": "b130ca64e3a9ee209b7466b1342a33c2f80abeae",
+    "url": "/sonolus/repository/b130ca64e3a9ee209b7466b1342a33c2f80abeae"
+   }
+  }
+ ],
+ "backgrounds": [
+  {
+   "version": 2,
+   "title": "Black",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.0.0",
+   "name": "black",
+   "configuration": {
+    "hash": "80ebc6c1690991ea8eb3ea16d10af2fbde7ce075",
+    "url": "/sonolus/repository/80ebc6c1690991ea8eb3ea16d10af2fbde7ce075"
+   },
+   "data": {
+    "hash": "a6bce645ace4fec6a5d072187374054cf2d15039",
+    "url": "/sonolus/repository/a6bce645ace4fec6a5d072187374054cf2d15039"
+   },
+   "image": {
+    "hash": "17bb17c86fe270da637693ee36e26c40e947bd12",
+    "url": "/sonolus/repository/17bb17c86fe270da637693ee36e26c40e947bd12"
+   },
+   "thumbnail": {
+    "hash": "05445b486c1c62cd61895fb7b0f21976216759fe",
+    "url": "/sonolus/repository/05445b486c1c62cd61895fb7b0f21976216759fe"
+   }
+  },
+  {
+   "version": 2,
+   "title": "Dark Blue",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.0.0",
+   "name": "darkblue",
+   "configuration": {
+    "hash": "80ebc6c1690991ea8eb3ea16d10af2fbde7ce075",
+    "url": "/sonolus/repository/80ebc6c1690991ea8eb3ea16d10af2fbde7ce075"
+   },
+   "data": {
+    "hash": "61dd1cd1d23bedfcd45e79f3649c894eccc90114",
+    "url": "/sonolus/repository/61dd1cd1d23bedfcd45e79f3649c894eccc90114"
+   },
+   "image": {
+    "hash": "17bb17c86fe270da637693ee36e26c40e947bd12",
+    "url": "/sonolus/repository/17bb17c86fe270da637693ee36e26c40e947bd12"
+   },
+   "thumbnail": {
+    "hash": "c9360af9be48adc37758060cdb3901e12ab0be3e",
+    "url": "/sonolus/repository/c9360af9be48adc37758060cdb3901e12ab0be3e"
+   }
+  },
+  {
+   "version": 2,
+   "title": "minimai-demo",
+   "subtitle": "Made from a chart folder",
+   "author": "Minimai",
+   "tags": [],
+   "name": "level-minimai-demo",
+   "configuration": {
+    "hash": "583e55252ab013fe3bfde4ffff6f0fd58414f22e",
+    "url": "/sonolus/repository/583e55252ab013fe3bfde4ffff6f0fd58414f22e"
+   },
+   "data": {
+    "hash": "865712a66f0ed4859bfffcfe89b27a7ad64a9685",
+    "url": "/sonolus/repository/865712a66f0ed4859bfffcfe89b27a7ad64a9685"
+   },
+   "image": {
+    "hash": "390a200b03fad30897cb6a69eaaec5b6a77c97cf",
+    "url": "/sonolus/repository/390a200b03fad30897cb6a69eaaec5b6a77c97cf"
+   },
+   "thumbnail": {
+    "hash": "e38685018672ac92f7d49600d9984deb2668cd64",
+    "url": "/sonolus/repository/e38685018672ac92f7d49600d9984deb2668cd64"
+   }
+  },
+  {
+   "version": 2,
+   "title": "Vanilla",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.0.0",
+   "name": "vanilla",
+   "configuration": {
+    "hash": "80ebc6c1690991ea8eb3ea16d10af2fbde7ce075",
+    "url": "/sonolus/repository/80ebc6c1690991ea8eb3ea16d10af2fbde7ce075"
+   },
+   "data": {
+    "hash": "d611745744d029e7ca2e7ad4fc69ad7a40b029f7",
+    "url": "/sonolus/repository/d611745744d029e7ca2e7ad4fc69ad7a40b029f7"
+   },
+   "image": {
+    "hash": "17bb17c86fe270da637693ee36e26c40e947bd12",
+    "url": "/sonolus/repository/17bb17c86fe270da637693ee36e26c40e947bd12"
+   },
+   "thumbnail": {
+    "hash": "cbc5d6a4cb3014c5626f18fd0eed6baf6b288144",
+    "url": "/sonolus/repository/cbc5d6a4cb3014c5626f18fd0eed6baf6b288144"
+   }
+  }
+ ],
+ "effects": [
+  {
+   "version": 5,
+   "title": "8 Bit",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.0.0",
+   "name": "8bit",
+   "audio": {
+    "hash": "ac928caf015381055ab77aa6ac44e0b43d77815f",
+    "url": "/sonolus/repository/ac928caf015381055ab77aa6ac44e0b43d77815f"
+   },
+   "data": {
+    "hash": "8fedb3e57765ecef89690fc83a44c19c2de0b1a8",
+    "url": "/sonolus/repository/8fedb3e57765ecef89690fc83a44c19c2de0b1a8"
+   },
+   "thumbnail": {
+    "hash": "0272a7375f694c559f5b56738225cc766e12c591",
+    "url": "/sonolus/repository/0272a7375f694c559f5b56738225cc766e12c591"
+   }
+  },
+  {
+   "version": 5,
+   "title": "Minimai Flat",
+   "subtitle": "Cut and mixed sounds",
+   "author": "Unknown",
+   "tags": [],
+   "description": "",
+   "name": "minimai-flat",
+   "audio": {
+    "hash": "3b989a73b5672712edd7dceb71a75d0fb185c50b",
+    "url": "/sonolus/repository/3b989a73b5672712edd7dceb71a75d0fb185c50b"
+   },
+   "data": {
+    "hash": "2fbc1e3ab862baeb1bfc5177bd6c679988241a89",
+    "url": "/sonolus/repository/2fbc1e3ab862baeb1bfc5177bd6c679988241a89"
+   },
+   "thumbnail": {
+    "hash": "eae5cbcd9c49830575758422ef559f70d3b819d2",
+    "url": "/sonolus/repository/eae5cbcd9c49830575758422ef559f70d3b819d2"
+   }
+  },
+  {
+   "version": 5,
+   "title": "None",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.0.1",
+   "name": "none",
+   "audio": {
+    "hash": "b04f3ee8f5e43fa3b162981b50bb72fe1acabb33",
+    "url": "/sonolus/repository/b04f3ee8f5e43fa3b162981b50bb72fe1acabb33"
+   },
+   "data": {
+    "hash": "4a6803e5dce503f395ba1d4d4686313686a37027",
+    "url": "/sonolus/repository/4a6803e5dce503f395ba1d4d4686313686a37027"
+   },
+   "thumbnail": {
+    "hash": "17bb17c86fe270da637693ee36e26c40e947bd12",
+    "url": "/sonolus/repository/17bb17c86fe270da637693ee36e26c40e947bd12"
+   }
+  }
+ ],
+ "particles": [
+  {
+   "version": 3,
+   "title": "Minimai Flat",
+   "subtitle": "Flat shapes, drawn from config",
+   "author": "Unknown",
+   "tags": [],
+   "description": "",
+   "name": "minimai-flat",
+   "data": {
+    "hash": "27d045d941ec143f9270bfbb5ed81b9cd9aa8546",
+    "url": "/sonolus/repository/27d045d941ec143f9270bfbb5ed81b9cd9aa8546"
+   },
+   "texture": {
+    "hash": "edc501ec1c8dc140b73db60ac62ec61b44c60cf3",
+    "url": "/sonolus/repository/edc501ec1c8dc140b73db60ac62ec61b44c60cf3"
+   },
+   "thumbnail": {
+    "hash": "9e2a6ed5923ce4904ba8be5944c9bd3cf1584ca0",
+    "url": "/sonolus/repository/9e2a6ed5923ce4904ba8be5944c9bd3cf1584ca0"
+   }
+  },
+  {
+   "version": 3,
+   "title": "None",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.0.2",
+   "name": "none",
+   "data": {
+    "hash": "dd5e6faa660d461fa694ee528049422aeae4f6e9",
+    "url": "/sonolus/repository/dd5e6faa660d461fa694ee528049422aeae4f6e9"
+   },
+   "texture": {
+    "hash": "17bb17c86fe270da637693ee36e26c40e947bd12",
+    "url": "/sonolus/repository/17bb17c86fe270da637693ee36e26c40e947bd12"
+   },
+   "thumbnail": {
+    "hash": "17bb17c86fe270da637693ee36e26c40e947bd12",
+    "url": "/sonolus/repository/17bb17c86fe270da637693ee36e26c40e947bd12"
+   }
+  },
+  {
+   "version": 3,
+   "title": "Pixel",
+   "subtitle": "Sonolus",
+   "author": "Burrito",
+   "tags": [],
+   "description": "Version:\n1.1.1",
+   "name": "pixel",
+   "data": {
+    "hash": "c3929363c205c255c9f199e04e64d8c69de3edd0",
+    "url": "/sonolus/repository/c3929363c205c255c9f199e04e64d8c69de3edd0"
+   },
+   "texture": {
+    "hash": "03832304512a64cab50ca8cbe5863f73dcf007ad",
+    "url": "/sonolus/repository/03832304512a64cab50ca8cbe5863f73dcf007ad"
+   },
+   "thumbnail": {
+    "hash": "b130ca64e3a9ee209b7466b1342a33c2f80abeae",
+    "url": "/sonolus/repository/b130ca64e3a9ee209b7466b1342a33c2f80abeae"
+   }
+  }
+ ],
+ "engines": [
+  {
+   "name": "minimai",
+   "version": 13,
+   "title": "Minimai",
+   "subtitle": "Sonolus.py Engine",
+   "author": "Unknown",
+   "tags": [],
+   "skin": "minimai-flat",
+   "background": "black",
+   "effect": "minimai-flat",
+   "particle": "minimai-flat",
+   "thumbnail": {
+    "hash": "1fa4513d89faa8810455cad08288aa8f9f048784",
+    "url": "/sonolus/repository/1fa4513d89faa8810455cad08288aa8f9f048784"
+   },
+   "playData": {
+    "hash": "c35a4109b4deb00eccef874289bf48103aff6481",
+    "url": "/sonolus/repository/c35a4109b4deb00eccef874289bf48103aff6481"
+   },
+   "watchData": {
+    "hash": "9d414d7d81ced6897e73654f69854341d278f866",
+    "url": "/sonolus/repository/9d414d7d81ced6897e73654f69854341d278f866"
+   },
+   "previewData": {
+    "hash": "84cfa41436456d1f18975caff2787aa7be36e8a9",
+    "url": "/sonolus/repository/84cfa41436456d1f18975caff2787aa7be36e8a9"
+   },
+   "tutorialData": {
+    "hash": "7af97dc3ab1567913d46b4e9acf005a2d01b0904",
+    "url": "/sonolus/repository/7af97dc3ab1567913d46b4e9acf005a2d01b0904"
+   },
+   "rom": {
+    "hash": "490d5b2a855e133d4c37b67582bbb5b9e7544b20",
+    "url": "/sonolus/repository/490d5b2a855e133d4c37b67582bbb5b9e7544b20"
+   },
+   "configuration": {
+    "hash": "a98e89057f8e017b1af26d93f75181840ca70d40",
+    "url": "/sonolus/repository/a98e89057f8e017b1af26d93f75181840ca70d40"
+   },
+   "description": "An engine to practice your washing machine skills"
+  }
+ ],
+ "levels": []
+}

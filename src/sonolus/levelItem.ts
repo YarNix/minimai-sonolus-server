@@ -1,0 +1,157 @@
+import type { DatabaseTag, LocalizationText, Srl } from '@sonolus/core'
+import type { LevelItemModel, PlaylistItemModel } from '@sonolus/express'
+
+import { type Entry, ratingOf } from '../catalog/search.js'
+import { type Chart, type Song, TYPE_LABELS, difficultyLabel } from '../catalog/schema.js'
+import { totalNotes } from '../converter/notes.js'
+import { type ShownScore, scoreTags } from '../scoring/display.js'
+import { type Kind, bgmKey, coverKey, dataKey, objectName, previewKey } from '../files/keys.js'
+import { ACTUAL, NOTE_NAMES, categoryName } from './localization.js'
+import { labelled, labelledText, listItem, literal, localized } from './text.js'
+
+export type ItemDeps = {
+    engine: string
+    /** A built file's SHA-1, once known: items carry it, since the app caches files by hash only. */
+    sha1: (kind: Kind, key: string) => string | undefined
+    /** Starts building a file (our cover) so that a later listing can serve it with its hash. */
+    warm?: (kind: Kind, key: string) => void
+    /** Where a cover comes from before ours is built; without a base URL, ours is always served. */
+    coverCdns?: { zetaraku?: string }
+    /** Pack items a level uses in place of the player's defaults. */
+    use?: Partial<Record<'skin' | 'effect' | 'particle', string>>
+}
+
+const useItem = (item: string | undefined) => (item ? { useDefault: false as const, item } : { useDefault: true as const })
+
+const url = (kind: Kind, key: string) => `/files/${objectName(kind, key)}`
+
+/** One of our files, with its hash once it has been built (until then the app downloads it on each use). */
+const fileSrl = (kind: Kind, key: string, deps: ItemDeps): Srl => ({ url: url(kind, key), hash: deps.sha1(kind, key) })
+
+const externalCover = (song: Song, cdns: ItemDeps['coverCdns'] = {}) =>
+    cdns.zetaraku && song.imageName ? `${cdns.zetaraku}/${encodeURIComponent(song.imageName)}` : undefined
+
+/**
+ * Our cover once it is built (its hash is known); until then, or when the folder has no bg image,
+ * zetaraku's. Without one, our cover is served, built on first request.
+ */
+export const coverSrl = (song: Song, deps: ItemDeps): Srl => {
+    const key = coverKey(song)
+    const cdn = externalCover(song, deps.coverCdns)
+    if (!key) return { url: cdn ?? null }
+    const hash = deps.sha1('level_cover', key)
+    if (hash || !cdn) return { url: url('level_cover', key), hash }
+    deps.warm?.('level_cover', key)
+    return { url: cdn }
+}
+
+const tagsOf = (titles: (LocalizationText | undefined)[]): DatabaseTag[] => titles.flatMap((title) => (title ? [{ title }] : []))
+
+/** Chart type and version; the genre and BPM are in the description. */
+const songTags = (song: Song) => [song.type && TYPE_LABELS[song.type], song.version]
+
+
+/** `Version: PRiSM`, `Genre: POPS＆ANIME` (the Japanese category for Japanese players). */
+const versionLine = (version: string | undefined) => version && labelled('#VERSION', version)
+const genreLine = (category: string | undefined) => {
+    if (!category) return undefined
+    const name = categoryName(category)
+    return name ? labelledText('#GENRE', localized(name)) : labelled('#GENRE', category)
+}
+
+/**
+ * `Tap: 200` when zetaraku's count is the chart's, `Tap: 200 [actual 210]` when they differ, `Tap: [210]` when
+ * zetaraku has none (the bracket is always the chart's own count: what is played and scored).
+ */
+const countLine = (name: keyof typeof NOTE_NAMES, official: number | undefined, actual: number) =>
+    localized({
+        en: `${NOTE_NAMES[name].en}: ${countText(official, actual, ACTUAL.en)}`,
+        ja: `${NOTE_NAMES[name].ja}: ${countText(official, actual, ACTUAL.ja)}`,
+    })
+/** `Combo: 200 [actual 210]` under Sonolus's `#COMBO`; the value is localized only when it has the word. */
+const comboLine = (official: number | undefined, actual: number) =>
+    official === undefined || official === actual
+        ? labelled('#COMBO', countText(official, actual, ACTUAL.en))
+        : labelledText('#COMBO', localized({ en: countText(official, actual, ACTUAL.en), ja: countText(official, actual, ACTUAL.ja) }))
+const countText = (official: number | undefined, actual: number, word: string) =>
+    official === undefined ? `[${actual}]` : official === actual ? String(official) : `${official} [${word} ${actual}]`
+
+/**
+ * Release date, last update (the chart file's date on Drive), BPM and note counts; then, after an empty
+ * line, the romanized title and the community's names for the song. The counts are zetaraku's official ones
+ * where the chart has them, with the chart's own (what is played and scored) in brackets where they differ.
+ */
+export const levelDescription = (song: Song, chart: Chart) => {
+    const actual = chart.notes
+    const official = chart.officialNotes
+    const facts = [
+        song.releaseDate && labelled('#PUBLISHED', song.releaseDate),
+        labelled('#UPDATE', song.files.maidata.modified.slice(0, 10)),
+        versionLine(song.version),
+        genreLine(song.category),
+        song.bpm !== undefined && `BPM: ${song.bpm}`,
+        ...(actual
+            ? [
+                  comboLine(official && totalNotes(official), totalNotes(actual)),
+                  ...(['tap', 'hold', 'slide', 'touch', 'break'] as const).map((type) => countLine(type, official?.[type], actual[type])),
+              ]
+            : []),
+    ].filter((line): line is string => Boolean(line))
+    const names = [
+        song.romanizedTitle && song.romanizedTitle !== song.title ? literal(song.romanizedTitle) : undefined,
+        ...(song.communityNames ?? []).map(listItem),
+    ].filter((line): line is string => Boolean(line))
+    return [...facts, ...(names.length ? ['', ...names] : [])].join('\n')
+}
+
+/** The signed-in player's best by level name, on each level's current board. */
+export type Bests = ReadonlyMap<string, ShownScore>
+
+export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bests): LevelItemModel => {
+    const preview = previewKey(song)
+    const difficulty = difficultyLabel(song, chart)
+    const best = bests?.get(chart.name)
+    // The player's best first, as the game shows it (`97.1562% S`, `1438 ✧✧`, `FC`).
+    const tags = tagsOf([
+        ...(best ? scoreTags(best, chart.notes && totalNotes(chart.notes)) : []),
+        difficulty,
+        chart.level,
+        ...songTags(song),
+    ])
+    const description = levelDescription(song, chart)
+
+    return {
+        name: chart.name,
+        version: 1,
+        rating: ratingOf(chart),
+        title: song.title,
+        artists: song.artist,
+        author: chart.designer ?? 'Unknown',
+        tags,
+        description: description || undefined,
+        engine: deps.engine,
+        useSkin: useItem(deps.use?.skin),
+        useBackground: { useDefault: true },
+        useEffect: useItem(deps.use?.effect),
+        useParticle: useItem(deps.use?.particle),
+        cover: coverSrl(song, deps),
+        bgm: fileSrl('level_bgm', bgmKey(song), deps),
+        preview: preview ? fileSrl('level_preview', preview, deps) : undefined,
+        data: fileSrl('level_data', dataKey(song, chart), deps),
+    }
+}
+
+/** A song as a playlist of its levels, hardest first (Re:Master to Basic). */
+export const toPlaylistModel = (song: Song, deps: ItemDeps, bests?: Bests): PlaylistItemModel => {
+    const charts = [...song.charts].sort((a, b) => b.slot - a.slot)
+    return {
+        name: song.songKey,
+        version: 1,
+        title: song.title,
+        subtitle: song.artist,
+        author: song.designer ?? 'Unknown',
+        tags: tagsOf(songTags(song)),
+        levels: charts.map((chart) => toLevelModel({ song, chart }, deps, bests)),
+        thumbnail: coverSrl(song, deps),
+    }
+}

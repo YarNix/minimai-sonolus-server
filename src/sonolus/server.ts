@@ -1,0 +1,346 @@
+import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, Sonolus } from '@sonolus/express'
+import express from 'express'
+
+import { validateCatalog } from '../catalog/load.js'
+import { createRelations } from '../catalog/related.js'
+import type { Catalog, Song } from '../catalog/schema.js'
+import { type Entry, type Query, paginate, runQuery, servedSongs, toEntries } from '../catalog/search.js'
+import type { SessionStore } from '../admin/sessions.js'
+import type { Database } from '../db/database.js'
+import { type ListedReplay, bestsOnCurrentBoards, countRecentReplays, isWatchableReplayFile, recentReplays, watchableReplay } from '../db/results.js'
+import { levelDataFrom } from '../results/levelData.js'
+import { type ResultMode, type ServedLevel, createResults, replayObject } from '../results/results.js'
+import type { Config } from '../config.js'
+import type { Builders } from '../files/builders.js'
+import { buildKeyIndex, dataKey as dataKeyOfChart } from '../files/keys.js'
+import { ResourceIndex, createFiles } from '../files/route.js'
+import type { ObjectStore } from '../storage/objectStore.js'
+import { type Searches, createSearches, toQuery } from './forms.js'
+import { type Bests, type ItemDeps, toLevelModel, toPlaylistModel } from './levelItem.js'
+import { replayIdOf, toReplayModel } from './replayItem.js'
+import { withNote } from './text.js'
+import type { Retention } from '../db/retention.js'
+
+/** What a section's link fills into the search form. */
+type SearchOptions = RawServerFormValue<'search', Searches['search']>['rawOptions']
+/** Where a section links: the search form with these options, or the Newest form. */
+type SectionLink = { type: 'search'; rawOptions: SearchOptions } | { type: 'newest'; rawOptions: Record<string, never> }
+
+export type AppDeps = {
+    config: Pick<Config, 'address' | 'packDir' | 'engineName'> & Partial<Pick<Config, 'coverCdns'>>
+    catalog: Catalog
+    store: ObjectStore
+    builders: Builders
+    resources?: ResourceIndex
+    onBuildError?: (error: unknown) => void
+    /** Called for each response with a 4xx or 5xx status. */
+    onErrorResponse?: (line: string) => void
+    /** Seeds random order. Defaults to a new seed per request: every request is a fresh shuffle (pages are independent draws). */
+    shuffleSeed?: () => number
+    /** Sonolus sign-in. Without it the server has no sign-in. */
+    sessions?: SessionStore
+    /** Submitting results (replays), validated and kept in the database; needs sign-in. */
+    results?: { db: Database; mode: ResultMode; retention?: Retention; log?: (line: string) => void }
+}
+
+/** The result screen's submit button: it shows only when a submit form exists. */
+const RESULT_SUBMITS = { replay: { title: '#SUBMIT', requireConfirmation: false, options: {} } }
+
+/** The largest replay file an upload takes; a 795-note chart's replay is about 40 KB. */
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+/** How many replays each section of the replay screen shows, and a replay list page. */
+const RECENT_REPLAYS = 5
+const REPLAYS_PER_PAGE = 20
+
+/** The pack's skin, effect and particle that levels use, when the pack has them; the background stays the engine's. */
+export const DEFAULT_PACK_ITEM = 'minimai-default'
+const USE_TYPES = ['skin', 'effect', 'particle'] as const
+
+export const createApp = (deps: AppDeps) => {
+    const { config } = deps
+    const resources = deps.resources ?? new ResourceIndex()
+    const searches = createSearches(deps.catalog)
+    const seed = deps.shuffleSeed ?? (() => Math.floor(Math.random() * 2 ** 32))
+    const sonolus = new Sonolus({
+        address: config.address,
+        fallbackLocale: 'en',
+        level: { searches },
+        playlist: { searches },
+        levelResult: { submits: deps.results ? RESULT_SUBMITS : {} },
+        // A level result uploads two files: the replay data and its configuration.
+        upload: { options: { limits: { fileSize: MAX_UPLOAD_BYTES, files: 2 } }, maxCount: 2 },
+    })
+    sonolus.load(config.packDir)
+    sonolus.title = 'Minimai charts'
+
+    /** Everything that depends on the catalog, swapped whole by `reload`. Built covers' hashes carry over. */
+    const viewOf = (catalog: Catalog) => {
+        // Served once, so that songs and entries share objects (a song with hidden charts is a copy).
+        const served = servedSongs(catalog.songs)
+        const entries = toEntries(served)
+        const order = catalog.versions ?? []
+        const index = buildKeyIndex(catalog)
+        return {
+            catalog,
+            entries,
+            relations: createRelations(entries),
+            /** The newest version that has songs here (zetaraku may list one before any of its songs is on Drive). */
+            currentVersion: order.findLast((v) => entries.some((e) => e.song.version === v && e.song.type !== 'utage')),
+            byName: new Map(entries.map((e) => [e.chart.name, e])),
+            songsByKey: new Map(served.map((s) => [s.songKey, s])),
+            texts: new WeakMap<Song, string>(),
+            index,
+            files: createFiles({
+                store: deps.store,
+                index,
+                builders: deps.builders,
+                resources,
+                onError: (error) => deps.onBuildError?.(error),
+            }),
+        }
+    }
+    let view = viewOf(deps.catalog)
+
+    /** Serves a new catalog from the next request on; an invalid one is refused and the old one kept. */
+    const reload = (catalog: Catalog) => {
+        const errors = validateCatalog(catalog)
+        if (errors.length > 0) throw new Error(`catalog refused: ${errors.slice(0, 5).join('; ')}`)
+        view = viewOf(catalog)
+        const forms = createSearches(catalog)
+        sonolus.level.searches = forms
+        sonolus.playlist.searches = forms
+    }
+
+    const itemDeps: ItemDeps = {
+        engine: config.engineName,
+        use: Object.fromEntries(
+            USE_TYPES.filter((type) => sonolus[type].items.some((item) => item.name === DEFAULT_PACK_ITEM)).map((type) => [type, DEFAULT_PACK_ITEM]),
+        ),
+        sha1: (kind, key) => resources.sha1(kind, key),
+        warm: (kind, key) => view.files.warm(kind, key),
+        coverCdns: config.coverCdns,
+    }
+    const levelModel = (entry: Entry, bests?: Bests) => toLevelModel(entry, itemDeps, bests)
+    const playlistModel = (song: Song, bests?: Bests) => toPlaylistModel(song, itemDeps, bests)
+    // Each kind of link on its own, as the section type takes one search form or the other.
+    const linked = (link?: SectionLink) => (!link ? {} : link.type === 'search' ? { search: { value: link } } : { search: { value: link } })
+    const iconOf = (title: string) => (title === '#RANDOM' ? { icon: 'shuffle' as const } : {})
+    /** A level section, linked to the search that lists all of its kind when one is given. */
+    const levelSection = (title: string, entries: Entry[], link?: SectionLink, bests?: Bests) => ({
+        title,
+        ...iconOf(title),
+        itemType: 'level' as const,
+        items: entries.map((entry) => levelModel(entry, bests)) satisfies LevelItemModel[],
+        ...linked(link),
+    })
+    /** A playlist section of songs, linked like a level section. */
+    const playlistSection = (title: string, songs: Song[], link?: SectionLink, bests?: Bests) => ({
+        title,
+        ...iconOf(title),
+        itemType: 'playlist' as const,
+        items: songs.map((song) => playlistModel(song, bests)) satisfies PlaylistItemModel[],
+        ...linked(link),
+    })
+    const RANDOM: SectionLink = { type: 'search', rawOptions: { random: true } }
+    const NEWEST: SectionLink = { type: 'newest', rawOptions: {} }
+    /** The newest releases of the current version: no utage, each song once at its hardest chart. */
+    const newest = (count?: number) => view.relations.newest(view.currentVersion, count)
+    /** The levels a list shows: the Newest form's, else the search form's matches. */
+    const listed = (search: { type: string; options: unknown }) => (search.type === 'newest' ? newest(Infinity) : find(toQuery(search)))
+    const songOf = (entry: Entry) => entry.song
+    const searchFor = (rawOptions: SearchOptions | undefined): SectionLink | undefined => (rawOptions ? { type: 'search', rawOptions } : undefined)
+    /** Text options take at most 100 characters. */
+    const textOption = (name: 'artist' | 'designer', value: string | undefined): SearchOptions | undefined =>
+        value && value.length <= 100 ? { [name]: value } : undefined
+    /** Songs in the order of their first matching level, so a level sort ranks a song by its best match. */
+    const find = (query: Query) => runQuery(view.entries, query, view.texts, seed())
+    const songsOf = (matched: Entry[]) => [...new Set(matched.map((e) => e.song))]
+
+    const sessions = deps.sessions
+    const db = deps.results?.db
+    /** The signed-in player's bests, for the tag in front of each level they have played (none signed out). */
+    const bestsFor = async (session: string | undefined): Promise<Bests | undefined> => {
+        if (!db || !sessions || !session) return undefined
+        const user = await sessions.user(session)
+        return user ? bestsOnCurrentBoards(db, user.id) : undefined
+    }
+
+    sonolus.level.infoHandler = async ({ session }) => {
+        const bests = await bestsFor(session)
+        return {
+            searches: sonolus.level.searches,
+            sections: [
+                levelSection('#RANDOM', view.relations.randomSongs(seed()), RANDOM, bests),
+                levelSection('#NEWEST', newest(), NEWEST, bests),
+            ].filter((section) => section.items.length > 0),
+            banner: sonolus.banner,
+        }
+    }
+
+    sonolus.level.listHandler = async ({ search, page, session }) => {
+        const bests = await bestsFor(session)
+        const { pageCount, items } = paginate(listed(search), page)
+        return { searches: sonolus.level.searches, pageCount, items: items.map((entry) => levelModel(entry, bests)) }
+    }
+
+    sonolus.level.detailsHandler = async ({ itemName, session }) => {
+        const entry = view.byName.get(itemName)
+        if (!entry) return 404
+        const bests = await bestsFor(session)
+        const item = levelModel(entry, bests)
+        const related = view.relations.related(entry, seed())
+        const designer = entry.chart.designer
+        return {
+            item,
+            description: item.description,
+            actions: sonolus.level.actions,
+            hasCommunity: false,
+            leaderboards: [],
+            sections: [
+                levelSection('#OTHER_DIFFICULTIES', related.otherDifficulties, undefined, bests),
+                levelSection('#OTHER_VERSIONS', related.otherVersions, undefined, bests),
+                levelSection('#SAME_ARTISTS', related.sameArtist, searchFor(textOption('artist', entry.song.artist)), bests),
+                levelSection('#SAME_AUTHOR', related.sameDesigner, searchFor(textOption('designer', designer)), bests),
+                levelSection('#RANDOM', related.random, RANDOM, bests),
+            ].filter((section) => section.items.length > 0),
+        }
+    }
+
+    sonolus.playlist.infoHandler = async ({ session }) => {
+        const bests = await bestsFor(session)
+        return {
+            searches: sonolus.playlist.searches,
+            sections: [
+                playlistSection('#RANDOM', view.relations.randomSongs(seed()).map(songOf), RANDOM, bests),
+                playlistSection('#NEWEST', newest().map(songOf), NEWEST, bests),
+            ].filter((section) => section.items.length > 0),
+            banner: sonolus.banner,
+        }
+    }
+
+    sonolus.playlist.listHandler = async ({ search, page, session }) => {
+        const bests = await bestsFor(session)
+        const { pageCount, items } = paginate(songsOf(listed(search)), page)
+        return { searches: sonolus.playlist.searches, pageCount, items: items.map((song) => playlistModel(song, bests)) }
+    }
+
+    sonolus.playlist.detailsHandler = async ({ itemName, session }) => {
+        const song = view.songsByKey.get(itemName)
+        if (!song) return 404
+        const bests = await bestsFor(session)
+        const item = playlistModel(song, bests)
+        return {
+            item,
+            description: item.description,
+            actions: sonolus.playlist.actions,
+            hasCommunity: false,
+            leaderboards: [],
+            sections: [playlistSection('#RANDOM', view.relations.randomSongs(seed(), song).map(songOf), RANDOM, bests)],
+        }
+    }
+
+    const packTypes = (['skin', 'background', 'effect', 'particle', 'engine'] as const).filter((type) => sonolus[type].items.length > 0)
+    sonolus.serverInfoHandler = async () => ({
+        title: sonolus.title,
+        description: sonolus.description,
+        buttons: [
+            ...(sessions ? [{ type: 'authentication' as const }] : []),
+            { type: 'playlist' },
+            { type: 'level' },
+            { type: 'replay' },
+            ...packTypes.map((type) => ({ type })),
+            { type: 'configuration' },
+        ],
+        configuration: { options: sonolus.configuration.options },
+        banner: sonolus.banner,
+    })
+
+    if (sessions) sonolus.authenticateHandler = ({ userProfile }) => sessions.create(userProfile)
+
+    if (deps.results) {
+        if (!sessions) throw new Error('submitting results needs sign-in: pass sessions')
+        const levelData = levelDataFrom(deps.store, () => view.index, deps.builders)
+        const servedLevel = (levelName: string): ServedLevel | undefined => {
+            const entry = view.byName.get(levelName)
+            return entry?.chart.notesHash ? { dataKey: dataKeyOfChart(entry.song, entry.chart), notesHash: entry.chart.notesHash } : undefined
+        }
+        const results = createResults({ ...deps.results, store: deps.store, sessions, levelData, servedLevel })
+        sonolus.levelResult.submitHandler = ({ session, replay }) => results.submit({ session, replay })
+        sonolus.levelResult.preUploadHandler = ({ session, key }) => results.preUpload({ session, key })
+        sonolus.levelResult.uploadHandler = ({ session, key, files }) => results.upload({ session, key, files })
+
+        // Replays: the signed-in player's newest, then everyone's newest accepted. Only those on a level's open board,
+        // of a level still served, are listed: they play back on the level data served now.
+        const resultsDb = deps.results.db
+        const replayModels = (replays: ListedReplay[], bests: Bests | undefined) =>
+            replays.flatMap((r) => {
+                const entry = view.byName.get(r.levelName)
+                return entry ? [toReplayModel(r, entry, itemDeps, bests)] : []
+            })
+        sonolus.replay.infoHandler = async ({ session }) => {
+            const user = session ? await sessions.user(session) : undefined
+            const bests = await bestsFor(session)
+            const yours = user ? replayModels(await recentReplays(resultsDb, { playerId: user.id, limit: RECENT_REPLAYS }), bests) : []
+            const everyone = replayModels(await recentReplays(resultsDb, { limit: RECENT_REPLAYS }), bests)
+            return {
+                searches: sonolus.replay.searches,
+                // Yours only when signed in with replays of your own; everyone's always.
+                sections: [
+                    ...(yours.length > 0 ? [{ title: withNote('#NEWEST', '#USER'), itemType: 'replay' as const, items: yours }] : []),
+                    { title: '#NEWEST', itemType: 'replay' as const, items: everyone },
+                ],
+                banner: sonolus.banner,
+            }
+        }
+        sonolus.replay.listHandler = async ({ session, page }) => {
+            const pageCount = Math.max(1, Math.ceil((await countRecentReplays(resultsDb)) / REPLAYS_PER_PAGE))
+            const items = replayModels(await recentReplays(resultsDb, { limit: REPLAYS_PER_PAGE, offset: page * REPLAYS_PER_PAGE }), await bestsFor(session))
+            return { searches: sonolus.replay.searches, pageCount, items }
+        }
+        sonolus.replay.detailsHandler = async ({ session, itemName }) => {
+            const id = replayIdOf(itemName)
+            const r = id === undefined ? undefined : await watchableReplay(resultsDb, id)
+            const entry = r && view.byName.get(r.levelName)
+            if (!r || !entry) return 404
+            const item = toReplayModel(r, entry, itemDeps, await bestsFor(session))
+            return { item, description: item.description, actions: sonolus.replay.actions, hasCommunity: false, leaderboards: [], sections: [] }
+        }
+    }
+
+    const app = express()
+    const onErrorResponse = deps.onErrorResponse
+    if (onErrorResponse)
+        app.use((req, res, next) => {
+            const started = Date.now()
+            res.on('finish', () => {
+                if (res.statusCode >= 400) onErrorResponse(`${res.statusCode} ${req.method} ${req.originalUrl} (${Date.now() - started} ms)`)
+            })
+            next()
+        })
+    if (db) {
+        // A stored replay's files, for watching it: only the files of a replay that can be watched are served.
+        const serveReplayFile = async (kind: 'replay_data' | 'replay_configuration', key: string, res: express.Response) => {
+            if (!/^[0-9a-f]{40}$/.test(key) || !(await isWatchableReplayFile(db, kind, key))) return void res.status(404).end()
+            const stored = await deps.store.get(replayObject(kind, key))
+            if (!stored) return void res.status(404).end()
+            res.set({ 'content-type': 'application/octet-stream', 'content-length': String(stored.size), 'cache-control': 'public, max-age=31536000, immutable' })
+            stored.stream.pipe(res)
+        }
+        // `/files/replay/data/<sha1>` and `/files/replay/configuration/<sha1>`, before the catalog's files.
+        app.get('/files/replay/:item/:key', (req, res, next) => {
+            const { item, key } = req.params
+            if (item !== 'data' && item !== 'configuration') return void res.status(404).end()
+            serveReplayFile(item === 'data' ? 'replay_data' : 'replay_configuration', key, res).catch(next)
+        })
+    }
+    app.get('/files/:type/:item/:key', (req, res) => view.files.handler(req, res))
+    app.use(sonolus.router)
+    // An upload over the limits (MAX_UPLOAD_BYTES, two files) is refused before it is read whole.
+    app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+        const code = (error as { code?: string } | undefined)?.code
+        if (code === 'LIMIT_FILE_SIZE') return void res.status(413).end()
+        if (code?.startsWith('LIMIT_')) return void res.status(400).end()
+        next(error)
+    })
+    return { app, sonolus, reload, catalog: () => view.catalog }
+}
