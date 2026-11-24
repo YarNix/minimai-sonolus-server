@@ -28,8 +28,8 @@ const utage = (songId: string, kind: string, level = '13?', comment: string | nu
     song(songId, [sheet('utage', `【${kind}】`, level)], { category: '宴会場', comment })
 let ids = 0
 const folder = (name: string): SongFolder => ({ id: `f${++ids}`, name, version: '01. test' })
-const pairsOf = (folders: SongFolder[], songs: ZetarakuSong[], overrides: Record<string, string> = {}) => {
-    const { pairs, report } = matchFolders(folders, songs, overrides)
+const pairsOf = (folders: SongFolder[], songs: ZetarakuSong[], overrides: Record<string, string> = {}, folds: Record<string, string> = {}) => {
+    const { pairs, report } = matchFolders(folders, songs, overrides, folds)
     return { map: Object.fromEntries(pairs.map((p) => [p.folder.name, p.song.songId])), how: Object.fromEntries(pairs.map((p) => [p.folder.name, p.how])), report }
 }
 
@@ -82,66 +82,67 @@ describe('matching normal songs', () => {
 
 describe('matching utage charts', () => {
     const songs = [
-        // Removed entries and their current twins: by comment, and by kind.
-        utage('(宴) Garakuta Doll Play (1)', '宴', '*', 'Jackの現代風アレンジ版'),
-        utage('(宴) Garakuta Doll Play (2)', '宴', '*', 'はっぴーの若干ストイック気味版'),
-        utage('[J]Garakuta Doll Play', 'J', '14?', 'Jackの現代風アレンジ版'),
-        utage('[は]Garakuta Doll Play', 'は', '14?', 'はっぴーの若干ストイック気味版'),
         utage('(宴) Love You', '協', '*'),
         utage('[協]Love You', '協', '12?'),
-        // Kinds tell charts of one title apart.
-        utage('[好]好きな惣菜発表ドラゴン', '好'),
-        utage('[龍]好きな惣菜発表ドラゴン', '龍'),
-        // Versions, and difficulty-named entries.
-        utage('[協]青春コンプレックス（入門編）', '協'),
-        utage('[協]青春コンプレックス（ヒーロー級）', '協'),
-        utage('(宴) Wonderland Wars オープニング (EASY)', '宴', '*'),
-        utage('(宴) Wonderland Wars オープニング (BASIC)', '宴', '*'),
-        // The only chart of its title, whatever the folder's kind says.
-        utage('[宴]CYCLES', '宴'),
-        // Two charts nothing tells apart.
+        utage('(宴) LANCE', '覚', '*'),
+        utage('[奏]アカツキアライヴァル', '奏'),
+        utage('(宴) Garakuta Doll Play (1)', '宴', '*', 'Jackの現代風アレンジ版'),
+        utage('[J]Garakuta Doll Play', 'J', '14?', 'Jackの現代風アレンジ版'),
+        utage('(宴) 時空を超えて久しぶり！', '蛸', '*'),
+        utage('[蛸]時空を超えて久しぶり！', '蛸', '12+?'),
         utage('(宴) 全世界共通 (1)', '宴', '*'),
         utage('(宴) 全世界共通 (2)', '宴', '*'),
     ]
-    const names = [
-        '[宴 NO.1] Garakuta Doll Play',
-        '[宴 NO.2] Garakuta Doll Play',
-        '[協] Love You',
-        '[好] 好きな惣菜発表ドラゴン',
-        '[龍] 好きな惣菜発表ドラゴン',
-        '[協] 青春コンプレックス [1P] [EASY]',
-        '[協] 青春コンプレックス [2P] [EASY]',
-        '[協] 青春コンプレックス [1P] [HARD]',
-        '[宴 NO.2] Wonderland Wars オープニング',
-        '[耐] CYCLES',
-        '[宴] 全世界共通',
-        '[X]',
+    const folders = [
+        folder('[協] Love You'),
+        folder('[覚] LANCE'),
+        folder('[協] アカツキアライヴァル [1P]'),
+        folder('[協] アカツキアライヴァル [2P]'),
+        folder('[宴 NO.1] Garakuta Doll Play'),
+        { ...folder('[蛸] 時空を超えて久しぶり！'), version: '26. CiRCLE' },
+        { ...folder('[蛸] 時空を超えて久しぶり！'), version: '03. GreeN' },
+        folder('[宴] 全世界共通'),
+        folder('[X]'),
     ]
-    const { map, how, report } = pairsOf(names.map(folder), [...songs, song('[X]', [sheet('std', 'basic', '5')])])
+    const overrides = { '[宴 NO.1] Garakuta Doll Play': '(宴) Garakuta Doll Play (1)', '03. GreeN/[蛸] 時空を超えて久しぶり！': '(宴) 時空を超えて久しぶり！' }
+    const folds = { '(宴) Garakuta Doll Play (1)': '[J]Garakuta Doll Play' }
+    const { pairs, report } = matchFolders(folders, [...songs, song('[X]', [sheet('std', 'basic', '5')])], overrides, folds)
+    const of = (name: string, version = '01. test') => pairs.find((p) => p.folder.name === name && p.folder.version === version)
 
-    it('pairs numbered folders through the removed entries to the current ones', () => {
-        assert.equal(map['[宴 NO.1] Garakuta Doll Play'], '[J]Garakuta Doll Play')
-        assert.equal(map['[宴 NO.2] Garakuta Doll Play'], '[は]Garakuta Doll Play')
-        assert.equal(how['[宴 NO.1] Garakuta Doll Play'], 'ordinal')
+    it('pairs by kind and title, before the title alone', () => {
+        assert.equal(of('[協] Love You')?.song.songId, '[協]Love You')
+        assert.equal(of('[協] Love You')?.how, 'name')
     })
-    it('points a chart listed twice at its current entry', () => assert.equal(map['[協] Love You'], '[協]Love You'))
-    it('tells charts of one title apart by kind', () => {
-        assert.equal(map['[好] 好きな惣菜発表ドラゴン'], '[好]好きな惣菜発表ドラゴン')
-        assert.equal(map['[龍] 好きな惣菜発表ドラゴン'], '[龍]好きな惣菜発表ドラゴン')
+    it("pairs by title alone when it is the title's only entry, whatever the kind", () => {
+        assert.equal(of('[覚] LANCE')?.song.songId, '(宴) LANCE')
+        assert.equal(of('[覚] LANCE')?.how, 'title')
     })
-    it('pairs version folders, both players with one chart', () => {
-        assert.equal(map['[協] 青春コンプレックス [1P] [EASY]'], '[協]青春コンプレックス（入門編）')
-        assert.equal(map['[協] 青春コンプレックス [2P] [EASY]'], '[協]青春コンプレックス（入門編）')
-        assert.equal(map['[協] 青春コンプレックス [1P] [HARD]'], '[協]青春コンプレックス（ヒーロー級）')
+    it("pairs both players' folders with one chart", () => {
+        assert.equal(of('[協] アカツキアライヴァル [1P]')?.song.songId, '[奏]アカツキアライヴァル')
+        assert.equal(of('[協] アカツキアライヴァル [2P]')?.song.songId, '[奏]アカツキアライヴァル')
     })
-    it('numbers difficulty-named entries in game order', () =>
-        assert.equal(map['[宴 NO.2] Wonderland Wars オープニング'], '(宴) Wonderland Wars オープニング (BASIC)'))
-    it('takes the only chart of a title', () => assert.equal(how['[耐] CYCLES'], 'only one'))
-    it('treats a bracketed song title as a song', () => assert.equal(map['[X]'], '[X]'))
-    it('reports a tie instead of guessing', () => {
-        assert.equal(map['[宴] 全世界共通'], undefined)
-        assert.match(report.unmatchedFolders.find((f) => f.name === '[宴] 全世界共通')!.reason, /cannot tell apart/)
-        assert.ok(report.unpairedUtage.includes('(宴) 全世界共通 (1)'))
+    it('pairs a folder by its override, then folds a removed entry into its current one', () =>
+        assert.equal(of('[宴 NO.1] Garakuta Doll Play')?.song.songId, '[J]Garakuta Doll Play'))
+    it('tells two folders of one name apart by version folder, keeping both', () => {
+        assert.equal(of('[蛸] 時空を超えて久しぶり！', '26. CiRCLE')?.song.songId, '[蛸]時空を超えて久しぶり！')
+        assert.equal(of('[蛸] 時空を超えて久しぶり！', '03. GreeN')?.song.songId, '(宴) 時空を超えて久しぶり！')
+        assert.deepEqual(report.duplicates, [])
+    })
+    it('treats a bracketed song title as a song', () => assert.equal(of('[X]')?.song.songId, '[X]'))
+    it('reports a folder it cannot tell, and the entries left without a folder', () => {
+        assert.match(report.unmatchedFolders.find((f) => f.name === '[宴] 全世界共通')!.reason, /several utage entries/)
+        assert.deepEqual(
+            report.unpairedUtage.map((u) => u.songId),
+            ['(宴) Love You', '(宴) 全世界共通 (1)', '(宴) 全世界共通 (2)'],
+        )
+        assert.ok(report.unpairedUtage.every((u) => u.removed))
+    })
+    it('reports folds that no longer apply', () => {
+        const stale = matchFolders([folder('[協] Love You')], songs, {}, { '(宴) LANCE': '[協]Love You', '(宴) Love You': '[協]Love You', Gone: '[J]Garakuta Doll Play' })
+        assert.deepEqual(
+            stale.report.staleOverrides.map((o) => o.reason),
+            ['no folder is paired with it', 'no folder is paired with it', 'no folder is paired with it'],
+        )
     })
 })
 

@@ -20,8 +20,9 @@ const list = (title: string, lines: string[]) => {
 }
 console.log(`\n${report.folders} folders -> ${report.rows} songs`, report.byHow)
 list('Folders without a song', report.unmatchedFolders.map((f) => `${f.name}  (${f.version}): ${f.reason}`))
-list('Utage charts without a folder', report.unpairedUtage)
-list('Stale overrides (FOLDER_OVERRIDES in src/songdb/match.ts)', report.staleOverrides.map((o) => `${o.name}: ${o.reason}`))
+list('Current utage charts without a folder (left out)', report.unpairedUtage.filter((u) => !u.removed).map((u) => u.songId))
+list('Removed utage charts without a folder (left out)', report.unpairedUtage.filter((u) => u.removed).map((u) => u.songId))
+list('Stale overrides and folds (src/songdb/match.ts)', report.staleOverrides.map((o) => `${o.name}: ${o.reason}`))
 list('Duplicate folders (first kept)', report.duplicates.map((d) => `${d.name}  (${d.version})`))
 
 if (process.argv.includes('--compare')) {
