@@ -4,7 +4,8 @@ import type { Request, Response } from 'express'
 
 import type { ObjectStore } from '../storage/objectStore.js'
 import type { Builders } from './builders.js'
-import { type BuildRequest, KINDS, type Kind, itemOf, objectName } from './keys.js'
+import type { ConstantFile } from './background.js'
+import { type BuildRequest, KINDS, type Kind, builderOf, objectName } from './keys.js'
 import { SingleFlight } from './singleFlight.js'
 import { readAll } from './sources.js'
 
@@ -52,6 +53,8 @@ export type FileRouteDeps = {
     failurePauseMs?: number
     now?: () => number
     onError?: (error: unknown, request: BuildRequest) => void
+    /** Files served from memory, by object name (`background/data/<key>`): never built or stored. */
+    constants?: ReadonlyMap<string, ConstantFile>
 }
 
 const DEFAULT_TYPES: Record<Kind, string> = {
@@ -59,6 +62,7 @@ const DEFAULT_TYPES: Record<Kind, string> = {
     level_bgm: 'audio/mpeg',
     level_preview: 'audio/mpeg',
     level_cover: 'image/jpeg',
+    background_image: 'image/png',
 }
 
 const isKind = (value: string): value is Kind => (KINDS as readonly string[]).includes(value)
@@ -86,7 +90,7 @@ export const createFiles = (deps: FileRouteDeps): Files => {
     const build = (name: string, request: BuildRequest) =>
         flight
             .run(name, async () => {
-                const result = await deps.builders[itemOf(request.kind)](request)
+                const result = await deps.builders[builderOf(request.kind)](request)
                 await deps.store.put(name, result.body, { contentType: result.contentType })
                 deps.resources?.record(request.kind, request.key, result.body)
                 return result
@@ -112,6 +116,15 @@ export const createFiles = (deps: FileRouteDeps): Files => {
         // `/files/<type>/<item>/<key>`: the kind is `<type>_<item>`.
         const kind = `${String(req.params.type)}_${String(req.params.item)}`
         const key = String(req.params.key)
+        const constant = deps.constants?.get(objectName(kind, key))
+        if (constant) {
+            res.status(200)
+                .set('Content-Type', constant.contentType)
+                .set('Content-Length', String(constant.body.length))
+                .set('Cache-Control', 'public, max-age=31536000, immutable')
+                .end(constant.body)
+            return
+        }
         if (!isKind(kind) || !/^[0-9a-f]{40}$/.test(key)) return void res.status(404).end()
         const name = objectName(kind, key)
 

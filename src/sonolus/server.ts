@@ -14,10 +14,11 @@ import { type ResultMode, type ServedLevel, createResults, replayObject } from '
 import type { Config } from '../config.js'
 import type { Builders } from '../files/builders.js'
 import { buildKeyIndex, dataKey as dataKeyOfChart } from '../files/keys.js'
+import { BACKGROUND_CONSTANTS } from '../files/background.js'
 import { ResourceIndex, createFiles } from '../files/route.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 import { type Searches, createSearches, toQuery } from './forms.js'
-import { type Bests, type ItemDeps, toLevelModel, toPlaylistModel } from './levelItem.js'
+import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { withNote } from './text.js'
 import type { Retention } from '../db/retention.js'
@@ -92,6 +93,8 @@ export const createApp = (deps: AppDeps) => {
             /** Each served song's playlist, and the playlists by name (a group also by each member's key). */
             playlistOf: playlists.bySong,
             playlistsByName: playlists.byName,
+            /** Each served song by its background's name (`background-<songKey>`). */
+            songsByBackground: new Map(served.map((s) => [backgroundName(s), s])),
             texts: new WeakMap<Song, string>(),
             index,
             files: createFiles({
@@ -99,6 +102,7 @@ export const createApp = (deps: AppDeps) => {
                 index,
                 builders: deps.builders,
                 resources,
+                constants: BACKGROUND_CONSTANTS,
                 onError: (error) => deps.onBuildError?.(error),
             }),
         }
@@ -247,6 +251,16 @@ export const createApp = (deps: AppDeps) => {
             leaderboards: [],
             sections: [playlistSection('#RANDOM', others, RANDOM, bests)],
         }
+    }
+
+    // A song's background is carried inside its levels, and answers here once built; the list keeps the pack's.
+    const packBackground = sonolus.background.detailsHandler
+    sonolus.background.detailsHandler = async (ctx) => {
+        if (!ctx.itemName.startsWith(BACKGROUND_PREFIX)) return packBackground(ctx)
+        const song = view.songsByBackground.get(ctx.itemName)
+        const item = song && toBackgroundModel(song, itemDeps)
+        if (!item) return 404
+        return { item, actions: sonolus.background.actions, hasCommunity: false, leaderboards: [], sections: [] }
     }
 
     const packTypes = (['skin', 'background', 'effect', 'particle', 'engine'] as const).filter((type) => sonolus[type].items.length > 0)

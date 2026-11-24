@@ -1,10 +1,11 @@
 import type { SourceCache } from './sources.js'
 import type { Thumbnailer } from './thumbnail.js'
-import type { BuildRequest, LevelItem } from './keys.js'
+import type { Backgrounder } from './background.js'
+import type { BuildRequest, BuilderName } from './keys.js'
 
 export type Built = { body: Buffer; contentType: string }
-/** A builder for each of a level's items; the file route picks one by the kind's item (`level_bgm` is `bgm`). */
-export type Builders = Record<LevelItem, (request: BuildRequest) => Promise<Built>>
+/** A builder for each kind of built file; the file route picks one by kind (`builderOf`: `level_bgm` is `bgm`). */
+export type Builders = Record<BuilderName, (request: BuildRequest) => Promise<Built>>
 /** `bpm` is the song's, for the count-in; `&wholebpm` only without it. */
 export type Converter = (maidata: string, inote: number, bpm?: number) => Promise<Buffer>
 
@@ -20,10 +21,13 @@ export type AudioTools = {
     preview: (track: Buffer, ext: string, seek: number) => Promise<Buffer>
 }
 
-export type BuildTools = { audio?: AudioTools; thumbnail?: Thumbnailer }
+export type BuildTools = { audio?: AudioTools; thumbnail?: Thumbnailer; background?: Backgrounder }
 
-/** Without `audio` (ffmpeg), tracks other than MP3 and all previews fail to build; without `thumbnail`, covers are served as Drive has them. */
-export const createBuilders = (sources: SourceCache, convert: Converter, { audio, thumbnail }: BuildTools = {}): Builders => ({
+/**
+ * Without `audio` (ffmpeg), tracks other than MP3 and all previews fail to build; without `thumbnail`, covers are
+ * served as Drive has them; without `background`, backgrounds fail to build.
+ */
+export const createBuilders = (sources: SourceCache, convert: Converter, { audio, thumbnail, background }: BuildTools = {}): Builders => ({
     data: async ({ song, chart }) => {
         if (!chart) throw new Error('data request without a chart')
         const text = (await sources.get(song.files.maidata)).toString('utf8')
@@ -47,5 +51,11 @@ export const createBuilders = (sources: SourceCache, convert: Converter, { audio
         const image = await sources.get(cover)
         if (thumbnail) return { body: await thumbnail(image), contentType: 'image/jpeg' }
         return { body: image, contentType: IMAGE_TYPES[cover.ext] ?? 'application/octet-stream' }
+    },
+    background: async ({ song }) => {
+        const cover = song.files.cover
+        if (!cover) throw new Error(`${song.songKey} has no cover file`)
+        if (!background) throw new NotImplementedError('backgrounds need an image tool (background)')
+        return { body: await background(await sources.get(cover)), contentType: 'image/png' }
     },
 })

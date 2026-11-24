@@ -43,6 +43,12 @@ const suite = (name: string, make: () => Promise<ObjectStore>, skip?: string) =>
             await store.put('data/o', Buffer.from('two!'))
             assert.deepEqual(await read((await store.get('data/o'))!), Buffer.from('two!'))
         })
+        it('takes several writes of one key at once', async () => {
+            // A song's cover and background build together and both store the same Drive source.
+            const bodies = Array.from({ length: 8 }, () => Buffer.from('same bytes'))
+            await Promise.all(bodies.map((body) => store.put('source/same', body)))
+            assert.deepEqual(await read((await store.get('source/same'))!), Buffer.from('same bytes'))
+        })
         it('deleting a missing key is not an error, deleting a present one removes it', async () => {
             await store.delete('data/never-existed')
             await store.put('data/d', Buffer.from('x'))

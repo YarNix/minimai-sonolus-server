@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { bgmKey, buildKeyIndex, coverKey, dataKey, previewKey } from '../src/files/keys.js'
+import { backgroundKey, bgmKey, buildKeyIndex, coverKey, dataKey, previewKey } from '../src/files/keys.js'
 import { ingestSample } from './support.js'
 
 const { catalog } = await ingestSample()
@@ -26,6 +26,13 @@ describe('source keys', () => {
         assert.notEqual(dataKey(touched, plain.charts[0]!), dataKey(plain, plain.charts[0]!))
         assert.equal(bgmKey(touched), bgmKey(plain))
     })
+    it('exist for a background only when the song has a Drive cover, and differ from the cover', () => {
+        assert.match(backgroundKey(plain) ?? '', /^[0-9a-f]{40}$/)
+        assert.notEqual(backgroundKey(plain), coverKey(plain))
+        const recovered = { ...plain, files: { ...plain.files, cover: { ...plain.files.cover!, modified: 'later' } } }
+        assert.notEqual(backgroundKey(recovered), backgroundKey(plain))
+        assert.equal(backgroundKey({ ...plain, files: { ...plain.files, cover: undefined } }), undefined)
+    })
     it('exist for a preview only when the song has a demo point', () => {
         assert.ok(previewKey(plain))
         assert.equal(previewKey(song('おぐ')), undefined)
@@ -33,5 +40,10 @@ describe('source keys', () => {
 })
 
 describe('buildKeyIndex', () => {
-    it('lists each file once, shared files included once', () => assert.equal(buildKeyIndex(catalog).size, 19))
+    it('lists each file once, shared files included once', () => {
+        const index = buildKeyIndex(catalog)
+        const backgrounds = [...index.values()].filter((r) => r.kind === 'background_image')
+        assert.equal(backgrounds.length, new Set(catalog.songs.map(backgroundKey).filter(Boolean)).size)
+        assert.equal(index.size - backgrounds.length, 19)
+    })
 })

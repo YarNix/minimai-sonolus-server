@@ -84,8 +84,18 @@ describe('toLevelModel', () => {
         assert.equal(toLevelModel(dx, deps).title, 'Plain Song [DX]')
         assert.equal(toLevelModel(dx, deps).tags?.[2]?.title, 'DX')
     })
-    it('uses the engine defaults for skin, background, effect and particle', () => {
-        for (const use of [master.useSkin, master.useBackground, master.useEffect, master.useParticle]) assert.deepEqual(use, { useDefault: true })
+    it("uses the engine defaults for skin, effect and particle, and the song's background once built", () => {
+        for (const use of [master.useSkin, master.useEffect, master.useParticle]) assert.deepEqual(use, { useDefault: true })
+        const background = master.useBackground as { useDefault: false; item: { name: string; image: { hash?: string } } }
+        assert.equal(background.useDefault, false)
+        assert.match(background.item.name, /^background-/)
+        assert.equal(background.item.image.hash, 'cover-sha')
+    })
+    it('keeps the default background until the image and the cover are built, and starts building both', () => {
+        const warmed: string[] = []
+        const level = toLevelModel(entry('Plain Song', '11'), { ...deps, sha1: () => undefined, warm: (kind) => warmed.push(kind) })
+        assert.deepEqual(level.useBackground, { useDefault: true })
+        assert.deepEqual(warmed.sort(), ['background_image', 'level_cover'])
     })
     it('uses the pack items given for skin, effect and particle, keeping the default background', () => {
         const level = toLevelModel(entry('Plain Song', '11'), { ...deps, use: { skin: 'minimai-default', effect: 'minimai-default', particle: 'minimai-default' } })

@@ -51,3 +51,18 @@ describe('cover builder', () => {
     it('serves the cover as Drive has it without a thumbnailer', async () =>
         assert.deepEqual((await createBuilders(sources, convert).cover(request('level_cover', plain))).body, await original()))
 })
+
+describe('background builder', () => {
+    const plain = song('Plain Song')
+
+    it('makes the background from the Drive cover, as PNG', async () => {
+        const background = async (image: Buffer) => Buffer.concat([Buffer.from('bg:'), image])
+        const built = await createBuilders(sources, convert, { background }).background(request('background_image', plain))
+        assert.deepEqual(built, { body: Buffer.concat([Buffer.from('bg:'), await sources.get(plain.files.cover!)]), contentType: 'image/png' })
+    })
+    it('fails without an image tool, and for a song without a cover', async () => {
+        await assert.rejects(createBuilders(sources, convert).background(request('background_image', plain)), NotImplementedError)
+        const background = async (image: Buffer) => image
+        await assert.rejects(createBuilders(sources, convert, { background }).background(request('background_image', { ...plain, files: { ...plain.files, cover: undefined } })), /no cover/)
+    })
+})

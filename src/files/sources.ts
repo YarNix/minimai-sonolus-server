@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { FileRef } from '../catalog/schema.js'
 import type { DriveSource } from '../drive/source.js'
 import type { ObjectStore } from '../storage/objectStore.js'
+import { SingleFlight } from './singleFlight.js'
 
 export const readAll = async (stream: AsyncIterable<unknown>) => {
     const chunks: Buffer[] = []
@@ -14,6 +15,8 @@ export const readAll = async (stream: AsyncIterable<unknown>) => {
 export class SourceCache {
     downloads = 0
     private refreshed = new Set<string>()
+    /** Requests for one file at once share its read or download. */
+    private flight = new SingleFlight()
 
     constructor(
         private store: ObjectStore,
@@ -32,8 +35,12 @@ export class SourceCache {
         return hit ? readAll(hit.stream) : undefined
     }
 
-    async get(ref: FileRef): Promise<Buffer> {
+    get(ref: FileRef): Promise<Buffer> {
         const name = this.objectName(ref)
+        return this.flight.run(name, () => this.fetch(name, ref))
+    }
+
+    private async fetch(name: string, ref: FileRef): Promise<Buffer> {
         if (!this.refresh || this.refreshed.has(name)) {
             const hit = await this.store.get(name)
             if (hit) return readAll(hit.stream)

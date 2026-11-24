@@ -12,7 +12,7 @@ import { loadMigrations, migrate, splitStatements } from '../src/db/migrations.j
 import { dataKeysBySha1, loadResources, saveResource, saveResources } from '../src/db/resources.js'
 import { boardForPlay } from '../src/db/results.js'
 import { DbSessions } from '../src/db/sessions.js'
-import { dataKey } from '../src/files/keys.js'
+import { KINDS, backgroundKey, dataKey } from '../src/files/keys.js'
 import { ResourceIndex } from '../src/files/route.js'
 import { runIngest } from '../src/ingest/run.js'
 import { diffVersions, versionsOfCatalog } from '../src/ingest/versions.js'
@@ -57,6 +57,14 @@ describe('migrations', () => {
         assert.ok(tables.every((t) => t.rowsecurity), 'row-level security on every table')
         await db.close()
     })
+    it('take a resources row of every kind the code builds or stores, and no other', async () => {
+        const db = await fresh()
+        const kinds = [...KINDS, 'replay_data', 'replay_configuration'] as const
+        await saveResources(db, kinds.map((kind, i) => ({ kind, key: `k${i}`, size: 1, sha1: 's' })), 'drive')
+        assert.equal((await db.query('select 1 from resources')).length, kinds.length)
+        await assert.rejects(db.query(`insert into resources (key, kind, source, size, sha1) values ('x', 'video', 'drive', 1, 's')`))
+        await db.close()
+    })
     it('skip the files the CLI applied', async () => {
         const db = await empty()
         const [first, ...rest] = await loadMigrations()
@@ -96,8 +104,9 @@ describe('songs and levels', () => {
         await storeData(db, built[0]!)
         await recordLevels(db, catalog)
         assert.equal((await level()).data_key, keyOf(built[0]!))
-        const song = (await db.query<{ bgm_key: string }>('select bgm_key from songs where song_key = $1', [songOf(built[0]!).songKey]))[0]!
+        const song = (await db.query<{ bgm_key: string; background_key: string }>('select bgm_key, background_key from songs where song_key = $1', [songOf(built[0]!).songKey]))[0]!
         assert.match(song.bgm_key, /^[0-9a-f]{40}$/)
+        assert.equal(song.background_key, backgroundKey(songOf(built[0]!)))
         await db.close()
     })
     it('never writes an override or hidden', async () => {
@@ -210,6 +219,20 @@ describe('resources', () => {
 })
 
 describe('deleting files nothing refers to', () => {
+    it("keeps a song's background in use, and stamps one the song no longer uses", async () => {
+        const db = await fresh()
+        const song = songOf(built[0]!)
+        const old = 'b'.repeat(40)
+        await saveResources(db, [
+            { kind: 'background_image', key: backgroundKey(song)!, size: 1, sha1: 's' },
+            { kind: 'background_image', key: old, size: 1, sha1: 's' },
+        ])
+        await recordLevels(db, catalog)
+        assert.deepEqual(await sweepFiles({ db, store: new MemoryStore() }), { stamped: 1, deleted: 0 })
+        const stamped = await db.query<{ key: string }>('select key from resources where unreferenced_since is not null')
+        assert.deepEqual(stamped.map((r) => r.key), [old])
+        await db.close()
+    })
     it('stamps them, deletes them with their objects after 7 days, and unstamps one referred to again', async () => {
         const db = await fresh()
         const store = new MemoryStore()

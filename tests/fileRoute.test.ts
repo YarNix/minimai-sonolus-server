@@ -5,6 +5,7 @@ import { after, describe, it } from 'node:test'
 
 import express from 'express'
 
+import { BACKGROUND_CONFIGURATION, BACKGROUND_CONSTANTS, BACKGROUND_DATA } from '../src/files/background.js'
 import type { Builders } from '../src/files/builders.js'
 import { buildKeyIndex, type BuildRequest, objectName } from '../src/files/keys.js'
 import { ResourceIndex, createFileHandler, createFiles } from '../src/files/route.js'
@@ -34,15 +35,31 @@ describe('file route', () => {
         },
         bgm: async () => ({ body: Buffer.from('x'), contentType: 'audio/mpeg' }),
         preview: async () => ({ body: Buffer.from('x'), contentType: 'audio/mpeg' }),
+        background: async () => ({ body: Buffer.from('background-bytes'), contentType: 'image/png' }),
     }
     const app = express()
-    app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, failurePauseMs: 600_000, now: () => clock }))
+    app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, failurePauseMs: 600_000, now: () => clock, constants: BACKGROUND_CONSTANTS }))
     const server = app.listen(0)
     const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     const get = (kind: string, key: string) => fetch(`${base()}/files/${objectName(kind, key)}`)
 
     after(() => server.close())
 
+    it("serves the backgrounds' constant files from memory, and only under their own key", async () => {
+        for (const [kind, file] of [['background_data', BACKGROUND_DATA], ['background_configuration', BACKGROUND_CONFIGURATION]] as const) {
+            const response = await get(kind, file.key)
+            assert.equal(response.status, 200)
+            assert.equal(response.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+            assert.deepEqual(Buffer.from(await response.arrayBuffer()), file.body)
+            assert.equal((await get(kind, 'a'.repeat(40))).status, 404)
+        }
+        assert.equal(await store.head(objectName('background_data', BACKGROUND_DATA.key)), null, 'never stored')
+    })
+    it("builds a song's background image as PNG", async () => {
+        const background = [...index.values()].find((r) => r.kind === 'background_image')!
+        const response = await get('background_image', background.key)
+        assert.deepEqual([response.status, response.headers.get('content-type'), await response.text()], [200, 'image/png', 'background-bytes'])
+    })
     it('answers 404 for an unknown kind, a malformed key and an unknown key', async () => {
         assert.equal((await get('video', cover.key)).status, 404)
         assert.equal((await get('level_cover', 'nothex')).status, 404)
@@ -113,7 +130,7 @@ describe('warming a file', () => {
         const store = new MemoryStore()
         const resources = new ResourceIndex()
         const count = { n: 0 }
-        const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused } })
+        const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused, background: unused } })
         files.warm('level_cover', cover.key)
         files.warm('level_cover', cover.key)
         await until(() => resources.sha1('level_cover', cover.key) !== undefined)
@@ -125,7 +142,7 @@ describe('warming a file', () => {
         await store.put(objectName('level_cover', cover.key), Buffer.from('stored-bytes'))
         const resources = new ResourceIndex()
         const count = { n: 0 }
-        const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused } })
+        const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused, background: unused } })
         files.warm('level_cover', cover.key)
         await until(() => resources.sha1('level_cover', cover.key) !== undefined)
         assert.equal(count.n, 0)
@@ -135,7 +152,7 @@ describe('warming a file', () => {
         const files = createFiles({
             store: new MemoryStore(),
             index,
-            builders: { cover: unused, data: unused, bgm: unused, preview: unused },
+            builders: { cover: unused, data: unused, bgm: unused, preview: unused, background: unused },
             onError: (error) => errors.push(error),
         })
         files.warm('level_cover', cover.key)

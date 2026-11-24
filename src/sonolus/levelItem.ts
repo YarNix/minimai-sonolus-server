@@ -1,12 +1,13 @@
 import type { DatabaseTag, LocalizationText, Srl } from '@sonolus/core'
-import type { LevelItemModel, PlaylistItemModel } from '@sonolus/express'
+import type { BackgroundItemModel, LevelItemModel, PlaylistItemModel } from '@sonolus/express'
 
 import type { Playlist } from '../catalog/playlists.js'
 import { type Entry, ratingOf } from '../catalog/search.js'
 import { type Chart, type Song, TYPE_LABELS, difficultyLabel } from '../catalog/schema.js'
 import { totalNotes } from '../converter/notes.js'
 import { type ShownScore, scoreTags } from '../scoring/display.js'
-import { type Kind, bgmKey, coverKey, dataKey, objectName, previewKey } from '../files/keys.js'
+import { BACKGROUND_CONFIGURATION, BACKGROUND_DATA } from '../files/background.js'
+import { type Kind, backgroundKey, bgmKey, coverKey, dataKey, objectName, previewKey } from '../files/keys.js'
 import { ACTUAL, NOTE_NAMES, categoryName } from './localization.js'
 import { labelled, labelledText, listItem, literal, localized } from './text.js'
 
@@ -44,6 +45,43 @@ export const coverSrl = (song: Song, deps: ItemDeps): Srl => {
     if (hash || !cdn) return { url: url('level_cover', key), hash }
     deps.warm?.('level_cover', key)
     return { url: cdn }
+}
+
+/** A song's background item name. */
+export const BACKGROUND_PREFIX = 'background-'
+export const backgroundName = (song: Song) => `${BACKGROUND_PREFIX}${song.songKey}`
+
+const constantSrl = (kind: 'background_data' | 'background_configuration', file: { key: string }): Srl => ({
+    url: `/files/${objectName(kind, file.key)}`,
+    hash: file.key,
+})
+
+/**
+ * The song's background, made from its cover, once its image and the cover (its thumbnail) are built: listed only
+ * with their hashes, as a file served without one stays on the phone. Until then undefined, and both start building.
+ * Its title, subtitle and author are the song's, as its playlist shows them.
+ */
+export const toBackgroundModel = (song: Song, deps: ItemDeps): BackgroundItemModel | undefined => {
+    const image = backgroundKey(song)
+    const cover = coverKey(song)
+    if (!image || !cover) return undefined
+    const imageHash = deps.sha1('background_image', image)
+    const coverHash = deps.sha1('level_cover', cover)
+    if (!imageHash) deps.warm?.('background_image', image)
+    if (!coverHash) deps.warm?.('level_cover', cover)
+    if (!imageHash || !coverHash) return undefined
+    return {
+        name: backgroundName(song),
+        version: 2,
+        title: song.title,
+        subtitle: song.artist,
+        author: song.designer ?? 'Unknown',
+        tags: [],
+        thumbnail: { url: url('level_cover', cover), hash: coverHash },
+        data: constantSrl('background_data', BACKGROUND_DATA),
+        image: { url: url('background_image', image), hash: imageHash },
+        configuration: constantSrl('background_configuration', BACKGROUND_CONFIGURATION),
+    }
 }
 
 const tagsOf = (titles: (LocalizationText | undefined)[]): DatabaseTag[] => titles.flatMap((title) => (title ? [{ title }] : []))
@@ -120,6 +158,7 @@ export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bes
         ...songTags(song),
     ])
     const description = levelDescription(song, chart)
+    const background = toBackgroundModel(song, deps)
 
     return {
         name: chart.name,
@@ -132,7 +171,7 @@ export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bes
         description: description || undefined,
         engine: deps.engine,
         useSkin: useItem(deps.use?.skin),
-        useBackground: { useDefault: true },
+        useBackground: background ? { useDefault: false, item: background } : { useDefault: true },
         useEffect: useItem(deps.use?.effect),
         useParticle: useItem(deps.use?.particle),
         cover: coverSrl(song, deps),

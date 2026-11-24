@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { after, describe, it } from 'node:test'
 
@@ -180,5 +181,54 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.equal((await fetch(`${base()}${ogg.bgm.url}`)).status, 502)
         const plain = (await list('?type=search&difficulty=master')).items[0]!
         assert.equal((await fetch(`${base()}${plain.preview!.url}`)).status, 502)
+    })
+})
+
+describe('song backgrounds', async () => {
+    const { catalog, store, sources } = await ingestSample()
+    const builders = createBuilders(sources, async () => Buffer.from('level'), {
+        thumbnail: async (image) => Buffer.concat([Buffer.from('thumb:'), image]),
+        background: async (image) => Buffer.concat([Buffer.from('bg:'), image]),
+    })
+    const { app } = createApp({ config: { address: 'http://localhost', packDir: await copyPack(), engineName: 'minimai' }, catalog, store, builders })
+    const server = app.listen(0)
+    const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const get = (path: string) => fetch(`${base()}${path}`)
+    type Srl = { url: string; hash?: string }
+    type Background = { name: string; title: string; subtitle: string; author: string; thumbnail: Srl; data: Srl; image: Srl; configuration: Srl }
+    type Level = { useBackground: { useDefault: boolean; item?: Background } }
+    const song = catalog.songs.find((s) => s.title === 'Plain Song')!
+    const level = async () => ((await (await get(`/sonolus/levels/${song.charts[0]!.name}`)).json()) as { item: Level }).item
+
+    after(() => server.close())
+
+    it('uses the default background until the image and the cover are built, and builds them', async () => {
+        assert.deepEqual((await level()).useBackground, { useDefault: true })
+        let background: Background | undefined
+        for (let i = 0; i < 200 && !background; i++) {
+            await new Promise((r) => setTimeout(r, 10))
+            background = (await level()).useBackground.item
+        }
+        assert.ok(background, 'built in the background')
+    })
+    it("carries the song's background: named for the song, its title, artist and designer, every file with its hash", async () => {
+        const background = (await level()).useBackground.item!
+        assert.deepEqual([background.name, background.title, background.subtitle, background.author], [`background-${song.songKey}`, song.title, song.artist, song.designer ?? 'Unknown'])
+        assert.match(background.image.url, /^\/files\/background\/image\/[0-9a-f]{40}$/)
+        assert.match(background.thumbnail.url, /^\/files\/level\/cover\/[0-9a-f]{40}$/)
+        for (const srl of [background.thumbnail, background.data, background.image, background.configuration]) {
+            const body = Buffer.from(await (await get(srl.url)).arrayBuffer())
+            assert.equal(createHash('sha1').update(body).digest('hex'), srl.hash, srl.url)
+        }
+    })
+    it("answers a song background's details once built, and the pack's backgrounds as before", async () => {
+        const details = (await (await get(`/sonolus/backgrounds/background-${song.songKey}`)).json()) as { item: Background }
+        assert.equal(details.item.name, `background-${song.songKey}`)
+        assert.equal((await get('/sonolus/backgrounds/background-nope')).status, 404)
+        assert.equal((await get('/sonolus/backgrounds/black')).status, 200)
+    })
+    it("lists only the pack's backgrounds", async () => {
+        const list = (await (await get('/sonolus/backgrounds/list')).json()) as { items: { name: string }[] }
+        assert.deepEqual(list.items.map((b) => b.name).sort(), ['black', 'darkblue', 'vanilla'])
     })
 })

@@ -2,20 +2,25 @@ import { createHash } from 'node:crypto'
 
 import type { Catalog, Chart, Song } from '../catalog/schema.js'
 
-/** What a level is served with: its data, music, preview and cover. */
-export const LEVEL_ITEMS = ['data', 'bgm', 'preview', 'cover'] as const
-export type LevelItem = (typeof LEVEL_ITEMS)[number]
-
 /**
- * A file's kind is `<type>_<item>`, and it is stored and served at `<type>/<item>/<key>` (`/files/` in front for the
- * URL). The catalog's files are a level's: `level_data` at `level/data/<key>`; a replay's are `replay_data` and
+ * The files built from the catalog, by kind, each with the builder that makes it. A file's kind is `<type>_<item>`,
+ * and it is stored and served at `<type>/<item>/<key>` (`/files/` in front for the URL): `level_data` at
+ * `level/data/<key>`. A song's background image is `background_image`; a replay's files are `replay_data` and
  * `replay_configuration`.
  */
-export const KINDS = LEVEL_ITEMS.map((item) => `level_${item}` as const)
-export type Kind = `level_${LevelItem}`
-export const itemOf = (kind: Kind) => kind.slice('level_'.length) as LevelItem
+const BUILDER_OF = {
+    level_data: 'data',
+    level_bgm: 'bgm',
+    level_preview: 'preview',
+    level_cover: 'cover',
+    background_image: 'background',
+} as const
+export type Kind = keyof typeof BUILDER_OF
+export type BuilderName = (typeof BUILDER_OF)[Kind]
+export const KINDS = Object.keys(BUILDER_OF) as Kind[]
+export const builderOf = (kind: Kind): BuilderName => BUILDER_OF[kind]
 
-export const RECIPES = { converter: '2', audio: '1', preview: '1', thumbnail: '2' }
+export const RECIPES = { converter: '2', audio: '1', preview: '1', thumbnail: '2', background: '1' }
 
 /** What a key hashes: the item, the source files' ids and modified times, and the recipe. */
 export type KeyInputs = (string | number)[]
@@ -34,6 +39,9 @@ const previewInputs = (song: Song): KeyInputs | undefined =>
 const coverInputs = (song: Song): KeyInputs | undefined =>
     song.files.cover && ['cover', song.files.cover.id, song.files.cover.modified, RECIPES.thumbnail]
 
+const backgroundInputs = (song: Song): KeyInputs | undefined =>
+    song.files.cover && ['background', song.files.cover.id, song.files.cover.modified, RECIPES.background]
+
 export const dataKey = (song: Song, chart: Chart) => hashOf(dataInputs(song, chart))
 export const bgmKey = (song: Song) => hashOf(bgmInputs(song))
 export const previewKey = (song: Song) => {
@@ -42,6 +50,11 @@ export const previewKey = (song: Song) => {
 }
 export const coverKey = (song: Song) => {
     const inputs = coverInputs(song)
+    return inputs && hashOf(inputs)
+}
+/** The song's background, made from its Drive cover; none without one. */
+export const backgroundKey = (song: Song) => {
+    const inputs = backgroundInputs(song)
     return inputs && hashOf(inputs)
 }
 
@@ -57,6 +70,7 @@ export const buildKeyIndex = (catalog: Catalog) => {
             ['level_bgm', bgmKey(song)],
             ['level_preview', previewKey(song)],
             ['level_cover', coverKey(song)],
+            ['background_image', backgroundKey(song)],
         ]
         for (const [kind, k] of shared) if (k) index.set(objectName(kind, k), { kind, key: k, song })
         for (const chart of song.charts) {

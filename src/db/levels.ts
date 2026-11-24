@@ -1,7 +1,7 @@
 // songs and levels, the catalog's overlay, written by ingest and at catalog load; and settling boards.
 import type { Catalog } from '../catalog/schema.js'
 import { SCORE_RULES_VERSION } from '../converter/notes.js'
-import { bgmKey, coverKey, dataKey, previewKey } from '../files/keys.js'
+import { backgroundKey, bgmKey, coverKey, dataKey, previewKey } from '../files/keys.js'
 import type { Database, Queryable } from './database.js'
 
 /** The levels whose open board settling archived, and those whose archived board it reopened. */
@@ -20,15 +20,18 @@ export const recordLevels = async (db: Database, catalog: Catalog, rules = catal
             bgm_key: bgmKey(s),
             cover_key: coverKey(s) ?? null,
             preview_key: previewKey(s) ?? null,
+            background_key: backgroundKey(s) ?? null,
         }))
         await tx.query(
-            `insert into songs (song_key, folder_id, bgm_key, cover_key, preview_key)
-             select x.song_key, x.folder_id, x.bgm_key, x.cover_key, x.preview_key
-             from jsonb_to_recordset($1::jsonb) as x (song_key text, folder_id text, bgm_key text, cover_key text, preview_key text)
+            `insert into songs (song_key, folder_id, bgm_key, cover_key, preview_key, background_key)
+             select x.song_key, x.folder_id, x.bgm_key, x.cover_key, x.preview_key, x.background_key
+             from jsonb_to_recordset($1::jsonb)
+                 as x (song_key text, folder_id text, bgm_key text, cover_key text, preview_key text, background_key text)
              on conflict (song_key) do update set folder_id = excluded.folder_id, bgm_key = excluded.bgm_key,
-                 cover_key = excluded.cover_key, preview_key = excluded.preview_key, updated_at = now()
-             where (songs.folder_id, songs.bgm_key, songs.cover_key, songs.preview_key)
-                 is distinct from (excluded.folder_id, excluded.bgm_key, excluded.cover_key, excluded.preview_key)`,
+                 cover_key = excluded.cover_key, preview_key = excluded.preview_key, background_key = excluded.background_key,
+                 updated_at = now()
+             where (songs.folder_id, songs.bgm_key, songs.cover_key, songs.preview_key, songs.background_key)
+                 is distinct from (excluded.folder_id, excluded.bgm_key, excluded.cover_key, excluded.preview_key, excluded.background_key)`,
             [JSON.stringify(songs)],
         )
         const levels = catalog.songs.flatMap((s) =>

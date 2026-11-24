@@ -102,30 +102,6 @@
   },
   {
    "version": 2,
-   "title": "minimai-demo",
-   "subtitle": "Made from a chart folder",
-   "author": "Minimai",
-   "tags": [],
-   "name": "level-minimai-demo",
-   "configuration": {
-    "hash": "583e55252ab013fe3bfde4ffff6f0fd58414f22e",
-    "url": "/sonolus/repository/583e55252ab013fe3bfde4ffff6f0fd58414f22e"
-   },
-   "data": {
-    "hash": "865712a66f0ed4859bfffcfe89b27a7ad64a9685",
-    "url": "/sonolus/repository/865712a66f0ed4859bfffcfe89b27a7ad64a9685"
-   },
-   "image": {
-    "hash": "390a200b03fad30897cb6a69eaaec5b6a77c97cf",
-    "url": "/sonolus/repository/390a200b03fad30897cb6a69eaaec5b6a77c97cf"
-   },
-   "thumbnail": {
-    "hash": "e38685018672ac92f7d49600d9984deb2668cd64",
-    "url": "/sonolus/repository/e38685018672ac92f7d49600d9984deb2668cd64"
-   }
-  },
-  {
-   "version": 2,
    "title": "Vanilla",
    "subtitle": "Sonolus",
    "author": "Burrito",

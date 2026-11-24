@@ -8,6 +8,7 @@ import { recordLevels } from './db/levels.js'
 import { loadResources, saveResource } from './db/resources.js'
 import { DbSessions } from './db/sessions.js'
 import { createBuilders } from './files/builders.js'
+import { toBackground } from './files/background.js'
 import { toThumbnail } from './files/thumbnail.js'
 import { createFfmpeg, hasFfmpeg } from './files/ffmpeg.js'
 import { ResourceIndex } from './files/route.js'
@@ -42,7 +43,7 @@ const { app } = createApp({
     catalog,
     store,
     resources,
-    builders: createBuilders(sources, simaiConverter, { audio: createFfmpeg(config.ffmpeg), thumbnail: toThumbnail }),
+    builders: createBuilders(sources, simaiConverter, { audio: createFfmpeg(config.ffmpeg), thumbnail: toThumbnail, background: toBackground }),
     onBuildError: (error) => console.error('file build failed:', error instanceof Error ? error.message : error),
     onErrorResponse: (line) => console.error(new Date().toISOString(), line),
     sessions: db ? new DbSessions(db) : undefined,
