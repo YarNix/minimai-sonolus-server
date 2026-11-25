@@ -20,7 +20,7 @@ export type BuilderName = (typeof BUILDER_OF)[Kind]
 export const KINDS = Object.keys(BUILDER_OF) as Kind[]
 export const builderOf = (kind: Kind): BuilderName => BUILDER_OF[kind]
 
-export const RECIPES = { converter: '2', audio: '1', preview: '1', thumbnail: '2', background: '1' }
+export const RECIPES = { converter: '2', audio: '1', preview: '2', thumbnail: '2', background: '1' }
 
 /** What a key hashes: the item, the source files' ids and modified times, and the recipe. */
 export type KeyInputs = (string | number)[]

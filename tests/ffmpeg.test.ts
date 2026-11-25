@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { PREVIEW_SECONDS, createFfmpeg, hasFfmpeg } from '../src/files/ffmpeg.js'
+import { PREVIEW_KBPS, PREVIEW_SECONDS, createFfmpeg, hasFfmpeg } from '../src/files/ffmpeg.js'
 
 const available = await hasFfmpeg()
 
@@ -46,6 +46,8 @@ describe('ffmpeg', { skip: available ? false : 'ffmpeg is not on PATH' }, () => 
         const mp3 = await tools.preview(await tone(45, 'mp3'), 'mp3', 10)
         assert.ok(isMp3(mp3))
         assert.ok(Math.abs((await duration(mp3)) - PREVIEW_SECONDS) < 0.2)
+        const expected = (PREVIEW_KBPS * 1000 * PREVIEW_SECONDS) / 8
+        assert.ok(Math.abs(mp3.length - expected) < expected * 0.05, `${mp3.length} B at ${PREVIEW_KBPS} kbps`)
     })
     it('ends a preview early when the track does', async () => {
         assert.ok(Math.abs((await duration(await tools.preview(await tone(12, 'ogg'), 'ogg', 4))) - 8) < 0.2)

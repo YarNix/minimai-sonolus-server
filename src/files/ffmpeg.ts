@@ -9,6 +9,9 @@ import type { AudioTools } from './builders.js'
 
 /** As the engine's tool encodes MP3 (minimai/tools/audio.py). */
 const MP3 = ['-codec:a', 'libmp3lame', '-q:a', '2', '-f', 'mp3']
+/** Previews at a constant 128 kbps: the app fetches one each time a level's details open, so they stay small. */
+export const PREVIEW_KBPS = 128
+const PREVIEW_MP3 = ['-codec:a', 'libmp3lame', '-b:a', `${PREVIEW_KBPS}k`, '-f', 'mp3']
 export const PREVIEW_SECONDS = 30
 export const PREVIEW_FADE_SECONDS = 3
 /** ffmpeg jobs at once; each uses a core. */
@@ -31,7 +34,7 @@ const limiter = (max: number) => {
 
 export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
     const limit = limiter(MAX_JOBS)
-    const run = (input: Buffer, ext: string, args: string[]) =>
+    const run = (input: Buffer, ext: string, args: string[], encode = MP3) =>
         limit(async () => {
             const dir = await mkdtemp(join(tmpdir(), 'minimai-ffmpeg-'))
             try {
@@ -39,7 +42,7 @@ export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
                 const target = join(dir, 'out.mp3')
                 await writeFile(source, input)
                 await new Promise<void>((resolve, reject) =>
-                    execFile(exe, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args.flatMap((a) => (a === '$IN' ? [source] : [a])), '-vn', ...MP3, '-y', target], (error, _stdout, stderr) =>
+                    execFile(exe, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args.flatMap((a) => (a === '$IN' ? [source] : [a])), '-vn', ...encode, '-y', target], (error, _stdout, stderr) =>
                         error ? reject(new Error(`ffmpeg failed: ${stderr.trim().split('\n').at(-1) || error.message}`)) : resolve(),
                     ),
                 )
@@ -52,12 +55,14 @@ export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
     return {
         toMp3: (track, ext) => run(track, ext, ['-i', '$IN']),
         preview: (track, ext, seek) =>
-            run(track, ext, [
-                '-ss', String(Math.max(0, seek)),
-                '-t', String(PREVIEW_SECONDS),
-                '-i', '$IN',
-                '-af', `afade=t=out:st=${PREVIEW_SECONDS - PREVIEW_FADE_SECONDS}:d=${PREVIEW_FADE_SECONDS}`,
-            ]),
+                run(track, ext, [
+                    '-ss', String(Math.max(0, seek)),
+                    '-t', String(PREVIEW_SECONDS),
+                    '-i', '$IN',
+                    '-af', `afade=t=out:st=${PREVIEW_SECONDS - PREVIEW_FADE_SECONDS}:d=${PREVIEW_FADE_SECONDS}`,
+                ],
+                PREVIEW_MP3,
+            ),
     }
 }
 
