@@ -12,8 +12,8 @@ export const J = Object.fromEntries(Object.entries(SCORE_JUDGMENTS).map(([value,
 export const scoredIndexes = (entities: readonly { archetype: string }[]) =>
     entities.flatMap((e, i) => (isArchetype(e.archetype) && scoreRule(e.archetype).scored ? [i] : []))
 
-export const replayOptions = (o: Partial<{ strict: number; life: number; end: number }> = {}): ReplayConfiguration => ({
-    options: [1, o.strict ?? 0, o.life ?? 0, o.end ?? 1],
+export const replayOptions = (o: Partial<{ speed: number; strict: number; life: number; end: number }> = {}): ReplayConfiguration => ({
+    options: [o.speed ?? 1, o.strict ?? 0, o.life ?? 0, o.end ?? 1],
     optionNames: ['#SPEED', 'Strict Slide Judgment', 'Life Challenge', 'End at 0 Life'],
 })
 

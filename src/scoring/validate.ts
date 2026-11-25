@@ -21,6 +21,7 @@ export const NOTE_KINDS: readonly NoteKind[] = ['tap', 'hold', 'slide', 'touch',
 export type Rejection =
     | 'replay-version'
     | 'entity-count'
+    | 'level-speed'
     | 'strict-slide-with-break-slides'
     | 'not-a-number'
     | 'bad-judgment'
@@ -63,6 +64,8 @@ export const validatePlay = (entities: readonly { archetype: string }[], replay:
     if (replay.version !== REPLAY_LAYOUT.version) return reject('replay-version', `replay version ${replay.version}, this server reads ${REPLAY_LAYOUT.version}`)
     if (replay.entityCount !== entities.length) return reject('entity-count', `${replay.entityCount} entities for a level of ${entities.length}`)
     const { options, final } = replay
+    // Only plays at 100% level speed are ranked.
+    if (Math.abs(options.levelSpeed - 1) > 1e-6) return reject('level-speed', `level speed ${Math.round(options.levelSpeed * 100)}%, only 100% is ranked`)
     const breakSlides = countBreakSlides(entities)
     if (options.strictSlideJudgment && breakSlides > 0) return reject('strict-slide-with-break-slides', `Strict Slide Judgment on a chart with ${breakSlides} break slides`)
     const bad = Object.entries(final).find(([, v]) => !Number.isFinite(v))

@@ -9,7 +9,7 @@ import { REPLAY_LAYOUT } from '../converter/scoring.generated.js'
 export type FinalScore = Record<keyof typeof REPLAY_LAYOUT.scoreStreams, number>
 
 /** The engine options that bear on ranking. */
-export type PlayOptions = { strictSlideJudgment: boolean; lifeChallenge: number; endAtZeroLife: boolean }
+export type PlayOptions = { levelSpeed: number; strictSlideJudgment: boolean; lifeChallenge: number; endAtZeroLife: boolean }
 
 export type ReadReplay = {
     version?: number
@@ -25,8 +25,8 @@ export type ReadReplay = {
 
 /** The exported field each scored note writes (minimai/play/*.py `exported(name="arcadeJudgment")`). */
 const JUDGMENT_FIELD = 'arcadeJudgment'
-/** The names Sonolus stores beside the option values (minimai/lib/options.py). */
-const OPTION_NAMES = { strictSlideJudgment: 'Strict Slide Judgment', lifeChallenge: 'Life Challenge', endAtZeroLife: 'End at 0 Life' }
+/** The names Sonolus stores beside the option values (minimai/lib/options.py; `#SPEED` is the level speed). */
+const OPTION_NAMES = { levelSpeed: '#SPEED', strictSlideJudgment: 'Strict Slide Judgment', lifeChallenge: 'Life Challenge', endAtZeroLife: 'End at 0 Life' }
 
 export class ReplayError extends Error {}
 
@@ -44,6 +44,7 @@ const optionsOf = (configuration: ReplayConfiguration): PlayOptions => {
         return configuration.options[i]
     }
     return {
+        levelSpeed: value(OPTION_NAMES.levelSpeed),
         strictSlideJudgment: value(OPTION_NAMES.strictSlideJudgment) !== 0,
         lifeChallenge: value(OPTION_NAMES.lifeChallenge),
         endAtZeroLife: value(OPTION_NAMES.endAtZeroLife) !== 0,

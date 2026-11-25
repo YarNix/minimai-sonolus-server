@@ -21,6 +21,7 @@ import {
     addPending,
     boardForPlay,
     deletePending,
+    dropBestFrom,
     findPending,
     insertReplay,
     raiseBest,
@@ -54,7 +55,7 @@ export type ResultDeps = {
     /** Each upload then evicts the player's replays past the cap or the age; without it, none are deleted. */
     retention?: Retention
     log?: (line: string) => void
-    /** Called after a play raised a player's best on a board (a record there changed). */
+    /** Called after a player's best on a board changed: a play raised it, or a re-check rejected the replay it came from. */
     onBestRaised?: (boardId: number) => void
     newKey?: () => string
 }
@@ -204,8 +205,10 @@ export const createResults = (deps: ResultDeps) => {
 
     /**
      * Checks stored replays again (the rejected ones, or `all`) against the level data each was checked against,
-     * and records the new verdict; an accepted one raises its player's best on its board. A replay on an archived
-     * board is rejected as `board-not-current`. For a fixed bug, or before switching to enforce.
+     * and records the new verdict. An accepted one raises its player's best on its board. A rejected one that was the
+     * best on an open board gives way to the player's next accepted replay there, or the best goes when none is left.
+     * A replay on an archived board is rejected as `board-not-current`, and the board keeps its records. For a fixed
+     * bug, a rule added, or before switching to enforce.
      */
     const recheck = async (all = false) => {
         const lines: string[] = []
@@ -227,18 +230,19 @@ export const createResults = (deps: ResultDeps) => {
             const verdict: Verdict = r.boardOpen
                 ? check(level.entities, data, configuration)
                 : { accepted: false, reason: 'board-not-current', detail: `board #${r.leaderboardId} of ${r.levelName} is archived` }
-            const raised = await db.transaction(async (tx) => {
+            const { raised, lowered } = await db.transaction(async (tx) => {
                 await updateReplayVerdict(tx, r.id, verdict)
-                if (!verdict.accepted) return false
+                // An archived board keeps its records as they were.
+                if (!verdict.accepted) return { raised: false, lowered: r.boardOpen && (await dropBestFrom(tx, r.id, r.playerId, r.leaderboardId)) }
                 const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
-                return raiseBest(tx, { playerId: r.playerId, leaderboardId: r.leaderboardId, achievementUnits, dxScore, maxCombo, grade, replayId: r.id })
+                return { raised: await raiseBest(tx, { playerId: r.playerId, leaderboardId: r.leaderboardId, achievementUnits, dxScore, maxCombo, grade, replayId: r.id }), lowered: false }
             })
-            if (raised) deps.onBestRaised?.(r.leaderboardId)
+            if (raised || lowered) deps.onBestRaised?.(r.leaderboardId)
             lines.push(
                 `${where}: ` +
                     (verdict.accepted
                         ? `${percent(verdict.score.achievementUnits)} DX ${verdict.score.dxScore} ${verdict.score.grade} max combo ${verdict.score.maxCombo}${verdict.score.endedByChallenge ? ' (Life Challenge ended it)' : ''}${raised ? ', new best' : ''}`
-                        : `rejected, ${verdict.reason} (${verdict.detail})`),
+                        : `rejected, ${verdict.reason} (${verdict.detail})${lowered ? ', best set again from the other replays' : ''}`),
             )
         }
         return lines

@@ -104,6 +104,24 @@ export const raiseBest = async (db: Queryable, b: Best) => {
     return rows.length > 0
 }
 
+/**
+ * When the player's best on a board comes from replay `replayId`, sets it again from their other accepted replays
+ * there (the best of them, dated by when it was played), or removes it when none is left. For a replay a re-check
+ * rejects. Returns whether the best changed.
+ */
+export const dropBestFrom = async (db: Queryable, replayId: number, playerId: string, leaderboardId: number) => {
+    const dropped = await db.query('delete from best_scores where player_id = $1 and leaderboard_id = $2 and replay_id = $3 returning 1', [playerId, leaderboardId, replayId])
+    if (dropped.length === 0) return false
+    await db.query(
+        `insert into best_scores (player_id, leaderboard_id, achievement_units, dx_score, max_combo, grade, replay_id, updated_at)
+         select player_id, leaderboard_id, achievement_units, dx_score, max_combo, grade, id, created_at from replays
+          where player_id = $1 and leaderboard_id = $2 and accepted and id <> $3
+          order by achievement_units desc, dx_score desc, created_at, id limit 1`,
+        [playerId, leaderboardId, replayId],
+    )
+    return true
+}
+
 export const bestScore = async (db: Queryable, playerId: string, leaderboardId: number) => {
     const rows = await db.query<{ achievement_units: number; dx_score: number; max_combo: number; grade: string; replay_id: string | number | null }>(
         'select achievement_units, dx_score, max_combo, grade, replay_id from best_scores where player_id = $1 and leaderboard_id = $2',

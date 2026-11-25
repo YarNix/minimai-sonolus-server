@@ -101,7 +101,15 @@ describe('validatePlay: options', () => {
         assert.equal(reasonOf(check(replayOf(dropped, 0), options({ life: 10, end: 0 }))), 'unscored-note', 'without End at 0 Life')
         assert.equal(reasonOf(check(replayOf(dropped, 0))), 'unscored-note', 'without the challenge')
     })
-    it('needs the options it reads', () => assert.throws(() => readReplay(perfect, { options: [1], optionNames: ['#SPEED'] }), ReplayError))
+    it('rejects a level speed other than 100%', () => {
+        for (const speed of [0.5, 0.9, 1.1, 2]) assert.equal(reasonOf(check(perfect, options({ speed }))), 'level-speed', `${speed}`)
+        ok(check(perfect, options({ speed: 1 })))
+    })
+    it('needs the options it reads', () => {
+        assert.throws(() => readReplay(perfect, { options: [1], optionNames: ['#SPEED'] }), ReplayError)
+        const { options: values, optionNames } = options()
+        assert.throws(() => readReplay(perfect, { options: values.slice(1), optionNames: optionNames!.slice(1) }), ReplayError, 'without #SPEED')
+    })
 })
 
 describe('validatePlay: tampering', () => {

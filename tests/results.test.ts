@@ -13,7 +13,7 @@ import { simaiConverter } from '../src/converter/index.js'
 import { type Database, openDatabase } from '../src/db/database.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
 import { migrate } from '../src/db/migrations.js'
-import { bestScore } from '../src/db/results.js'
+import { bestScore, dropBestFrom } from '../src/db/results.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { type ResultMode, createResults } from '../src/results/results.js'
@@ -90,9 +90,9 @@ const serve = async (mode: ResultMode, retention?: Retention) => {
     /** `between` runs after the submit, before the upload. */
     const play = async (
         judge: (n: number) => number,
-        o: { level?: LevelItem; forge?: (files: Buffer[]) => void; tamper?: (files: Buffer[]) => void; session?: string; between?: () => Promise<void> } = {},
+        o: { level?: LevelItem; options?: Parameters<typeof replayOptions>[0]; forge?: (files: Buffer[]) => void; tamper?: (files: Buffer[]) => void; session?: string; between?: () => Promise<void> } = {},
     ) => {
-        const files = [gzipSync(JSON.stringify(engineReplay(entities, judge))), gzipSync(JSON.stringify(replayOptions()))]
+        const files = [gzipSync(JSON.stringify(engineReplay(entities, judge))), gzipSync(JSON.stringify(replayOptions(o.options)))]
         o.forge?.(files)
         const [dataHash, configurationHash] = files.map(sha1)
         o.tamper?.(files)
@@ -204,10 +204,36 @@ describe('submitting results, validation logged', () => {
         assert.ok(lines.some((l) => /rejected, stream-mismatch/.test(l)), 'a tampered one stays rejected')
         assert.equal((await s.best())?.achievementUnits, MAX)
     })
-    it('re-checks a replay on an archived board as not current', async () => {
+    it('re-checks a best that is now rejected: the best goes to the next accepted replay, or goes with none left', async () => {
+        const board = (await openBoard(s.db, target.name))!
+        // A 200% play, stored as accepted and made the best, as before level speed was checked.
+        await s.play(() => J.CRITICAL_PERFECT!, { options: { speed: 2 } })
+        const { id } = (await s.db.query<{ id: string }>('select max(id) as id from replays'))[0]!
+        await s.db.query(
+            `update replays set accepted = true, reason = null, detail = null, achievement_units = $2, dx_score = 1000000, max_combo = 1, grade = 'AP+' where id = $1`,
+            [id, MAX],
+        )
+        await s.db.query('update best_scores set dx_score = 1000000, replay_id = $1 where leaderboard_id = $2', [id, board.id])
+        const lines = await s.recheck(true)
+        assert.ok(lines.some((l) => l.startsWith(`#${id} `) && /rejected, level-speed .*best set again/.test(l)), lines.join('\n'))
+        const best = (await s.best())!
+        assert.notEqual(best.replayId, Number(id))
+        assert.equal(best.achievementUnits, MAX, 'from the 100% perfect play')
+
+        await s.db.query('update replays set accepted = false where id <> $1', [best.replayId])
+        assert.equal(await dropBestFrom(s.db, best.replayId!, 'a'.repeat(64), board.id), true)
+        assert.equal(await s.best(), undefined)
+        await s.recheck(true)
+        assert.equal((await s.best())?.achievementUnits, MAX, 'back after a full re-check')
+    })
+    it('re-checks a replay on an archived board as not current, and keeps the board its records', async () => {
+        const bests = () => s.db.query('select * from best_scores order by player_id, leaderboard_id')
+        const kept = await bests()
+        assert.ok(kept.length > 0)
         await s.serveCatalog(onOtherNotes())
         const lines = await s.recheck(true)
         assert.ok(lines.every((l) => /rejected, board-not-current/.test(l)), lines.join('\n'))
+        assert.deepEqual(await bests(), kept)
         await s.serveCatalog(catalog)
     })
 })
