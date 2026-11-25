@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { toEntries } from '../src/catalog/search.js'
+import type { ListedReplay } from '../src/db/results.js'
 import { coverKey } from '../src/files/keys.js'
 import { coverSrl, levelDescription, toLevelModel, toPlaylistModel } from '../src/sonolus/levelItem.js'
+import { toReplayModel } from '../src/sonolus/replayItem.js'
 import { ingestSample } from './support.js'
 
 const { catalog } = await ingestSample()
@@ -179,5 +181,31 @@ describe('toPlaylistModel', () => {
         assert.equal(playlist.subtitle, 'Artist A')
         assert.deepEqual(playlist.tags?.map((t) => t.title), ['STD', 'One'])
         assert.deepEqual(playlist.thumbnail, coverSrl(song, deps))
+    })
+})
+
+describe('replay items', () => {
+    it('play on the level data the replay was played on, not the data served now', () => {
+        const plain = entry('Plain Song', '11')
+        const replay: ListedReplay = {
+            id: 7,
+            playerId: 'p',
+            playerName: 'Player',
+            playerHandle: '1234',
+            levelName: plain.chart.name,
+            levelDataKey: 'a'.repeat(40),
+            levelDataHash: 'b'.repeat(40),
+            dataKey: 'c'.repeat(40),
+            dataHash: 'd'.repeat(40),
+            configurationKey: 'e'.repeat(40),
+            configurationHash: 'f'.repeat(40),
+            accepted: false,
+            createdAt: new Date(0),
+        }
+        const item = toReplayModel(replay, plain, deps)
+        const level = item.level as { name: string; data: { url?: string; hash?: string } }
+        assert.equal(level.name, plain.chart.name)
+        assert.deepEqual(level.data, { url: `/files/level/data/${'a'.repeat(40)}`, hash: 'b'.repeat(40) })
+        assert.notEqual(toLevelModel(plain, deps).data.url, level.data.url)
     })
 })

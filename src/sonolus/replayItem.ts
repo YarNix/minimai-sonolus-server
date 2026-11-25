@@ -1,10 +1,11 @@
-// Stored replays as Sonolus replay items: watched on the level as it is served now (only replays on a level's
-// current board are listed, so the notes are the ones played).
+// Stored replays as Sonolus replay items: watched on the level as it is served now, with the level data the replay
+// was played on (an archived board's replay too). The app plays the data inside the item, whatever the level's name.
 import type { ReplayItemModel } from '@sonolus/express'
 
 import type { Entry } from '../catalog/search.js'
 import { difficultyLabel } from '../catalog/schema.js'
 import { totalNotes } from '../converter/notes.js'
+import { objectName } from '../files/keys.js'
 import type { ListedReplay } from '../db/results.js'
 import { replayObject } from '../results/results.js'
 import { scoreTags } from '../scoring/display.js'
@@ -78,7 +79,7 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         author: `${r.playerName}#${r.playerHandle}`,
         tags: tags.map((title) => ({ title })),
         description: replayDescription(r),
-        level: toLevelModel(entry, deps, bests),
+        level: { ...toLevelModel(entry, deps, bests), data: { url: `/files/${objectName('level_data', r.levelDataKey)}`, hash: r.levelDataHash } },
         data: { url: replayFileUrl('replay_data', r.dataKey), hash: r.dataHash },
         configuration: { url: replayFileUrl('replay_configuration', r.configurationKey), hash: r.configurationHash },
     }

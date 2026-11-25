@@ -54,6 +54,8 @@ export type ResultDeps = {
     /** Each upload then evicts the player's replays past the cap or the age; without it, none are deleted. */
     retention?: Retention
     log?: (line: string) => void
+    /** Called after a play raised a player's best on a board (a record there changed). */
+    onBestRaised?: (boardId: number) => void
     newKey?: () => string
 }
 
@@ -184,6 +186,7 @@ export const createResults = (deps: ResultDeps) => {
             const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
             return { board: boardId, raised: await raiseBest(tx, { playerId: user.id, leaderboardId: boardId, achievementUnits, dxScore, maxCombo, grade, replayId }) }
         })
+        if (raised) deps.onBestRaised?.(board)
         const where = `${pending.levelName} board #${board}`
         log(
             verdict.accepted
@@ -230,6 +233,7 @@ export const createResults = (deps: ResultDeps) => {
                 const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
                 return raiseBest(tx, { playerId: r.playerId, leaderboardId: r.leaderboardId, achievementUnits, dxScore, maxCombo, grade, replayId: r.id })
             })
+            if (raised) deps.onBestRaised?.(r.leaderboardId)
             lines.push(
                 `${where}: ` +
                     (verdict.accepted

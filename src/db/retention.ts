@@ -2,6 +2,7 @@
 // expires some days after it was made, and a record's replay is exempt from both while the record is within the
 // top N of its board. Records pushed out of the top N keep their score and lose their replay (replay_id set null).
 import type { Database, Queryable } from './database.js'
+import { RANK_ORDER } from './leaderboards.js'
 
 export type Retention = {
     /** Unprotected replays a player keeps, newest first. */
@@ -15,14 +16,15 @@ export type Retention = {
 export const RETENTION: Retention = { cap: 25, maxAgeDays: 30, protectTop: 50 }
 
 /**
- * The replays past the cap or the age, protected ones left out. A board ranks by achievement, then DX score,
- * then the earlier record; a protected replay does not count toward its player's cap.
+ * The replays past the cap or the age, protected ones left out. A record is protected by its rank on its board
+ * (`RANK_ORDER`, shared in a tie, so a tie at the edge is protected whole); a protected replay does not count toward
+ * its player's cap.
  */
 export const replaysToEvict = async (db: Queryable, r: Retention, playerId?: string): Promise<number[]> => {
     const rows = await db.query<{ id: string | number }>(
         `with ranked as (
              select replay_id,
-                    row_number() over (partition by leaderboard_id order by achievement_units desc, dx_score desc, updated_at) as rank
+                    rank() over (partition by leaderboard_id order by ${RANK_ORDER}) as rank
                from best_scores
          ),
          protected as (select replay_id as id from ranked where replay_id is not null and rank <= $1),

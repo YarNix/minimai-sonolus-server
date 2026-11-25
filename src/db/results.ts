@@ -40,10 +40,10 @@ export const boardForPlay = async (tx: Queryable, levelName: string, notesHash: 
     )
     const open = boards.find((b) => !b.archived)
     if (open && open.notes_hash === notesHash && open.score_rules === rules) return Number(open.id)
-    if (open) await tx.query('update leaderboards set archived = true where id = $1', [open.id])
+    if (open) await tx.query('update leaderboards set archived = true, archived_at = now() where id = $1', [open.id])
     const earlier = boards.find((b) => b.notes_hash === notesHash && b.score_rules === rules)
     if (earlier) {
-        await tx.query('update leaderboards set archived = false where id = $1', [earlier.id])
+        await tx.query('update leaderboards set archived = false, archived_at = null where id = $1', [earlier.id])
         return Number(earlier.id)
     }
     const created = await tx.query<{ id: string | number }>(
@@ -172,6 +172,9 @@ export type ListedReplay = {
     playerName: string
     playerHandle: string
     levelName: string
+    /** The level data it was played on, which it plays back on (an archived board's replay too). */
+    levelDataKey: string
+    levelDataHash: string
     dataKey: string
     dataHash: string
     configurationKey: string
@@ -194,6 +197,8 @@ type ListedRow = {
     player_name: string
     player_handle: string
     level_name: string
+    level_data_key: string
+    level_data_hash: string
     data_key: string
     data_hash: string
     configuration_key: string
@@ -215,6 +220,8 @@ const listed = (r: ListedRow): ListedReplay => ({
     playerName: r.player_name,
     playerHandle: r.player_handle,
     levelName: r.level_name,
+    levelDataKey: r.level_data_key,
+    levelDataHash: r.level_data_hash,
     dataKey: r.data_key,
     dataHash: r.data_hash,
     configurationKey: r.configuration_key,
@@ -231,7 +238,7 @@ const listed = (r: ListedRow): ListedReplay => ({
 })
 
 /**
- * The newest watchable replays (`watchable_replays`: on an open board): one player's (rejected ones included, they
+ * The newest replays (`watchable_replays`: every stored one, an archived board's too): one player's (rejected ones included, they
  * are still theirs to watch), or everyone's accepted ones.
  */
 export const recentReplays = async (db: Queryable, o: { playerId?: string; limit: number; offset?: number }) =>

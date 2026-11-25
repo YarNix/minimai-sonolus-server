@@ -73,13 +73,13 @@ export const settleBoards = async (tx: Queryable, levels: { name: string; notes_
     await tx.query('lock table leaderboards in share row exclusive mode')
     const given = `jsonb_to_recordset($1::jsonb) as x (name text, notes_hash text) join levels l on l.name = x.name and l.data_key_override is null`
     const archived = await tx.query<{ level_name: string }>(
-        `update leaderboards b set archived = true from ${given}
+        `update leaderboards b set archived = true, archived_at = now() from ${given}
          where b.level_name = x.name and not b.archived and (b.notes_hash is distinct from x.notes_hash or b.score_rules <> $2)
          returning b.level_name`,
         [JSON.stringify(levels), rules],
     )
     const reopened = await tx.query<{ level_name: string }>(
-        `update leaderboards b set archived = false from ${given}
+        `update leaderboards b set archived = false, archived_at = null from ${given}
          where b.level_name = x.name and b.archived and b.notes_hash = x.notes_hash and b.score_rules = $2
            and not exists (select 1 from leaderboards o where o.level_name = b.level_name and not o.archived)
          returning b.level_name`,
@@ -88,16 +88,22 @@ export const settleBoards = async (tx: Queryable, levels: { name: string; notes_
     return { archived: archived.map((r) => r.level_name), reopened: reopened.map((r) => r.level_name) }
 }
 
-export type BoardRow = { id: number; notesHash: string; scoreRules: string; archived: boolean }
+export type BoardRow = { id: number; notesHash: string; scoreRules: string; archived: boolean; archivedAt?: Date }
 
 /** A level's boards, oldest first. */
 export const boardsOf = async (db: Queryable, levelName: string): Promise<BoardRow[]> =>
     (
-        await db.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean }>(
-            'select id, notes_hash, score_rules, archived from leaderboards where level_name = $1 order by id',
+        await db.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean; archived_at: Date | string | null }>(
+            'select id, notes_hash, score_rules, archived, archived_at from leaderboards where level_name = $1 order by id',
             [levelName],
         )
-    ).map((r) => ({ id: Number(r.id), notesHash: r.notes_hash, scoreRules: r.score_rules, archived: r.archived }))
+    ).map((r) => ({
+        id: Number(r.id),
+        notesHash: r.notes_hash,
+        scoreRules: r.score_rules,
+        archived: r.archived,
+        ...(r.archived_at === null ? {} : { archivedAt: new Date(r.archived_at) }),
+    }))
 
 /** A level's open board, or undefined while it has none. */
 export const openBoard = async (db: Queryable, levelName: string) => (await boardsOf(db, levelName)).find((b) => !b.archived)

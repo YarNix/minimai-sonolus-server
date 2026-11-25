@@ -1,4 +1,4 @@
-import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, Sonolus } from '@sonolus/express'
+import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, type ServerItemLeaderboardModel, Sonolus } from '@sonolus/express'
 import express from 'express'
 
 import { validateCatalog } from '../catalog/load.js'
@@ -8,6 +8,8 @@ import type { Catalog, Song } from '../catalog/schema.js'
 import { type Entry, type Query, paginate, runQuery, servedSongs, toEntries } from '../catalog/search.js'
 import type { SessionStore } from '../admin/sessions.js'
 import type { Database } from '../db/database.js'
+import { type Board, type BoardRecord, archivedBoardsOf, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround } from '../db/leaderboards.js'
+import { totalNotes } from '../converter/notes.js'
 import { type ListedReplay, bestsOnCurrentBoards, countRecentReplays, isWatchableReplayFile, recentReplays, watchableReplay } from '../db/results.js'
 import { levelDataFrom } from '../results/levelData.js'
 import { type ResultMode, type ServedLevel, createResults, replayObject } from '../results/results.js'
@@ -20,6 +22,7 @@ import type { ObjectStore } from '../storage/objectStore.js'
 import { type Searches, createSearches, toQuery } from './forms.js'
 import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
 import { replayIdOf, toReplayModel } from './replayItem.js'
+import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
 import { withNote } from './text.js'
 import type { Retention } from '../db/retention.js'
 
@@ -193,6 +196,9 @@ export const createApp = (deps: AppDeps) => {
         return { searches: sonolus.level.searches, pageCount, items: items.map((entry) => levelModel(entry, bests)) }
     }
 
+    /** A level's leaderboards on its details; none without results (set below). */
+    let leaderboardsFor = async (_entry: Entry, _session: string | undefined): Promise<ServerItemLeaderboardModel[]> => []
+
     sonolus.level.detailsHandler = async ({ itemName, session }) => {
         const entry = view.byName.get(itemName)
         if (!entry) return 404
@@ -205,7 +211,7 @@ export const createApp = (deps: AppDeps) => {
             description: item.description,
             actions: sonolus.level.actions,
             hasCommunity: false,
-            leaderboards: [],
+            leaderboards: await leaderboardsFor(entry, session),
             sections: [
                 levelSection('#OTHER_DIFFICULTIES', related.otherDifficulties, undefined, bests),
                 levelSection('#OTHER_VERSIONS', related.otherVersions, undefined, bests),
@@ -288,13 +294,15 @@ export const createApp = (deps: AppDeps) => {
             const entry = view.byName.get(levelName)
             return entry?.chart.notesHash ? { dataKey: dataKeyOfChart(entry.song, entry.chart), notesHash: entry.chart.notesHash } : undefined
         }
-        const results = createResults({ ...deps.results, store: deps.store, sessions, levelData, servedLevel })
+        // Each board's top records on level details, kept until a record on the board changes.
+        const topRecords = new Map<number, BoardRecord[]>()
+        const results = createResults({ ...deps.results, store: deps.store, sessions, levelData, servedLevel, onBestRaised: (id) => topRecords.delete(id) })
         sonolus.levelResult.submitHandler = ({ session, replay }) => results.submit({ session, replay })
         sonolus.levelResult.preUploadHandler = ({ session, key }) => results.preUpload({ session, key })
         sonolus.levelResult.uploadHandler = ({ session, key, files }) => results.upload({ session, key, files })
 
-        // Replays: the signed-in player's newest, then everyone's newest accepted. Only those on a level's open board,
-        // of a level still served, are listed: they play back on the level data served now.
+        // Replays: the signed-in player's newest, then everyone's newest accepted, of a level still served. Each plays
+        // back on the level data it was played on, an archived board's replay too.
         const resultsDb = deps.results.db
         const replayModels = (replays: ListedReplay[], bests: Bests | undefined) =>
             replays.flatMap((r) => {
@@ -328,6 +336,64 @@ export const createApp = (deps: AppDeps) => {
             if (!r || !entry) return 404
             const item = toReplayModel(r, entry, itemDeps, await bestsFor(session))
             return { item, description: item.description, actions: sonolus.replay.actions, hasCommunity: false, leaderboards: [], sections: [] }
+        }
+
+        // Leaderboards: the open board, the player's place on it, the archived boards.
+        const userOf = async (session: string | undefined) => (session ? sessions.user(session) : undefined)
+        const scoredOf = (board: Board) => totalNotes(board.notes)
+        leaderboardsFor = async (entry, session) => {
+            const user = await userOf(session)
+            const open = await openBoardOf(resultsDb, entry.chart.name)
+            const withUser = !!(user && open && (await boardRecord(resultsDb, open.id, user.id)))
+            return leaderboardsOf(await archivedBoardsOf(resultsDb, entry.chart.name), withUser)
+        }
+        /** The board a level's leaderboard names (none for an open board nobody has played yet), or 404. */
+        const boardNamed = async (itemName: string, leaderboardName: string) => {
+            const ref = parseBoardName(leaderboardName)
+            if (!view.byName.has(itemName) || !ref) return 404
+            if (ref.type !== 'archived') return { ref, board: await openBoardOf(resultsDb, itemName) }
+            const board = await boardById(resultsDb, ref.id)
+            return board?.archived && board.levelName === itemName ? { ref, board } : 404
+        }
+        sonolus.level.leaderboard.detailsHandler = async ({ itemName, leaderboardName, session }) => {
+            const named = await boardNamed(itemName, leaderboardName)
+            if (named === 404) return 404
+            const { ref, board } = named
+            if (ref.type === 'user') {
+                const user = await userOf(session)
+                if (!user) return 401
+                const around = board ? await recordsAround(resultsDb, board.id, user.id, TOP_RECORDS) : []
+                return { topRecords: around.map((r) => toRecordModel(r, scoredOf(board!))) }
+            }
+            if (!board) return { topRecords: [] }
+            let top = topRecords.get(board.id)
+            if (!top) topRecords.set(board.id, (top = await boardRecords(resultsDb, board.id, { limit: TOP_RECORDS })))
+            return { topRecords: top.map((r) => toRecordModel(r, scoredOf(board))) }
+        }
+        sonolus.level.leaderboard.record.listHandler = async ({ itemName, leaderboardName, page, session }) => {
+            const named = await boardNamed(itemName, leaderboardName)
+            if (named === 404) return 404
+            const { ref, board } = named
+            if (ref.type === 'user') {
+                const user = await userOf(session)
+                if (!user) return 401
+                const around = board ? await recordsAround(resultsDb, board.id, user.id, RECORDS_PER_PAGE) : []
+                return { pageCount: 1, records: around.map((r) => toRecordModel(r, scoredOf(board!))) }
+            }
+            if (!board) return { pageCount: 1, records: [] }
+            const pageCount = Math.max(1, Math.ceil((await countBoardRecords(resultsDb, board.id)) / RECORDS_PER_PAGE))
+            const records = await boardRecords(resultsDb, board.id, { limit: RECORDS_PER_PAGE, offset: page * RECORDS_PER_PAGE })
+            return { pageCount, records: records.map((r) => toRecordModel(r, scoredOf(board))) }
+        }
+        sonolus.level.leaderboard.record.detailsHandler = async ({ itemName, leaderboardName, recordName, session }) => {
+            const named = await boardNamed(itemName, leaderboardName)
+            const parsed = parseRecordName(recordName)
+            if (named === 404 || !parsed || parsed.boardId !== named.board?.id) return 404
+            const record = await boardRecord(resultsDb, parsed.boardId, parsed.playerId)
+            if (!record) return 404
+            const replay = record.replayId === undefined ? undefined : await watchableReplay(resultsDb, record.replayId)
+            const entry = view.byName.get(itemName)!
+            return { replays: replay ? [toReplayModel(replay, entry, itemDeps, await bestsFor(session))] : [] }
         }
     }
 

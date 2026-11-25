@@ -282,9 +282,124 @@ describe('bests on level items, replays, upload limit', () => {
         assert.equal((await fetch(new URL(`/files/replay/data/${'f'.repeat(40)}`, s.base()))).status, 404)
         assert.equal((await fetch(new URL(`/files/replay/configuration/${'f'.repeat(40)}`, s.base()))).status, 404)
     })
+    it('keeps a replay on an archived board watchable, on the level data it was played on', async () => {
+        const listedReplay = async () => (await get<{ sections: Section[] }>('/sonolus/replays/info')).sections[0]!.items[0]!
+        const listed = await listedReplay()
+        const played = (await get<{ item: LevelItem }>(`/sonolus/levels/${target.name}`)).item.data
+        assert.deepEqual(listed.level.data, played)
+        // The board is archived (the catalog's notes changed); the replay stays listed, on the data it was played on.
+        await s.serveCatalog(onOtherNotes())
+        try {
+            const archived = await listedReplay()
+            assert.equal(archived.name, listed.name)
+            assert.equal(archived.level.name, target.name)
+            assert.deepEqual(archived.level.data, played)
+            // Its files and the old level data are still served.
+            const data = Buffer.from(await (await fetch(new URL(archived.level.data.url!, s.base()))).arrayBuffer())
+            assert.equal(sha1(data), archived.level.data.hash)
+            assert.equal((await fetch(new URL(archived.data.url!, s.base()))).status, 200)
+            assert.equal((await get<{ item: ReplayItem }>(`/sonolus/replays/${archived.name}`)).item.level.data.hash, played.hash)
+        } finally {
+            await s.serveCatalog(catalog)
+        }
+    })
     it('refuses an upload file over 5 MB', async () => {
         const big = (files: Buffer[]) => void (files[0] = randomBytes(5 * 1024 * 1024 + 1))
         assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { forge: big }), [200, 413])
+    })
+})
+
+describe('leaderboards', () => {
+    let s: Awaited<ReturnType<typeof serve>>
+    let other: string
+    before(async () => {
+        s = await serve('log')
+        other = (await new DbSessions(s.db).create(profile('b'.repeat(64), 'rival'))).session
+    })
+    after(() => (s?.server.close(), s?.db.close()))
+    type Board = { name: string; title: string }
+    type Rec = { name: string; rank: string; player: string; value: string }
+    const at = (path: string, session?: string) => fetch(new URL(path, s.base()), { headers: session ? { 'sonolus-session': session } : {} })
+    const get = async <T,>(path: string, session?: string) => {
+        const response = await at(path, session)
+        assert.equal(response.status, 200, path)
+        return (await response.json()) as T
+    }
+    const level = `/sonolus/levels/${target.name}`
+    const boards = async (session?: string) => (await get<{ leaderboards: Board[] }>(level, session)).leaderboards
+    const top = async (board: string, session?: string) => (await get<{ topRecords: Rec[] }>(`${level}/leaderboards/${board}`, session)).topRecords
+    const list = (board: string, session?: string, page = 0) => get<{ pageCount: number; records: Rec[] }>(`${level}/leaderboards/${board}/records/list?page=${page}`, session)
+    const rows = (records: Rec[]) => records.map((r) => `${r.rank} ${r.player}`)
+    const PERFECT_SCORE = `AP+ ${BEST_TAGS[0]} ${BEST_TAGS[1]}`
+    const oneMiss = (n: number) => (n === 0 ? J.MISS! : J.CRITICAL_PERFECT!)
+
+    it('lists the open board before anyone has played, with no records', async () => {
+        assert.deepEqual((await boards(s.session)).map((b) => b.name), ['ranking'])
+        assert.match((await boards())[0]!.title, /Achievement \+ DX Score/)
+        assert.deepEqual(await top('ranking'), [])
+        assert.deepEqual(await list('ranking'), { pageCount: 1, records: [] })
+    })
+    it('ranks records by achievement, and shows the grade, the achievement and the DX score', async () => {
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+        assert.deepEqual(await s.play(oneMiss, { session: other }), [200, 200])
+        const records = await top('ranking')
+        assert.deepEqual(rows(records), ['1 player#player', '2 rival#rival'])
+        assert.equal(records[0]!.value, PERFECT_SCORE)
+        assert.doesNotMatch(records[1]!.value, /^A[P]/)
+        assert.match(records[0]!.name, /^\d+-a{64}$/)
+    })
+    it('shows a better play at once, and a tie shares its rank, the earlier record first', async () => {
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { session: other }), [200, 200])
+        assert.deepEqual(rows(await top('ranking')), ['1 player#player', '1 rival#rival'])
+        assert.deepEqual(rows((await list('ranking')).records), ['1 player#player', '1 rival#rival'])
+    })
+    it("lists the player's own board only when they have a record, and answers it signed in only", async () => {
+        assert.deepEqual((await boards(s.session)).map((b) => b.name), ['ranking', 'ranking-user'])
+        assert.deepEqual((await boards()).map((b) => b.name), ['ranking'])
+        assert.deepEqual(rows(await top('ranking-user', other)), ['1 player#player', '1 rival#rival'])
+        assert.deepEqual(await list('ranking-user', other), { pageCount: 1, records: await top('ranking-user', other) })
+        assert.equal((await at(`${level}/leaderboards/ranking-user`)).status, 401)
+    })
+    it("gives a record's replay, on the level data it was played on", async () => {
+        const [record] = await top('ranking')
+        const { replays } = await get<{ replays: ReplayItem[] }>(`${level}/leaderboards/ranking/records/${record!.name}`)
+        assert.equal(replays.length, 1)
+        assert.equal(replays[0]!.level.name, target.name)
+        assert.equal(replays[0]!.level.data.hash, (await s.levelItem()).data.hash)
+    })
+    it('keeps an archived board with its records and replays, titled by the day it was archived', async () => {
+        const [record] = await top('ranking')
+        await s.serveCatalog(onOtherNotes())
+        try {
+            const listed = await boards(s.session)
+            assert.deepEqual(listed.map((b) => b.name.replace(/\d+$/, 'N')), ['ranking', 'archived-N'])
+            assert.ok(listed[1]!.title.includes(`Archived ${new Date().toISOString().slice(0, 10)}`), listed[1]!.title)
+            assert.deepEqual(await top('ranking'), [])
+            const archived = listed[1]!.name
+            assert.deepEqual(rows(await top(archived)), ['1 player#player', '1 rival#rival'])
+            const { replays } = await get<{ replays: ReplayItem[] }>(`${level}/leaderboards/${archived}/records/${record!.name}`)
+            assert.equal(replays[0]!.level.data.hash, (await s.levelItem()).data.hash)
+        } finally {
+            await s.serveCatalog(catalog)
+        }
+        // The notes changed back: the board is open again, its records with it.
+        assert.deepEqual((await boards()).map((b) => b.name), ['ranking'])
+        assert.deepEqual(rows(await top('ranking')), ['1 player#player', '1 rival#rival'])
+    })
+    it('answers 404 for names that are not ours, another board, or a level not served', async () => {
+        const [record] = await top('ranking')
+        const elsewhere = catalog.songs.flatMap((x) => x.charts).find((c) => c.name !== target.name)!
+        for (const path of [
+            `${level}/leaderboards/ranking-x`,
+            `${level}/leaderboards/archived-999`,
+            `${level}/leaderboards/archived-01`,
+            `/sonolus/levels/no-such-level/leaderboards/ranking`,
+            `${level}/leaderboards/ranking/records/999-${'a'.repeat(64)}`,
+            `${level}/leaderboards/ranking/records/${record!.name}x`,
+            `${level}/leaderboards/ranking/records/${record!.name.replace(/-.*/, '-nobody')}`,
+            `/sonolus/levels/${elsewhere.name}/leaderboards/ranking/records/${record!.name}`,
+        ])
+            assert.equal((await at(path)).status, 404, path)
     })
 })
 

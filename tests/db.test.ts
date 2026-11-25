@@ -153,11 +153,17 @@ describe('boards', () => {
         const board = await play(db, first!, 'a'.repeat(40))
         assert.deepEqual((await boardsOf(db, first!.name)).map((b) => b.archived), [true, false])
         assert.equal((await openBoard(db, first!.name))?.id, board)
+        // The archived board has the time it was archived; the open one has none.
+        const [archived, open] = await boardsOf(db, first!.name)
+        assert.ok(archived!.archivedAt instanceof Date && Date.now() - archived!.archivedAt.getTime() < 60_000)
+        assert.equal(open!.archivedAt, undefined)
     })
     it('reopen the earlier board when the notes change back, its scores with it', async () => {
         const [earlier] = await boardsOf(db, first!.name)
         assert.deepEqual(await recordLevels(db, catalog), { archived: [first!.name], reopened: [first!.name] })
         assert.equal((await openBoard(db, first!.name))?.id, earlier!.id)
+        // Reopened, it loses its archive time; the board it replaced gets one.
+        assert.deepEqual((await boardsOf(db, first!.name)).map((b) => [b.archived, b.archivedAt !== undefined]), [[false, false], [true, true]])
     })
     it('are archived by new scoring rules; the next play makes a board under them', async () => {
         await play(db, second!)
@@ -172,7 +178,8 @@ describe('boards', () => {
         const open = (await openBoard(db, second!.name))!
         const board = await play(db, second!, 'b'.repeat(40))
         assert.notEqual(board, open.id)
-        assert.equal((await boardsOf(db, second!.name)).find((b) => b.id === open.id)?.archived, true)
+        const archived = (await boardsOf(db, second!.name)).find((b) => b.id === open.id)
+        assert.deepEqual([archived?.archived, archived?.archivedAt instanceof Date], [true, true])
         await recordLevels(db, catalog)
     })
     it('are archived when the level stops building', async () => {

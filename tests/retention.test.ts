@@ -99,6 +99,14 @@ describe('replay retention', () => {
         assert.ok(!(await ids()).includes(third))
     })
 
+    it('protects a tie at the edge of the top N whole', async () => {
+        const { db, store, replay, ids } = await setUp()
+        // Board a: p1 first; p2 and p3 tie for second (both rank 2), so both are within the top 2.
+        const first = await replay('p1', 40, { level: 'a', units: 1_000_000 })
+        const tied = [await replay('p2', 40, { level: 'a', units: 990_000 }), await replay('p3', 40, { level: 'a', units: 990_000 })]
+        await evictReplays({ db, store, retention: RULES })
+        assert.deepEqual(await ids(), [first, ...tied])
+    })
     it('lets a record pushed out of the top N lose its replay', async () => {
         const { db, store, replay, ids } = await setUp()
         const pushed = await replay('p1', 60, { level: 'b', units: 900_000 })
