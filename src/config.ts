@@ -43,9 +43,13 @@ export type Config = {
     googleApiKey?: string
     /** Cover hosts used until our cover is built; an empty variable turns one off. */
     coverCdns: { zetaraku?: string }
+    /** The working store: where files are built and kept (Drive downloads, level data). Private to the server. */
     storage: StorageConfig
-    /** The public bucket (R2) files are copied to and redirected to, from the `R2_*` settings; off when unset. */
-    bucket?: { s3: S3Config; publicUrl: string }
+    /**
+     * The public bucket players download from (R2, or any S3 API behind a public address): copies of what the working
+     * store builds, from the `PUBLIC_BUCKET_*` settings; off when unset. It holds only files players may download.
+     */
+    publicBucket?: { s3: S3Config; publicUrl: string }
     /** Postgres (`postgres://...`) or PGlite (`pglite:memory`, `pglite:<dir>`); without it, nothing is kept in a database. */
     databaseUrl?: string
     /** CA certificate file for the database's TLS certificate. */
@@ -54,7 +58,10 @@ export type Config = {
     resultValidation: 'log' | 'enforce'
 }
 
-/** `STORAGE=disk` (default, under `STORAGE_DIR`), `memory`, or `s3` with the `S3_*` settings. */
+/**
+ * The working store: `STORAGE=disk` (default, under `STORAGE_DIR`), `memory`, or `s3` with the `STORAGE_S3_*` settings.
+ * Never a public bucket: it holds the Drive originals.
+ */
 const loadStorage = (env: NodeJS.ProcessEnv): StorageConfig => {
     switch (env.STORAGE ?? 'disk') {
         case 'memory':
@@ -62,13 +69,13 @@ const loadStorage = (env: NodeJS.ProcessEnv): StorageConfig => {
         case 's3':
             return {
                 kind: 's3',
-                ensureBucket: env.S3_ENSURE_BUCKET === '1',
+                ensureBucket: env.STORAGE_S3_ENSURE_BUCKET === '1',
                 s3: {
-                    endpoint: required(env, 'S3_ENDPOINT'),
-                    region: env.S3_REGION ?? 'us-east-1',
-                    accessKeyId: required(env, 'S3_ACCESS_KEY_ID'),
-                    secretAccessKey: required(env, 'S3_SECRET_ACCESS_KEY'),
-                    bucket: required(env, 'S3_BUCKET'),
+                    endpoint: required(env, 'STORAGE_S3_ENDPOINT'),
+                    region: env.STORAGE_S3_REGION ?? 'us-east-1',
+                    accessKeyId: required(env, 'STORAGE_S3_ACCESS_KEY_ID'),
+                    secretAccessKey: required(env, 'STORAGE_S3_SECRET_ACCESS_KEY'),
+                    bucket: required(env, 'STORAGE_S3_BUCKET'),
                 },
             }
         default:
@@ -76,22 +83,28 @@ const loadStorage = (env: NodeJS.ProcessEnv): StorageConfig => {
     }
 }
 
-const BUCKET_SETTINGS = ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL'] as const
+const PUBLIC_BUCKET_SETTINGS = [
+    'PUBLIC_BUCKET_ENDPOINT',
+    'PUBLIC_BUCKET_ACCESS_KEY_ID',
+    'PUBLIC_BUCKET_SECRET_ACCESS_KEY',
+    'PUBLIC_BUCKET_NAME',
+    'PUBLIC_BUCKET_URL',
+] as const
 
-/** `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` and `R2_PUBLIC_URL`: all of them, or none. */
-const loadBucket = (env: NodeJS.ProcessEnv): Config['bucket'] => {
-    const missing = BUCKET_SETTINGS.filter((name) => !env[name])
-    if (missing.length === BUCKET_SETTINGS.length) return undefined
-    if (missing.length > 0) throw new Error(`the bucket needs ${missing.join(', ')} too`)
+/** The public bucket: all of `PUBLIC_BUCKET_SETTINGS`, or none (`PUBLIC_BUCKET_REGION` is optional). */
+const loadPublicBucket = (env: NodeJS.ProcessEnv): Config['publicBucket'] => {
+    const missing = PUBLIC_BUCKET_SETTINGS.filter((name) => !env[name])
+    if (missing.length === PUBLIC_BUCKET_SETTINGS.length) return undefined
+    if (missing.length > 0) throw new Error(`the public bucket needs ${missing.join(', ')} too`)
     return {
         s3: {
-            endpoint: env.R2_ENDPOINT!,
-            region: env.R2_REGION ?? 'auto',
-            accessKeyId: env.R2_ACCESS_KEY_ID!,
-            secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
-            bucket: env.R2_BUCKET!,
+            endpoint: env.PUBLIC_BUCKET_ENDPOINT!,
+            region: env.PUBLIC_BUCKET_REGION ?? 'auto',
+            accessKeyId: env.PUBLIC_BUCKET_ACCESS_KEY_ID!,
+            secretAccessKey: env.PUBLIC_BUCKET_SECRET_ACCESS_KEY!,
+            bucket: env.PUBLIC_BUCKET_NAME!,
         },
-        publicUrl: base(env.R2_PUBLIC_URL!)!,
+        publicUrl: base(env.PUBLIC_BUCKET_URL!)!,
     }
 }
 
@@ -119,7 +132,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
             zetaraku: base(env.ZETARAKU_COVER_CDN ?? 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover'),
         },
         storage: loadStorage(env),
-        bucket: loadBucket(env),
+        publicBucket: loadPublicBucket(env),
         databaseUrl: env.DATABASE_URL || undefined,
         databaseCaFile: env.DATABASE_CA_FILE || undefined,
         resultValidation: env.RESULT_VALIDATION === 'enforce' ? 'enforce' : 'log',
@@ -143,8 +156,9 @@ export const createStore = async (config: Config): Promise<ObjectStore> => {
     return store
 }
 
-/** The public bucket, when the `R2_*` settings are given. */
-export const createBucket = (config: Config): Bucket | undefined => config.bucket && { store: new S3Store(config.bucket.s3), publicUrl: config.bucket.publicUrl }
+/** The public bucket, when the `PUBLIC_BUCKET_*` settings are given. */
+export const createPublicBucket = (config: Config): Bucket | undefined =>
+    config.publicBucket && { store: new S3Store(config.publicBucket.s3), publicUrl: config.publicBucket.publicUrl }
 
 /**
  * `DRIVE=fixture:<dir>` reads folders from disk. Otherwise real Drive: through the Drive API when

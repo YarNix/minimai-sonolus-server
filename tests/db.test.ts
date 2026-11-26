@@ -288,7 +288,7 @@ describe('deleting files nothing refers to', () => {
         const bucket = new MemoryStore()
         await bucket.put(object, Buffer.from('level'))
         await db.query(`update resources set unreferenced_since = now() - interval '8 days'`)
-        await assert.rejects(sweepFiles({ db, store: new MemoryStore() }), /no bucket is set up/)
+        await assert.rejects(sweepFiles({ db, store: new MemoryStore() }), /no public bucket is set up/)
         assert.equal((await db.query('select 1 from resources')).length, 1, 'kept for a run with the bucket')
         assert.deepEqual(await sweepFiles({ db, store: new MemoryStore(), bucket }), { stamped: 0, deleted: 1 })
         assert.equal(await bucket.head(object), null)

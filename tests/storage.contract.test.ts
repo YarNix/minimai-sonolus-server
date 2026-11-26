@@ -85,7 +85,7 @@ const dir = mkdtempSync(join(tmpdir(), 'diskstore-'))
 suite('DiskStore', async () => new DiskStore(dir))
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-// S3Store runs against a real RustFS container (see rustfs.ts), or the endpoint in the S3_* variables.
+// S3Store runs against a real RustFS container (see rustfs.ts), or the endpoint in the STORAGE_S3_* variables.
 const s3 = await s3Endpoint()
 let s3Store: S3Store | undefined
 suite(

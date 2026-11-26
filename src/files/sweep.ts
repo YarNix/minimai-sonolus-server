@@ -9,7 +9,7 @@ export const FILE_GRACE_DAYS = 7
 
 /** The bucket a recorded copy is deleted from; a copy recorded while no bucket is set up is reported. */
 export const bucketOf = (deps: { bucket?: ObjectStore }, object: string): ObjectStore => {
-    if (!deps.bucket) throw new Error(`${object} is in the bucket, but no bucket is set up (R2_*)`)
+    if (!deps.bucket) throw new Error(`${object} is in the bucket, but no public bucket is set up (PUBLIC_BUCKET_*)`)
     return deps.bucket
 }
 

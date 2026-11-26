@@ -78,21 +78,21 @@ describe('copying files to the bucket', () => {
     })
 })
 
-describe('bucket settings', () => {
+describe('public bucket settings', () => {
     const all = {
-        R2_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
-        R2_ACCESS_KEY_ID: 'id',
-        R2_SECRET_ACCESS_KEY: 'secret',
-        R2_BUCKET: 'minimai-files',
-        R2_PUBLIC_URL: 'https://minimai-files.example/',
+        PUBLIC_BUCKET_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
+        PUBLIC_BUCKET_ACCESS_KEY_ID: 'id',
+        PUBLIC_BUCKET_SECRET_ACCESS_KEY: 'secret',
+        PUBLIC_BUCKET_NAME: 'minimai-files',
+        PUBLIC_BUCKET_URL: 'https://minimai-files.example/',
     }
-    it('are off without any R2 setting', () => assert.equal(loadConfig({}).bucket, undefined))
+    it('are off without any R2 setting', () => assert.equal(loadConfig({}).publicBucket, undefined))
     it('take all five, the region auto by default and the address without its trailing slash', () => {
-        const bucket = loadConfig(all).bucket!
+        const bucket = loadConfig(all).publicBucket!
         assert.deepEqual([bucket.s3.bucket, bucket.s3.region, bucket.publicUrl], ['minimai-files', 'auto', 'https://minimai-files.example'])
     })
     it('refuse some without the others, naming what is missing', () => {
-        const { R2_PUBLIC_URL: _url, R2_SECRET_ACCESS_KEY: _secret, ...some } = all
-        assert.throws(() => loadConfig(some), /R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL/)
+        const { PUBLIC_BUCKET_URL: _url, PUBLIC_BUCKET_SECRET_ACCESS_KEY: _secret, ...some } = all
+        assert.throws(() => loadConfig(some), /PUBLIC_BUCKET_SECRET_ACCESS_KEY, PUBLIC_BUCKET_URL/)
     })
 })

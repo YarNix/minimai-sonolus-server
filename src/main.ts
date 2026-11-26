@@ -1,7 +1,7 @@
 import './env.js'
 
 import { loadCatalog } from './catalog/load.js'
-import { createBucket, createDrive, createStore, loadConfig } from './config.js'
+import { createPublicBucket, createDrive, createStore, loadConfig } from './config.js'
 import { simaiConverter } from './converter/index.js'
 import { openConfiguredDatabase } from './db/index.js'
 import { recordLevels } from './db/levels.js'
@@ -40,7 +40,7 @@ console.log(
 
 // Files served are copied to the public bucket (R2); items then give their address there, and the old address
 // redirects. Where a file is copied is kept in the database, so this needs one.
-const bucket = createBucket(config)
+const bucket = createPublicBucket(config)
 const publisher =
     bucket &&
     db &&

@@ -1,4 +1,4 @@
-// A throwaway RustFS container for the S3 contract tests. Set the S3_* variables to test another endpoint
+// A throwaway RustFS container for the S3 contract tests. Set the STORAGE_S3_* variables to test another endpoint
 // (R2, a long-running RustFS) instead; without them and without a running Docker, the S3 suite is skipped.
 //
 // Cleanup: the container is removed with its /data volume (the image declares one, and `docker rm` without
@@ -22,14 +22,14 @@ const SECRET_KEY = 'minimai-test-secret'
 export type S3Endpoint = { config: S3Config; prefix: string; stop: () => Promise<void> }
 
 const fromEnv = (env: NodeJS.ProcessEnv): S3Endpoint | undefined =>
-    env.S3_ENDPOINT
+    env.STORAGE_S3_ENDPOINT
         ? {
               config: {
-                  endpoint: env.S3_ENDPOINT,
-                  region: env.S3_REGION ?? 'us-east-1',
-                  accessKeyId: env.S3_ACCESS_KEY_ID ?? '',
-                  secretAccessKey: env.S3_SECRET_ACCESS_KEY ?? '',
-                  bucket: env.S3_BUCKET ?? 'minimai-test',
+                  endpoint: env.STORAGE_S3_ENDPOINT,
+                  region: env.STORAGE_S3_REGION ?? 'us-east-1',
+                  accessKeyId: env.STORAGE_S3_ACCESS_KEY_ID ?? '',
+                  secretAccessKey: env.STORAGE_S3_SECRET_ACCESS_KEY ?? '',
+                  bucket: env.STORAGE_S3_BUCKET ?? 'minimai-test',
               },
               prefix: `minimai-test-${randomUUID()}/`,
               stop: async () => undefined,
@@ -58,7 +58,7 @@ const waitUntilServing = async (endpoint: string, timeoutMs: number) => {
 export const s3Endpoint = async (env = process.env): Promise<S3Endpoint | { skip: string }> => {
     const external = fromEnv(env)
     if (external) return external
-    if (!(await dockerRunning())) return { skip: 'Docker is not running and S3_ENDPOINT is not set' }
+    if (!(await dockerRunning())) return { skip: 'Docker is not running and STORAGE_S3_ENDPOINT is not set' }
     await removeLeftovers()
     const { stdout } = await run('docker', [
         'run', '--detach', '--rm',
