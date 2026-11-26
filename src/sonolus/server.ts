@@ -57,6 +57,8 @@ const RESULT_SUBMITS = { replay: { title: '#SUBMIT', requireConfirmation: false,
 /** The largest replay file an upload takes; a 795-note chart's replay is about 40 KB. */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
+/** Block anything beside the base /. No AI training */
+export const ROBOTS_TXT = ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /', ''].join('\n')
 /** How many replays each section of the replay screen shows, and a replay list page. */
 const RECENT_REPLAYS = 5
 const REPLAYS_PER_PAGE = 20
@@ -423,6 +425,9 @@ export const createApp = (deps: AppDeps) => {
             })
             next()
         })
+    app.get('/robots.txt', (_req, res) => {
+        res.type('text/plain').set('Cache-Control', 'public, max-age=86400').send(ROBOTS_TXT)
+    })
     if (db) {
         // A stored replay's files, for watching it: only the files of a replay that can be watched are served, from the
         // bucket once copied there.

@@ -34,6 +34,14 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.equal(info.title, 'Minimai charts')
     })
 
+    it('serves a robots.txt that allows only the front page and no AI training', async () => {
+        const res = await fetch(`${base()}/robots.txt`)
+        assert.equal(res.status, 200)
+        assert.match(res.headers.get('content-type') ?? '', /^text\/plain/)
+        const lines = (await res.text()).split('\n')
+        assert.deepEqual(lines.slice(0, 4), ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /'])
+    })
+
     it('lists every available chart on one page', async () => {
         const page = await list()
         assert.equal(page.items.length, 10)
