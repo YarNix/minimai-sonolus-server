@@ -12,11 +12,12 @@ import { loadMigrations, migrate, splitStatements } from '../src/db/migrations.j
 import { dataKeysBySha1, loadResources, saveResource, saveResources, setRescObject } from '../src/db/resources.js'
 import { boardForPlay } from '../src/db/results.js'
 import { DbSessions } from '../src/db/sessions.js'
-import { KINDS, backgroundKey, dataKey } from '../src/files/keys.js'
+import { KINDS, backgroundKey, bgmKey, coverKey, dataKey, previewKey } from '../src/files/keys.js'
 import { ResourceIndex } from '../src/files/route.js'
 import { runIngest } from '../src/ingest/run.js'
 import { diffVersions, versionsOfCatalog } from '../src/ingest/versions.js'
-import { dropLocalCopies } from '../src/files/localCopies.js'
+import { dropLocalCopies, dropSources } from '../src/files/localCopies.js'
+import { sourceObject } from '../src/files/sources.js'
 import { sweepFiles } from '../src/files/sweep.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 import { FIXTURES, fixtureDrive, ingestSample } from './support.js'
@@ -320,6 +321,37 @@ describe('local copies of files in the bucket', () => {
         assert.deepEqual([await store.head(bgm), await store.head(cover)], [null, null])
         for (const kept of [missing, differs, data, notCopied]) assert.ok(await store.head(kept), kept)
         assert.deepEqual(await dropLocalCopies({ db, store, bucket }), { deleted: 0, unconfirmed: 2 }, 'nothing left to delete')
+        await db.close()
+    })
+})
+
+describe('Drive downloads', () => {
+    it("go once everything built from them is in the bucket; charts, and a song's other downloads, stay", async () => {
+        const db = await fresh()
+        const store = new MemoryStore()
+        const copied = catalog.songs.find((song) => song.files.cover && previewKey(song))!
+        const other = catalog.songs.find((song) => song !== copied)!
+        const refs = (song: typeof copied) => [song.files.maidata, song.files.track, ...(song.files.cover ? [song.files.cover] : [])]
+        for (const song of [copied, other]) for (const ref of refs(song)) await store.put(sourceObject(ref), Buffer.from('x'))
+        await store.put('source/gone-0123456789', Buffer.from('x'))
+        const files: [string, string | undefined][] = [
+            ['level_bgm', bgmKey(copied)],
+            ['level_preview', previewKey(copied)],
+            ['level_cover', coverKey(copied)],
+            ['background_image', backgroundKey(copied)],
+        ]
+        for (const [kind, key] of files) {
+            await saveResources(db, [{ kind: kind as never, key: key!, size: 1, sha1: 's'.repeat(40) }])
+            if (kind !== 'background_image') await setRescObject(db, key!, `${kind}/${key}`)
+        }
+        // The background isn't in the bucket yet: the cover stays for it.
+        assert.deepEqual(await dropSources({ db, store, catalog }), { tracks: 1, covers: 0, unused: 1 })
+        await setRescObject(db, backgroundKey(copied)!, 'background')
+        assert.deepEqual(await dropSources({ db, store, catalog }), { tracks: 0, covers: 1, unused: 0 })
+        assert.equal(await store.head(sourceObject(copied.files.track)), null)
+        assert.equal(await store.head(sourceObject(copied.files.cover!)), null)
+        assert.ok(await store.head(sourceObject(copied.files.maidata)), 'the chart stays')
+        for (const ref of refs(other)) assert.ok(await store.head(sourceObject(ref)), 'not in the bucket: kept')
         await db.close()
     })
 })

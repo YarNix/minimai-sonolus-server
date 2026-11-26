@@ -57,7 +57,7 @@ const publisher =
 if (bucket) console.log(publisher ? `bucket: files copied to ${bucket.publicUrl} when first served, and served from there` : 'bucket: not used without a database')
 
 // With a database every player can sign in and submit results.
-const { app } = createApp({
+const { app, catalog: served } = createApp({
     config,
     catalog,
     store,
@@ -71,7 +71,7 @@ const { app } = createApp({
 })
 
 // Nightly: replays past the cap or the age, expired sessions, stale pending uploads, unreferenced files.
-if (db) scheduleCleanup({ db, store, bucket: bucket?.store, retention: RETENTION, log: (line) => console.log(line) })
+if (db) scheduleCleanup({ db, store, bucket: bucket?.store, catalog: served, retention: RETENTION, log: (line) => console.log(line) })
 
 const listening = () => console.log(`${catalog.songs.length} songs, listening on ${config.host ?? ''}:${config.port} as ${config.address}`)
 if (config.host) app.listen(config.port, config.host, listening)

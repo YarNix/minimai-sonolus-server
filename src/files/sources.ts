@@ -11,7 +11,16 @@ export const readAll = async (stream: AsyncIterable<unknown>) => {
     return Buffer.concat(chunks)
 }
 
-/** Source files fetched from Drive, kept by file id and modified time so a rebuild never downloads twice. */
+/** The object a Drive file is kept under: by its id and modified time, so a new version is a new object. */
+export const sourceObject = (ref: Pick<FileRef, 'id' | 'modified'>) => {
+    const id = ref.id.replace(/[^A-Za-z0-9_-]/g, '_')
+    return `source/${id}-${createHash('sha1').update(ref.modified).digest('hex').slice(0, 10)}`
+}
+
+/**
+ * Source files fetched from Drive, kept by file id and modified time so a rebuild never downloads twice. It is a
+ * cache: a file deleted from it is downloaded again when next needed.
+ */
 export class SourceCache {
     downloads = 0
     private refreshed = new Set<string>()
@@ -25,8 +34,7 @@ export class SourceCache {
     ) {}
 
     objectName(ref: Pick<FileRef, 'id' | 'modified'>) {
-        const id = ref.id.replace(/[^A-Za-z0-9_-]/g, '_')
-        return `source/${id}-${createHash('sha1').update(ref.modified).digest('hex').slice(0, 10)}`
+        return sourceObject(ref)
     }
 
     /** The cached bytes, without downloading. */
