@@ -51,13 +51,13 @@ export const deleteReplays = async (db: Queryable, ids: number[]) => {
  * runs `deleteObjects` on them in the same transaction: a failure there keeps the rows for the next run. The upload
  * that stores replay files takes the same lock, so a file it is about to reuse can't go in between.
  */
-export const deleteUnusedReplayFiles = async (db: Database, deleteObjects: (rows: { kind: string; key: string }[]) => Promise<void>) =>
+export const deleteUnusedReplayFiles = async (db: Database, deleteObjects: (rows: { kind: string; key: string; resc_object: string | null }[]) => Promise<void>) =>
     db.transaction(async (tx) => {
         await tx.query(`select pg_advisory_xact_lock(${REPLAY_FILES_LOCK})`)
-        const rows = await tx.query<{ kind: string; key: string }>(
+        const rows = await tx.query<{ kind: string; key: string; resc_object: string | null }>(
             `delete from resources f where f.kind in ('replay_data', 'replay_configuration')
                and not exists (select 1 from replays r where r.data_key = f.key or r.configuration_key = f.key)
-             returning kind, key`,
+             returning kind, key, resc_object`,
         )
         await deleteObjects(rows)
         return rows.length

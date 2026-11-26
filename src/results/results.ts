@@ -44,6 +44,10 @@ export type ServedLevel = { dataKey: string; notesHash: string }
 export type ResultDeps = {
     db: Database
     store: ObjectStore
+    /** The bucket replay files are copied to: read from there once the local copy is gone, and deleted there too. */
+    bucket?: ObjectStore
+    /** Copies a stored file to the bucket; an uploaded replay's files are copied at once. */
+    publish?: (kind: string, key: string) => Promise<boolean>
     sessions: SessionStore
     /** The level data under a key (stored, else built), or undefined when it cannot be had. */
     levelData: (dataKey: string) => Promise<Buffer | undefined>
@@ -188,6 +192,7 @@ export const createResults = (deps: ResultDeps) => {
             return { board: boardId, raised: await raiseBest(tx, { playerId: user.id, leaderboardId: boardId, achievementUnits, dxScore, maxCombo, grade, replayId }) }
         })
         if (raised) deps.onBestRaised?.(board)
+        for (const f of replayFiles) void deps.publish?.(f.kind, f.key)
         const where = `${pending.levelName} board #${board}`
         log(
             verdict.accepted
@@ -196,7 +201,7 @@ export const createResults = (deps: ResultDeps) => {
         )
         // The upload has succeeded either way: a failed eviction is retried by the nightly cleanup.
         if (deps.retention)
-            await evictReplays({ db, store, retention: deps.retention }, user.id).then(
+            await evictReplays({ db, store, bucket: deps.bucket, retention: deps.retention }, user.id).then(
                 (n) => n > 0 && log(`${who(user)}: ${n} older replays deleted (cap ${deps.retention!.cap})`),
                 (error: unknown) => log(`${who(user)}: evicting replays failed: ${error instanceof Error ? error.message : String(error)}`),
             )
@@ -213,8 +218,9 @@ export const createResults = (deps: ResultDeps) => {
     const recheck = async (all = false) => {
         const lines: string[] = []
         for (const r of await storedReplays(db, all)) {
+            // A replay file is read from the bucket once its local copy is gone.
             const read = async (name: string) => {
-                const stored = await store.get(name)
+                const stored = (await store.get(name)) ?? (await deps.bucket?.get(name))
                 return stored ? readAll(stored.stream) : undefined
             }
             const [level, data, configuration] = [

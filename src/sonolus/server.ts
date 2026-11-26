@@ -10,14 +10,15 @@ import type { SessionStore } from '../admin/sessions.js'
 import type { Database } from '../db/database.js'
 import { type Board, type BoardRecord, archivedBoardsOf, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround } from '../db/leaderboards.js'
 import { totalNotes } from '../converter/notes.js'
-import { type ListedReplay, bestsOnCurrentBoards, countRecentReplays, isWatchableReplayFile, recentReplays, watchableReplay } from '../db/results.js'
+import { type ListedReplay, bestsOnCurrentBoards, countRecentReplays, recentReplays, watchableReplay, watchableReplayFile } from '../db/results.js'
 import { levelDataFrom } from '../results/levelData.js'
 import { type ResultMode, type ServedLevel, createResults, replayObject } from '../results/results.js'
 import type { Config } from '../config.js'
 import type { Builders } from '../files/builders.js'
 import { buildKeyIndex, dataKey as dataKeyOfChart } from '../files/keys.js'
 import { BACKGROUND_CONSTANTS } from '../files/background.js'
-import { ResourceIndex, createFiles } from '../files/route.js'
+import { ResourceIndex, createFiles, redirectTo } from '../files/route.js'
+import type { Publisher } from '../files/publish.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 import { type Searches, createSearches, toQuery } from './forms.js'
 import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
@@ -37,6 +38,8 @@ export type AppDeps = {
     store: ObjectStore
     builders: Builders
     resources?: ResourceIndex
+    /** Copies served files to the bucket (R2), and redirects to them there. */
+    publisher?: Publisher
     onBuildError?: (error: unknown) => void
     /** Called for each response with a 4xx or 5xx status. */
     onErrorResponse?: (line: string) => void
@@ -53,6 +56,7 @@ const RESULT_SUBMITS = { replay: { title: '#SUBMIT', requireConfirmation: false,
 
 /** The largest replay file an upload takes; a 795-note chart's replay is about 40 KB. */
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
 /** How many replays each section of the replay screen shows, and a replay list page. */
 const RECENT_REPLAYS = 5
 const REPLAYS_PER_PAGE = 20
@@ -106,6 +110,7 @@ export const createApp = (deps: AppDeps) => {
                 builders: deps.builders,
                 resources,
                 constants: BACKGROUND_CONSTANTS,
+                publisher: deps.publisher,
                 onError: (error) => deps.onBuildError?.(error),
             }),
         }
@@ -128,6 +133,8 @@ export const createApp = (deps: AppDeps) => {
             USE_TYPES.filter((type) => sonolus[type].items.some((item) => item.name === DEFAULT_PACK_ITEM)).map((type) => [type, DEFAULT_PACK_ITEM]),
         ),
         sha1: (kind, key) => resources.sha1(kind, key),
+        rescObject: (kind, key) => resources.rescObject(kind, key),
+        bucketUrl: deps.publisher && ((object) => deps.publisher!.urlOf(object)),
         warm: (kind, key) => view.files.warm(kind, key),
         coverCdns: config.coverCdns,
     }
@@ -296,7 +303,16 @@ export const createApp = (deps: AppDeps) => {
         }
         // Each board's top records on level details, kept until a record on the board changes.
         const topRecords = new Map<number, BoardRecord[]>()
-        const results = createResults({ ...deps.results, store: deps.store, sessions, levelData, servedLevel, onBestRaised: (id) => topRecords.delete(id) })
+        const results = createResults({
+            ...deps.results,
+            store: deps.store,
+            bucket: deps.publisher?.bucket,
+            publish: deps.publisher && ((kind, key) => deps.publisher!.publish(kind, key)),
+            sessions,
+            levelData,
+            servedLevel,
+            onBestRaised: (id) => topRecords.delete(id),
+        })
         sonolus.levelResult.submitHandler = ({ session, replay }) => results.submit({ session, replay })
         sonolus.levelResult.preUploadHandler = ({ session, key }) => results.preUpload({ session, key })
         sonolus.levelResult.uploadHandler = ({ session, key, files }) => results.upload({ session, key, files })
@@ -408,13 +424,18 @@ export const createApp = (deps: AppDeps) => {
             next()
         })
     if (db) {
-        // A stored replay's files, for watching it: only the files of a replay that can be watched are served.
+        // A stored replay's files, for watching it: only the files of a replay that can be watched are served, from the
+        // bucket once copied there.
         const serveReplayFile = async (kind: 'replay_data' | 'replay_configuration', key: string, res: express.Response) => {
-            if (!/^[0-9a-f]{40}$/.test(key) || !(await isWatchableReplayFile(db, kind, key))) return void res.status(404).end()
+            const file = /^[0-9a-f]{40}$/.test(key) ? await watchableReplayFile(db, kind, key) : undefined
+            if (!file) return void res.status(404).end()
+            const publisher = deps.publisher
+            if (publisher && file.rescObject) return redirectTo(res, publisher.urlOf(file.rescObject))
             const stored = await deps.store.get(replayObject(kind, key))
             if (!stored) return void res.status(404).end()
             res.set({ 'content-type': 'application/octet-stream', 'content-length': String(stored.size), 'cache-control': 'public, max-age=31536000, immutable' })
             stored.stream.pipe(res)
+            void publisher?.publish(kind, key)
         }
         // `/files/replay/data/<sha1>` and `/files/replay/configuration/<sha1>`, before the catalog's files.
         app.get('/files/replay/:item/:key', (req, res, next) => {

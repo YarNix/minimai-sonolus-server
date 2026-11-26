@@ -197,6 +197,8 @@ export type ListedReplay = {
     dataHash: string
     configurationKey: string
     configurationHash: string
+    /** The bucket objects of the replay's files and its level data, once copied there. */
+    rescObjects: { data?: string; configuration?: string; levelData?: string }
     accepted: boolean
     reason?: string
     achievementUnits?: number
@@ -221,6 +223,9 @@ type ListedRow = {
     data_hash: string
     configuration_key: string
     configuration_hash: string
+    data_resc_object: string | null
+    configuration_resc_object: string | null
+    level_data_resc_object: string | null
     accepted: boolean
     reason: string | null
     achievement_units: number | null
@@ -244,6 +249,11 @@ const listed = (r: ListedRow): ListedReplay => ({
     dataHash: r.data_hash,
     configurationKey: r.configuration_key,
     configurationHash: r.configuration_hash,
+    rescObjects: {
+        ...(r.data_resc_object === null ? {} : { data: r.data_resc_object }),
+        ...(r.configuration_resc_object === null ? {} : { configuration: r.configuration_resc_object }),
+        ...(r.level_data_resc_object === null ? {} : { levelData: r.level_data_resc_object }),
+    },
     accepted: r.accepted,
     reason: r.reason ?? undefined,
     achievementUnits: r.achievement_units ?? undefined,
@@ -255,6 +265,13 @@ const listed = (r: ListedRow): ListedReplay => ({
     createdAt: new Date(r.created_at),
 })
 
+/** Watchable replays with the bucket objects of their files (`w` is the view). */
+const LISTED = `select w.*, d.resc_object as data_resc_object, c.resc_object as configuration_resc_object, l.resc_object as level_data_resc_object
+   from watchable_replays w
+   join resources d on d.key = w.data_key
+   join resources c on c.key = w.configuration_key
+   join resources l on l.key = w.level_data_key`
+
 /**
  * The newest replays (`watchable_replays`: every stored one, an archived board's too): one player's (rejected ones included, they
  * are still theirs to watch), or everyone's accepted ones.
@@ -262,7 +279,7 @@ const listed = (r: ListedRow): ListedReplay => ({
 export const recentReplays = async (db: Queryable, o: { playerId?: string; limit: number; offset?: number }) =>
     (
         await db.query<ListedRow>(
-            `select * from watchable_replays where ${o.playerId ? 'player_id = $3' : 'accepted'} order by created_at desc, id desc limit $1 offset $2`,
+            `${LISTED} where ${o.playerId ? 'w.player_id = $3' : 'w.accepted'} order by w.created_at desc, w.id desc limit $1 offset $2`,
             [o.limit, o.offset ?? 0, ...(o.playerId ? [o.playerId] : [])],
         )
     ).map(listed)
@@ -271,10 +288,19 @@ export const countRecentReplays = async (db: Queryable, playerId?: string) =>
     Number((await db.query<{ n: string | number }>(`select count(*) as n from watchable_replays where ${playerId ? 'player_id = $1' : 'accepted'}`, playerId ? [playerId] : []))[0]!.n)
 
 export const watchableReplay = async (db: Queryable, id: number) => {
-    const rows = await db.query<ListedRow>('select * from watchable_replays where id = $1', [id])
+    const rows = await db.query<ListedRow>(`${LISTED} where w.id = $1`, [id])
     return rows[0] && listed(rows[0])
 }
 
-/** Whether a watchable replay has this file, so that only those files are served. */
-export const isWatchableReplayFile = async (db: Queryable, kind: 'replay_data' | 'replay_configuration', key: string) =>
-    (await db.query(`select 1 from watchable_replays where ${kind === 'replay_data' ? 'data_key' : 'configuration_key'} = $1 limit 1`, [key])).length > 0
+/**
+ * A replay file a watchable replay has, with its copy in the bucket if it was copied there; undefined for any other
+ * file, so that only those files are served.
+ */
+export const watchableReplayFile = async (db: Queryable, kind: 'replay_data' | 'replay_configuration', key: string) => {
+    const rows = await db.query<{ resc_object: string | null }>(
+        `select f.resc_object from resources f
+          where f.key = $1 and exists (select 1 from watchable_replays w where w.${kind === 'replay_data' ? 'data_key' : 'configuration_key'} = $1)`,
+        [key],
+    )
+    return rows[0] && { rescObject: rows[0].resc_object ?? undefined }
+}

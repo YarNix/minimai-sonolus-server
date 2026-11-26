@@ -8,8 +8,9 @@ import express from 'express'
 import { BACKGROUND_CONFIGURATION, BACKGROUND_CONSTANTS, BACKGROUND_DATA } from '../src/files/background.js'
 import type { Builders } from '../src/files/builders.js'
 import { buildKeyIndex, type BuildRequest, objectName } from '../src/files/keys.js'
-import { ResourceIndex, createFileHandler, createFiles } from '../src/files/route.js'
-import { MemoryStore } from '../src/storage/memoryStore.js'
+import { createPublisher } from '../src/files/publish.js'
+import { REDIRECT_CACHE_CONTROL, ResourceIndex, createFileHandler, createFiles } from '../src/files/route.js'
+import { FlakyStore, MemoryStore } from '../src/storage/memoryStore.js'
 import { ingestSample } from './support.js'
 
 const { catalog } = await ingestSample()
@@ -157,5 +158,84 @@ describe('warming a file', () => {
         })
         files.warm('level_cover', cover.key)
         await until(() => errors.length === 1)
+    })
+})
+
+describe('files in the bucket', () => {
+    const until = async (check: () => boolean) => {
+        for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 5))
+        assert.ok(check())
+    }
+    const setUp = () => {
+        const store = new MemoryStore()
+        const bucket = new FlakyStore(new MemoryStore())
+        const resources = new ResourceIndex()
+        const recorded: string[] = []
+        let clock = 0
+        const publisher = createPublisher({
+            store,
+            bucket: { store: bucket, publicUrl: 'https://files.example' },
+            record: async (kind, key, object) => (recorded.push(object), resources.setRescObject(kind, key, object), true),
+            failurePauseMs: 1000,
+            now: () => clock,
+        })
+        const app = express()
+        const builders: Builders = {
+            cover: async () => ({ body: Buffer.from('cover-bytes'), contentType: 'image/jpeg' }),
+            data: async () => ({ body: Buffer.from('level-bytes') , contentType: 'application/octet-stream' }),
+            bgm: async () => ({ body: Buffer.from('x') , contentType: 'audio/mpeg' }),
+            preview: async () => ({ body: Buffer.from('x') , contentType: 'audio/mpeg' }),
+            background: async () => ({ body: Buffer.from('x') , contentType: 'image/png' }),
+        }
+        app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, publisher }))
+        const server = app.listen(0)
+        const get = (kind: string, key: string) =>
+            fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/files/${objectName(kind, key)}`, { redirect: 'manual' })
+        return { store, bucket, resources, recorded, get, server, tick: (ms: number) => (clock += ms) }
+    }
+
+    it('serves a file from the local store until it is copied, then redirects to the copy', async () => {
+        const { bucket, recorded, get, server } = setUp()
+        const first = await get('level_cover', cover.key)
+        assert.deepEqual([first.status, await first.text()], [200, 'cover-bytes'], 'built and served here')
+        await until(() => recorded.length === 1)
+        assert.ok(await bucket.head(objectName('level_cover', cover.key)))
+        const second = await get('level_cover', cover.key)
+        assert.equal(second.status, 302)
+        assert.equal(second.headers.get('location'), `https://files.example/${objectName('level_cover', cover.key)}`)
+        assert.equal(second.headers.get('cache-control'), REDIRECT_CACHE_CONTROL)
+        assert.equal(recorded.length, 1, 'copied once')
+        server.close()
+    })
+    it('redirects a file recorded as copied, as loaded at startup', async () => {
+        const { resources, get, server } = setUp()
+        resources.load([{ kind: 'level_data', key: data.key, size: 1, sha1: 'a'.repeat(40), rescObject: objectName('level_data', data.key) }])
+        assert.equal((await get('level_data', data.key)).status, 302)
+        server.close()
+    })
+    it('copies a stored file only once its hash is recorded', async () => {
+        const { store, recorded, get, server } = setUp()
+        await store.put(objectName('level_cover', cover.key), Buffer.from('stored-bytes'))
+        await (await get('level_cover', cover.key)).text()
+        await new Promise((r) => setTimeout(r, 30))
+        assert.equal(recorded.length, 0, 'hashed as it was served, no row yet')
+        await (await get('level_cover', cover.key)).text()
+        await until(() => recorded.length === 1)
+        server.close()
+    })
+    it('keeps serving a file here while copying it fails, and copies it after the pause', async () => {
+        const { bucket, recorded, get, server, tick } = setUp()
+        bucket.failPut = true
+        await (await get('level_cover', cover.key)).text()
+        await new Promise((r) => setTimeout(r, 30))
+        bucket.failPut = false
+        const again = await get('level_cover', cover.key)
+        assert.deepEqual([again.status, await again.text()], [200, 'cover-bytes'])
+        await new Promise((r) => setTimeout(r, 30))
+        assert.equal(recorded.length, 0, 'still paused')
+        tick(1000)
+        await (await get('level_cover', cover.key)).text()
+        await until(() => recorded.length === 1)
+        server.close()
     })
 })

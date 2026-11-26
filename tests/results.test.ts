@@ -14,7 +14,11 @@ import { type Database, openDatabase } from '../src/db/database.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
 import { migrate } from '../src/db/migrations.js'
 import { bestScore, dropBestFrom } from '../src/db/results.js'
+import { setRescObject } from '../src/db/resources.js'
 import { DbSessions } from '../src/db/sessions.js'
+import { dropLocalCopies } from '../src/files/localCopies.js'
+import { createPublisher } from '../src/files/publish.js'
+import { MemoryStore } from '../src/storage/memoryStore.js'
 import { createBuilders } from '../src/files/builders.js'
 import { type ResultMode, createResults } from '../src/results/results.js'
 import { levelDataFrom, servedLevelIn } from '../src/results/levelData.js'
@@ -56,13 +60,16 @@ const onOtherNotes = (): Catalog => {
 }
 
 /** A server on a fresh database with the sample catalog's songs and levels, and a signed-in player. */
-const serve = async (mode: ResultMode, retention?: Retention) => {
+const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?: MemoryStore } = {}) => {
     const db = await openDatabase('pglite:memory')
     await migrate(db)
     await recordLevels(db, catalog)
     const sessions = new DbSessions(db)
     const lines: string[] = []
+    const bucket = options.bucket
+    const publisher = bucket && createPublisher({ store, bucket: { store: bucket, publicUrl: 'https://files.example' }, record: (_kind, key, object) => setRescObject(db, key, object) })
     const { app, reload } = createApp({
+        publisher,
         config: { address: 'http://localhost', packDir, engineName: 'minimai' },
         catalog,
         store,
@@ -126,6 +133,7 @@ const serve = async (mode: ResultMode, retention?: Retention) => {
         createResults({
             db,
             store,
+            bucket,
             sessions,
             mode,
             levelData: levelDataFrom(store, () => buildKeyIndex(catalog), createBuilders(sources, simaiConverter)),
@@ -452,6 +460,48 @@ describe('replay cap on upload', () => {
         // The best (all critical perfect) is first on its board and kept; of the rest, only the newest.
         assert.deepEqual((await s.replays()).map((r) => r.achievement_units), [MAX, 0])
         assert.ok(s.lines.some((line) => /1 older replays deleted \(cap 1\)/.test(line)), s.lines.join('\n'))
+    })
+})
+
+describe('replay files in the bucket', () => {
+    let s: Awaited<ReturnType<typeof serve>>
+    const bucket = new MemoryStore()
+    before(async () => (s = await serve('log', { cap: 1, maxAgeDays: 30, protectTop: 0 }, { bucket })))
+    after(() => (s?.server.close(), s?.db.close()))
+    const until = async (check: () => Promise<boolean>) => {
+        for (let i = 0; i < 100 && !(await check()); i++) await new Promise((r) => setTimeout(r, 10))
+        assert.ok(await check())
+    }
+    const dataKeys = async () => (await s.db.query<{ data_key: string }>('select data_key from replays order by id')).map((r) => r.data_key)
+    const file = (key: string) => fetch(new URL(`/files/replay/data/${key}`, s.base()), { redirect: 'manual' })
+
+    it("copies a replay's files to the bucket at upload; its item and old address then point there", async () => {
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+        const [key] = await dataKeys()
+        const configuration = (await s.db.query<{ configuration_key: string }>('select configuration_key from replays'))[0]!.configuration_key
+        await until(async () => (await file(key!)).status === 302)
+        assert.equal((await file(key!)).headers.get('location'), `https://files.example/replay/data/${key}`)
+        assert.ok(await bucket.head(`replay/configuration/${configuration}`), 'never fetched, copied all the same')
+        const { id } = (await s.db.query<{ id: string }>('select id from replays order by id'))[0]!
+        const { item } = (await (await fetch(new URL(`/sonolus/replays/${replayItemName(Number(id))}`, s.base()))).json()) as { item: ReplayItem }
+        assert.equal(item.data.url, `https://files.example/replay/data/${key}`)
+        await until(async () => (await s.db.query('select 1 from resources where kind = $1 and resc_object is not null', ['replay_configuration'])).length === 1)
+    })
+    it('checks a play again from the bucket once its local copies are gone', async () => {
+        const [key] = await dataKeys()
+        const { deleted } = await dropLocalCopies({ db: s.db, store, bucket })
+        assert.ok(deleted >= 2, `${deleted} local copies deleted`)
+        assert.equal(await store.head(`replay/data/${key}`), null)
+        const lines = await s.recheck(true)
+        assert.ok(lines.some((l) => /\d+\.\d{4}% DX/.test(l)) && !lines.some((l) => /skipped/.test(l)), lines.join('\n'))
+        assert.equal((await file(key!)).status, 302, 'still watchable')
+    })
+    it('answers 404 for a deleted replay, and deletes its copy with it', async () => {
+        const [key] = await dataKeys()
+        assert.deepEqual(await s.play(() => J.MISS!), [200, 200], 'past the cap: the first replay goes')
+        assert.equal((await dataKeys()).includes(key!), false)
+        assert.equal(await bucket.head(`replay/data/${key}`), null)
+        assert.equal((await file(key!)).status, 404)
     })
 })
 

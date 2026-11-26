@@ -1,16 +1,17 @@
 import './env.js'
 
 import { loadCatalog } from './catalog/load.js'
-import { createDrive, createStore, loadConfig } from './config.js'
+import { createBucket, createDrive, createStore, loadConfig } from './config.js'
 import { simaiConverter } from './converter/index.js'
 import { openConfiguredDatabase } from './db/index.js'
 import { recordLevels } from './db/levels.js'
-import { loadResources, saveResource } from './db/resources.js'
+import { loadResources, saveResource, setRescObject } from './db/resources.js'
 import { DbSessions } from './db/sessions.js'
 import { createBuilders } from './files/builders.js'
 import { toBackground } from './files/background.js'
 import { toThumbnail } from './files/thumbnail.js'
 import { createFfmpeg, hasFfmpeg } from './files/ffmpeg.js'
+import { createPublisher } from './files/publish.js'
 import { ResourceIndex } from './files/route.js'
 import { SourceCache } from './files/sources.js'
 import { RETENTION } from './db/retention.js'
@@ -37,12 +38,31 @@ console.log(
         : 'no database (DATABASE_URL): no sign-in or result submits',
 )
 
+// Files served are copied to the public bucket (R2); items then give their address there, and the old address
+// redirects. Where a file is copied is kept in the database, so this needs one.
+const bucket = createBucket(config)
+const publisher =
+    bucket &&
+    db &&
+    createPublisher({
+        store,
+        bucket,
+        record: async (kind, key, object) => {
+            if (!(await setRescObject(db, key, object))) return false
+            resources.setRescObject(kind, key, object)
+            return true
+        },
+        onError: (error, object) => console.error(`copying ${object} to the bucket failed:`, error instanceof Error ? error.message : error),
+    })
+if (bucket) console.log(publisher ? `bucket: files copied to ${bucket.publicUrl} when first served, and served from there` : 'bucket: not used without a database')
+
 // With a database every player can sign in and submit results.
 const { app } = createApp({
     config,
     catalog,
     store,
     resources,
+    publisher,
     builders: createBuilders(sources, simaiConverter, { audio: createFfmpeg(config.ffmpeg), thumbnail: toThumbnail, background: toBackground }),
     onBuildError: (error) => console.error('file build failed:', error instanceof Error ? error.message : error),
     onErrorResponse: (line) => console.error(new Date().toISOString(), line),
@@ -51,7 +71,7 @@ const { app } = createApp({
 })
 
 // Nightly: replays past the cap or the age, expired sessions, stale pending uploads, unreferenced files.
-if (db) scheduleCleanup({ db, store, retention: RETENTION, log: (line) => console.log(line) })
+if (db) scheduleCleanup({ db, store, bucket: bucket?.store, retention: RETENTION, log: (line) => console.log(line) })
 
 const listening = () => console.log(`${catalog.songs.length} songs, listening on ${config.host ?? ''}:${config.port} as ${config.address}`)
 if (config.host) app.listen(config.port, config.host, listening)

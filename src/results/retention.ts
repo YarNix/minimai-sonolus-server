@@ -1,15 +1,20 @@
 // Deleting replays past the cap or the age, with their files, and the nightly cleanup: those replays, expired
-// sessions, stale pending uploads, and built files nothing has referred to for a week.
+// sessions, stale pending uploads, built files nothing has referred to for a week, and the local copies of files
+// kept in the bucket.
 import type { Database } from '../db/database.js'
 import { resourceObject } from '../db/resources.js'
 import { type Retention, deleteExpiredSessions, deleteReplays, deleteStalePending, deleteUnusedReplayFiles, replaysToEvict } from '../db/retention.js'
-import { FILE_GRACE_DAYS, sweepFiles } from '../files/sweep.js'
+import { dropLocalCopies } from '../files/localCopies.js'
+import { FILE_GRACE_DAYS, bucketOf, sweepFiles } from '../files/sweep.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 
-export type RetentionDeps = { db: Database; store: ObjectStore; retention: Retention; log?: (line: string) => void }
+export type RetentionDeps = { db: Database; store: ObjectStore; bucket?: ObjectStore; retention: Retention; log?: (line: string) => void }
 
-const deleteObjects = (store: ObjectStore) => async (rows: { kind: string; key: string }[]) => {
-    for (const r of rows) await store.delete(resourceObject(r.kind, r.key))
+const deleteObjects = (deps: RetentionDeps) => async (rows: { kind: string; key: string; resc_object: string | null }[]) => {
+    for (const r of rows) {
+        await deps.store.delete(resourceObject(r.kind, r.key))
+        if (r.resc_object !== null) await bucketOf(deps, r.resc_object).delete(r.resc_object)
+    }
 }
 
 /**
@@ -19,22 +24,24 @@ const deleteObjects = (store: ObjectStore) => async (rows: { kind: string; key: 
 export const evictReplays = async (deps: RetentionDeps, playerId?: string) => {
     const evicted = await replaysToEvict(deps.db, deps.retention, playerId)
     await deleteReplays(deps.db, evicted)
-    await deleteUnusedReplayFiles(deps.db, deleteObjects(deps.store))
+    await deleteUnusedReplayFiles(deps.db, deleteObjects(deps))
     return evicted.length
 }
 
-/** Replays past the age or the cap, expired sessions, stale pending uploads, then unreferenced files. */
+/** Replays past the age or the cap, expired sessions, stale pending uploads, unreferenced files, then local copies. */
 export const runCleanup = async (deps: RetentionDeps) => {
     const replays = await evictReplays(deps)
     const sessions = Number(await deleteExpiredSessions(deps.db))
     const pending = Number(await deleteStalePending(deps.db))
     // After the pending uploads: their level data is referenced until they go.
     const files = await sweepFiles(deps)
+    const local = deps.bucket && (await dropLocalCopies({ db: deps.db, store: deps.store, bucket: deps.bucket }))
     deps.log?.(
         `cleanup: ${replays} replays, ${sessions} expired sessions, ${pending} stale pending uploads deleted; ` +
-            `${files.stamped} files no longer referenced, ${files.deleted} deleted after ${FILE_GRACE_DAYS} days`,
+            `${files.stamped} files no longer referenced, ${files.deleted} deleted after ${FILE_GRACE_DAYS} days` +
+            (local ? `; ${local.deleted} local copies of bucket files deleted${local.unconfirmed ? `, ${local.unconfirmed} kept (not in the bucket as stored)` : ''}` : ''),
     )
-    return { replays, sessions, pending, files }
+    return { replays, sessions, pending, files, ...(local ? { local } : {}) }
 }
 
 const DAY = 24 * 60 * 60_000

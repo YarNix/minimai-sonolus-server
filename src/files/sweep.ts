@@ -7,11 +7,20 @@ import type { ObjectStore } from '../storage/objectStore.js'
 /** Days a built file is kept after the scan first finds nothing referring to it. */
 export const FILE_GRACE_DAYS = 7
 
-/** Stamps the files nothing refers to, and deletes those stamped `graceDays` ago or more. */
-export const sweepFiles = async (deps: { db: Database; store: ObjectStore }, graceDays = FILE_GRACE_DAYS) => {
+/** The bucket a recorded copy is deleted from; a copy recorded while no bucket is set up is reported. */
+export const bucketOf = (deps: { bucket?: ObjectStore }, object: string): ObjectStore => {
+    if (!deps.bucket) throw new Error(`${object} is in the bucket, but no bucket is set up (R2_*)`)
+    return deps.bucket
+}
+
+/** Stamps the files nothing refers to, and deletes those stamped `graceDays` ago or more, their bucket copies too. */
+export const sweepFiles = async (deps: { db: Database; store: ObjectStore; bucket?: ObjectStore }, graceDays = FILE_GRACE_DAYS) => {
     const stamped = await stampUnreferenced(deps.db)
     const deleted = await deleteUnreferenced(deps.db, graceDays, async (rows) => {
-        for (const r of rows) await Promise.all(objectsOf(r).map((name) => deps.store.delete(name)))
+        for (const r of rows) {
+            await Promise.all(objectsOf(r).map((name) => deps.store.delete(name)))
+            if (r.resc_object !== null) await bucketOf(deps, r.resc_object).delete(r.resc_object)
+        }
     })
     return { stamped, deleted }
 }

@@ -5,12 +5,10 @@ import type { ReplayItemModel } from '@sonolus/express'
 import type { Entry } from '../catalog/search.js'
 import { difficultyLabel } from '../catalog/schema.js'
 import { totalNotes } from '../converter/notes.js'
-import { objectName } from '../files/keys.js'
 import type { ListedReplay } from '../db/results.js'
-import { replayObject } from '../results/results.js'
 import { scoreTags } from '../scoring/display.js'
 import { NOTE_KINDS } from '../scoring/validate.js'
-import { type Bests, type ItemDeps, toLevelModel } from './levelItem.js'
+import { type Bests, type ItemDeps, fileUrl, toLevelModel } from './levelItem.js'
 import { BREAK_INDENT, NOTE_NAMES } from './localization.js'
 import { labelled, labelledText, literal, localized, withNote } from './text.js'
 
@@ -29,9 +27,6 @@ export const replayIdOf = (name: string) => {
  */
 const NOTE_COLUMNS = [['CRITICAL_PERFECT'], ['HIGH_PERFECT', 'LOW_PERFECT'], ['CRITICAL_GREAT', 'HIGH_GREAT', 'LOW_GREAT'], ['GOOD'], ['MISS', 'unscored']]
 const BREAK_LINES = [[['CRITICAL_PERFECT'], ['HIGH_PERFECT'], ['LOW_PERFECT']], [['CRITICAL_GREAT'], ['HIGH_GREAT'], ['LOW_GREAT']], [['GOOD'], ['MISS', 'unscored']]]
-
-/** Where a stored replay file is served: `/files/<object>`, its object in the store. */
-export const replayFileUrl = (kind: 'replay_data' | 'replay_configuration', key: string) => `/files/${replayObject(kind, key)}`
 
 /** `Tap: 300 | 20 | 5 | 1 | 0`, one row per kind of note the chart has; break over three lines. */
 export const judgmentTable = (byKind: Partial<Record<string, Record<string, number>>>) =>
@@ -79,8 +74,8 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         author: `${r.playerName}#${r.playerHandle}`,
         tags: tags.map((title) => ({ title })),
         description: replayDescription(r),
-        level: { ...toLevelModel(entry, deps, bests), data: { url: `/files/${objectName('level_data', r.levelDataKey)}`, hash: r.levelDataHash } },
-        data: { url: replayFileUrl('replay_data', r.dataKey), hash: r.dataHash },
-        configuration: { url: replayFileUrl('replay_configuration', r.configurationKey), hash: r.configurationHash },
+        level: { ...toLevelModel(entry, deps, bests), data: { url: fileUrl(deps, 'level_data', r.levelDataKey, r.rescObjects.levelData), hash: r.levelDataHash } },
+        data: { url: fileUrl(deps, 'replay_data', r.dataKey, r.rescObjects.data), hash: r.dataHash },
+        configuration: { url: fileUrl(deps, 'replay_configuration', r.configurationKey, r.rescObjects.configuration), hash: r.configurationHash },
     }
 }

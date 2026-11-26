@@ -21,14 +21,24 @@ export type ItemDeps = {
     coverCdns?: { zetaraku?: string }
     /** Pack items a level uses in place of the player's defaults. */
     use?: Partial<Record<'skin' | 'effect' | 'particle', string>>
+    /** The bucket object a built file was copied to, if it was. */
+    rescObject?: (kind: string, key: string) => string | undefined
+    /** The public address of a bucket object; without it, every file is served from here. */
+    bucketUrl?: (object: string) => string
 }
 
 const useItem = (item: string | undefined) => (item ? { useDefault: false as const, item } : { useDefault: true as const })
 
-const url = (kind: Kind, key: string) => `/files/${objectName(kind, key)}`
+/**
+ * Where the app downloads one of our files: its copy in the bucket once it has one, else here (`/files/<object>`,
+ * which copies it and redirects to the copy after). The app caches by hash, so a file it has is not fetched again
+ * when its address moves to the bucket.
+ */
+export const fileUrl = (deps: Pick<ItemDeps, 'rescObject' | 'bucketUrl'>, kind: string, key: string, rescObject = deps.rescObject?.(kind, key)) =>
+    rescObject && deps.bucketUrl ? deps.bucketUrl(rescObject) : `/files/${objectName(kind, key)}`
 
 /** One of our files, with its hash once it has been built (until then the app downloads it on each use). */
-const fileSrl = (kind: Kind, key: string, deps: ItemDeps): Srl => ({ url: url(kind, key), hash: deps.sha1(kind, key) })
+const fileSrl = (kind: Kind, key: string, deps: ItemDeps): Srl => ({ url: fileUrl(deps, kind, key), hash: deps.sha1(kind, key) })
 
 const externalCover = (song: Song, cdns: ItemDeps['coverCdns'] = {}) =>
     cdns.zetaraku && song.imageName ? `${cdns.zetaraku}/${encodeURIComponent(song.imageName)}` : undefined
@@ -42,7 +52,7 @@ export const coverSrl = (song: Song, deps: ItemDeps): Srl => {
     const cdn = externalCover(song, deps.coverCdns)
     if (!key) return { url: cdn ?? null }
     const hash = deps.sha1('level_cover', key)
-    if (hash || !cdn) return { url: url('level_cover', key), hash }
+    if (hash || !cdn) return { url: fileUrl(deps, 'level_cover', key), hash }
     deps.warm?.('level_cover', key)
     return { url: cdn }
 }
@@ -77,9 +87,9 @@ export const toBackgroundModel = (song: Song, deps: ItemDeps): BackgroundItemMod
         subtitle: song.artist,
         author: song.designer ?? 'Unknown',
         tags: [],
-        thumbnail: { url: url('level_cover', cover), hash: coverHash },
+        thumbnail: { url: fileUrl(deps, 'level_cover', cover), hash: coverHash },
         data: constantSrl('background_data', BACKGROUND_DATA),
-        image: { url: url('background_image', image), hash: imageHash },
+        image: { url: fileUrl(deps, 'background_image', image), hash: imageHash },
         configuration: constantSrl('background_configuration', BACKGROUND_CONFIGURATION),
     }
 }

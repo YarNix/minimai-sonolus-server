@@ -1,16 +1,20 @@
 // Built files (`resources`): their hashes for items, finding level data by hash, and deleting files nothing refers to.
 import { type Kind, KINDS, objectName } from '../files/keys.js'
-import type { ResourceEntry } from '../files/route.js'
+import type { RecordedFile, ResourceEntry } from '../files/route.js'
 import type { Database, Queryable } from './database.js'
 
 export type ResourceSource = 'drive' | 'upload' | 'derived' | 'replay'
 export type ResourceKind = Kind | 'replay_data' | 'replay_configuration'
 export type ResourceRow = { kind: ResourceKind; key: string; size: number; sha1: string }
 
-/** The catalog's built files, for the hash each item carries. */
+/** The catalog's built files, for the hash each item carries and the bucket copy a request is redirected to. */
 export const loadResources = async (db: Queryable): Promise<ResourceEntry[]> =>
-    (await db.query<{ kind: string; key: string; size: number; sha1: string }>('select kind, key, size, sha1 from resources where kind = any($1::text[])', [KINDS]))
-        .map((r) => ({ kind: r.kind as Kind, key: r.key, size: r.size, sha1: r.sha1 }))
+    (
+        await db.query<{ kind: string; key: string; size: number; sha1: string; resc_object: string | null }>(
+            'select kind, key, size, sha1, resc_object from resources where kind = any($1::text[])',
+            [KINDS],
+        )
+    ).map((r) => ({ kind: r.kind as Kind, key: r.key, size: r.size, sha1: r.sha1, ...(r.resc_object === null ? {} : { rescObject: r.resc_object }) }))
 
 /** Records built files; a file already recorded keeps its row, its size and hash brought up to date. */
 export const saveResources = async (db: Queryable, rows: ResourceRow[], source: ResourceSource = 'drive', createdBy?: string) => {
@@ -24,7 +28,20 @@ export const saveResources = async (db: Queryable, rows: ResourceRow[], source: 
     )
 }
 
-export const saveResource = (db: Queryable, entry: Required<ResourceEntry>) => saveResources(db, [entry])
+export const saveResource = (db: Queryable, entry: RecordedFile) => saveResources(db, [entry])
+
+/** The files of these kinds copied to the bucket, with their bucket objects. */
+export const copiedFiles = async (db: Queryable, kinds: readonly string[]) =>
+    (
+        await db.query<{ kind: string; key: string; resc_object: string }>(
+            'select kind, key, resc_object from resources where resc_object is not null and kind = any($1::text[]) order by kind, key',
+            [kinds],
+        )
+    ).map((r) => ({ kind: r.kind, key: r.key, rescObject: r.resc_object }))
+
+/** Records that a file was copied to the bucket as `object`. False when the file has no row (not recorded yet). */
+export const setRescObject = async (db: Queryable, key: string, object: string) =>
+    (await db.query('update resources set resc_object = $2 where key = $1 returning 1', [key, object])).length > 0
 
 /** The level data keys whose built file has this SHA-1 (a play names its level data by hash). */
 export const dataKeysBySha1 = async (db: Queryable, sha1: string) =>
@@ -53,6 +70,9 @@ export const stampUnreferenced = async (db: Queryable) => {
 /** The object a file is stored under, which is also where it is served (`/files/<object>`): `<type>/<item>/<key>`. */
 export const resourceObject = objectName
 
+/** A deleted file: what its stored objects are named from, and its copy in the bucket, if any. */
+export type DeletedFile = { kind: string; key: string; source: string; resc_object: string | null }
+
 /** The object names a file is kept under in the store: the built file, and an upload's original. */
 export const objectsOf = (r: { kind: string; key: string; source: string }) => [resourceObject(r.kind, r.key), ...(r.source === 'upload' ? [`uploads/${r.key}`] : [])]
 
@@ -60,11 +80,11 @@ export const objectsOf = (r: { kind: string; key: string; source: string }) => [
  * The scan's last step: deletes the rows of files nothing has referred to for `days` days, still unreferenced, and
  * runs `deleteObjects` on them in the same transaction, so a failure there keeps the rows for the next run.
  */
-export const deleteUnreferenced = async (db: Database, days: number, deleteObjects: (rows: { kind: string; key: string; source: string }[]) => Promise<void>) =>
+export const deleteUnreferenced = async (db: Database, days: number, deleteObjects: (rows: DeletedFile[]) => Promise<void>) =>
     db.transaction(async (tx) => {
-        const rows = await tx.query<{ kind: string; key: string; source: string }>(
+        const rows = await tx.query<DeletedFile>(
             `delete from resources where unreferenced_since < now() - $1 * interval '1 day' and key not in (${REFERENCED})
-             returning kind, key, source`,
+             returning kind, key, source, resc_object`,
             [days],
         )
         await deleteObjects(rows)

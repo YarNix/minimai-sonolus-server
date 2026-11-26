@@ -10,7 +10,7 @@ import {
 } from '@aws-sdk/client-s3'
 import type { Readable } from 'node:stream'
 
-import type { ObjectStore } from './objectStore.js'
+import type { ObjectStore, PutOptions } from './objectStore.js'
 
 export type S3Config = {
     endpoint: string // a R2 endpoint or local: http://localhost:9000
@@ -41,15 +41,15 @@ export class S3Store implements ObjectStore {
             await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }))
         }
     }
-    async put(key: string, body: Buffer, opts?: { contentType?: string }) {
+    async put(key: string, body: Buffer, opts?: PutOptions) {
         await this.client.send(
-            new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: opts?.contentType }),
+            new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: opts?.contentType, CacheControl: opts?.cacheControl }),
         )
     }
     async get(key: string) {
         try {
             const r = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }))
-            return { stream: r.Body as Readable, size: r.ContentLength ?? 0, contentType: r.ContentType }
+            return { stream: r.Body as Readable, size: r.ContentLength ?? 0, contentType: r.ContentType, cacheControl: r.CacheControl }
         } catch (e) {
             if (isNotFound(e)) return null
             throw e

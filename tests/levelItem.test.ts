@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 
 import { toEntries } from '../src/catalog/search.js'
 import type { ListedReplay } from '../src/db/results.js'
-import { coverKey } from '../src/files/keys.js'
+import { bgmKey, coverKey, dataKey } from '../src/files/keys.js'
 import { coverSrl, levelDescription, toLevelModel, toPlaylistModel } from '../src/sonolus/levelItem.js'
 import { toReplayModel } from '../src/sonolus/replayItem.js'
 import { ingestSample } from './support.js'
@@ -199,6 +199,7 @@ describe('replay items', () => {
             dataHash: 'd'.repeat(40),
             configurationKey: 'e'.repeat(40),
             configurationHash: 'f'.repeat(40),
+            rescObjects: {},
             accepted: false,
             createdAt: new Date(0),
         }
@@ -207,5 +208,31 @@ describe('replay items', () => {
         assert.equal(level.name, plain.chart.name)
         assert.deepEqual(level.data, { url: `/files/level/data/${'a'.repeat(40)}`, hash: 'b'.repeat(40) })
         assert.notEqual(toLevelModel(plain, deps).data.url, level.data.url)
+        // Files copied to the bucket are downloaded from there; the others from here.
+        const bucketUrl = (object: string) => `https://files.example/${object}`
+        const copied = toReplayModel({ ...replay, rescObjects: { data: `replay/data/${'c'.repeat(40)}`, levelData: `level/data/${'a'.repeat(40)}` } }, plain, { ...deps, bucketUrl })
+        assert.deepEqual(
+            [copied.data.url, copied.configuration.url, (copied.level as { data: { url?: string } }).data.url],
+            [`https://files.example/replay/data/${'c'.repeat(40)}`, `/files/replay/configuration/${'e'.repeat(40)}`, `https://files.example/level/data/${'a'.repeat(40)}`],
+        )
+    })
+})
+
+describe('file addresses', () => {
+    const bucketUrl = (object: string) => `https://files.example/${object}`
+    it("give a file's copy in the bucket once it has one, and keep the hash", () => {
+        const plain = entry('Plain Song', '11')
+        const copied = new Set([`level/bgm/${bgmKey(plain.song)}`, `level/data/${dataKey(plain.song, plain.chart)}`])
+        const rescObject = (kind: string, key: string) => [...copied].find((o) => o === `${kind.replace('_', '/')}/${key}`)
+        const level = toLevelModel(plain, { ...deps, rescObject, bucketUrl })
+        assert.equal(level.bgm.url, `https://files.example/level/bgm/${bgmKey(plain.song)}`)
+        assert.equal(level.data.url, `https://files.example/level/data/${dataKey(plain.song, plain.chart)}`)
+        assert.equal(level.data.hash, toLevelModel(plain, deps).data.hash)
+        assert.equal(level.preview?.url, toLevelModel(plain, deps).preview?.url, 'not copied: served here')
+    })
+    it('stay here without a bucket, even for a file recorded as copied', () => {
+        const plain = entry('Plain Song', '11')
+        const level = toLevelModel(plain, { ...deps, rescObject: () => 'level/bgm/x' })
+        assert.match(level.bgm.url ?? '', /^\/files\/level\/bgm\//)
     })
 })

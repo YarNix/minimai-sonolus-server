@@ -4,6 +4,7 @@ import { HttpDriveSource, FixtureDriveSource, type DriveSource, type DriveTree }
 import { ApiDriveSource } from './drive/api.js'
 import { ResilientDriveSource } from './drive/resilient.js'
 import { DiskStore } from './storage/diskStore.js'
+import type { Bucket } from './files/publish.js'
 import { MemoryStore } from './storage/memoryStore.js'
 import type { ObjectStore } from './storage/objectStore.js'
 import { type S3Config, S3Store } from './storage/s3Store.js'
@@ -43,6 +44,8 @@ export type Config = {
     /** Cover hosts used until our cover is built; an empty variable turns one off. */
     coverCdns: { zetaraku?: string }
     storage: StorageConfig
+    /** The public bucket (R2) files are copied to and redirected to, from the `R2_*` settings; off when unset. */
+    bucket?: { s3: S3Config; publicUrl: string }
     /** Postgres (`postgres://...`) or PGlite (`pglite:memory`, `pglite:<dir>`); without it, nothing is kept in a database. */
     databaseUrl?: string
     /** CA certificate file for the database's TLS certificate. */
@@ -73,6 +76,25 @@ const loadStorage = (env: NodeJS.ProcessEnv): StorageConfig => {
     }
 }
 
+const BUCKET_SETTINGS = ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL'] as const
+
+/** `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` and `R2_PUBLIC_URL`: all of them, or none. */
+const loadBucket = (env: NodeJS.ProcessEnv): Config['bucket'] => {
+    const missing = BUCKET_SETTINGS.filter((name) => !env[name])
+    if (missing.length === BUCKET_SETTINGS.length) return undefined
+    if (missing.length > 0) throw new Error(`the bucket needs ${missing.join(', ')} too`)
+    return {
+        s3: {
+            endpoint: env.R2_ENDPOINT!,
+            region: env.R2_REGION ?? 'auto',
+            accessKeyId: env.R2_ACCESS_KEY_ID!,
+            secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
+            bucket: env.R2_BUCKET!,
+        },
+        publicUrl: base(env.R2_PUBLIC_URL!)!,
+    }
+}
+
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     return {
         address: env.ADDRESS ?? 'http://localhost:3000',
@@ -97,6 +119,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
             zetaraku: base(env.ZETARAKU_COVER_CDN ?? 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover'),
         },
         storage: loadStorage(env),
+        bucket: loadBucket(env),
         databaseUrl: env.DATABASE_URL || undefined,
         databaseCaFile: env.DATABASE_CA_FILE || undefined,
         resultValidation: env.RESULT_VALIDATION === 'enforce' ? 'enforce' : 'log',
@@ -119,6 +142,9 @@ export const createStore = async (config: Config): Promise<ObjectStore> => {
     if (storage.ensureBucket) await store.ensureBucket()
     return store
 }
+
+/** The public bucket, when the `R2_*` settings are given. */
+export const createBucket = (config: Config): Bucket | undefined => config.bucket && { store: new S3Store(config.bucket.s3), publicUrl: config.bucket.publicUrl }
 
 /**
  * `DRIVE=fixture:<dir>` reads folders from disk. Otherwise real Drive: through the Drive API when

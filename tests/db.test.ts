@@ -9,13 +9,14 @@ import { loadConfig } from '../src/config.js'
 import { type Database, openDatabase } from '../src/db/database.js'
 import { boardsOf, openBoard, recordLevels } from '../src/db/levels.js'
 import { loadMigrations, migrate, splitStatements } from '../src/db/migrations.js'
-import { dataKeysBySha1, loadResources, saveResource, saveResources } from '../src/db/resources.js'
+import { dataKeysBySha1, loadResources, saveResource, saveResources, setRescObject } from '../src/db/resources.js'
 import { boardForPlay } from '../src/db/results.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { KINDS, backgroundKey, dataKey } from '../src/files/keys.js'
 import { ResourceIndex } from '../src/files/route.js'
 import { runIngest } from '../src/ingest/run.js'
 import { diffVersions, versionsOfCatalog } from '../src/ingest/versions.js'
+import { dropLocalCopies } from '../src/files/localCopies.js'
 import { sweepFiles } from '../src/files/sweep.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 import { FIXTURES, fixtureDrive, ingestSample } from './support.js'
@@ -223,6 +224,19 @@ describe('resources', () => {
         assert.deepEqual(await dataKeysBySha1(db, index.sha1('level_cover', 'k1')!), [], 'only level data')
         await db.close()
     })
+    it('bring back which files are in the bucket, recorded only for a file with a row', async () => {
+        const db = await fresh()
+        await saveResources(db, [{ kind: 'level_cover', key: 'k1', size: 5, sha1: 's'.repeat(40) }])
+        assert.equal(await setRescObject(db, 'k1', 'level/cover/k1'), true)
+        assert.equal(await setRescObject(db, 'k2', 'level/cover/k2'), false, 'not recorded yet')
+        const restarted = new ResourceIndex()
+        restarted.load(await loadResources(db))
+        assert.equal(restarted.rescObject('level_cover', 'k1'), 'level/cover/k1')
+        // A file whose bytes change (rebuilt under the same key) is served here again until it is copied anew.
+        restarted.record('level_cover', 'k1', Buffer.from('other'))
+        assert.equal(restarted.rescObject('level_cover', 'k1'), undefined)
+        await db.close()
+    })
 })
 
 describe('deleting files nothing refers to', () => {
@@ -262,6 +276,50 @@ describe('deleting files nothing refers to', () => {
         assert.ok(await store.head(`level/data/${keyOf(kept!)}`))
         const left = await db.query<{ key: string; unreferenced_since: Date | null }>('select key, unreferenced_since from resources order by key')
         assert.deepEqual(left.map((r) => [r.key, r.unreferenced_since]), [keyOf(kept!), keyOf(back!)].sort().map((k) => [k, null]))
+        await db.close()
+    })
+    it('deletes the copy in the bucket too, and keeps a copied file when no bucket is set up', async () => {
+        const db = await fresh()
+        const [chart] = built
+        const object = `level/data/${keyOf(chart!)}`
+        await storeData(db, chart!)
+        await setRescObject(db, keyOf(chart!), object)
+        const bucket = new MemoryStore()
+        await bucket.put(object, Buffer.from('level'))
+        await db.query(`update resources set unreferenced_since = now() - interval '8 days'`)
+        await assert.rejects(sweepFiles({ db, store: new MemoryStore() }), /no bucket is set up/)
+        assert.equal((await db.query('select 1 from resources')).length, 1, 'kept for a run with the bucket')
+        assert.deepEqual(await sweepFiles({ db, store: new MemoryStore(), bucket }), { stamped: 0, deleted: 1 })
+        assert.equal(await bucket.head(object), null)
+        await db.close()
+    })
+})
+
+describe('local copies of files in the bucket', () => {
+    it('are deleted once the bucket has the file at the same size; level data and unconfirmed copies stay', async () => {
+        const db = await fresh()
+        const store = new MemoryStore()
+        const bucket = new MemoryStore()
+        const file = async (kind: string, key: string, local: string, copy?: string) => {
+            const object = `${kind.replace('_', '/')}/${key}`
+            await saveResources(db, [{ kind: kind as never, key, size: local.length, sha1: 's'.repeat(40) }])
+            await setRescObject(db, key, object)
+            await store.put(object, Buffer.from(local))
+            if (copy !== undefined) await bucket.put(object, Buffer.from(copy))
+            return object
+        }
+        const bgm = await file('level_bgm', '1'.repeat(40), 'music', 'music')
+        const cover = await file('level_cover', '2'.repeat(40), 'cover', 'cover')
+        const missing = await file('level_preview', '3'.repeat(40), 'preview')
+        const differs = await file('background_image', '4'.repeat(40), 'image', 'imag')
+        const data = await file('level_data', '5'.repeat(40), 'level', 'level')
+        const notCopied = 'level/bgm/' + '6'.repeat(40)
+        await store.put(notCopied, Buffer.from('music'))
+
+        assert.deepEqual(await dropLocalCopies({ db, store, bucket }), { deleted: 2, unconfirmed: 2 })
+        assert.deepEqual([await store.head(bgm), await store.head(cover)], [null, null])
+        for (const kept of [missing, differs, data, notCopied]) assert.ok(await store.head(kept), kept)
+        assert.deepEqual(await dropLocalCopies({ db, store, bucket }), { deleted: 0, unconfirmed: 2 }, 'nothing left to delete')
         await db.close()
     })
 })

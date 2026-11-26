@@ -6,33 +6,36 @@ import type { ObjectStore } from '../storage/objectStore.js'
 import type { Builders } from './builders.js'
 import type { ConstantFile } from './background.js'
 import { type BuildRequest, KINDS, type Kind, builderOf, objectName } from './keys.js'
+import type { Publisher } from './publish.js'
 import { SingleFlight } from './singleFlight.js'
 import { readAll } from './sources.js'
 
-export type ResourceEntry = { kind: Kind; key: string; size: number; sha1?: string }
+export type ResourceEntry = { kind: Kind; key: string; size: number; sha1?: string; rescObject?: string }
+/** A built file as it is recorded. */
+export type RecordedFile = { kind: Kind; key: string; size: number; sha1: string }
 
 const sha1Of = (body: Buffer) => createHash('sha1').update(body).digest('hex')
 
 /**
  * Built files with their size and SHA-1, which items carry so the app caches them (it caches by hash, not by
- * URL). `onRecord` hears each new or changed entry (to persist it).
+ * URL), and the bucket object of each one copied there. `onRecord` hears each new or changed entry (to persist it).
  */
 export class ResourceIndex {
-    private entries = new Map<string, { size: number; sha1?: string }>()
+    private entries = new Map<string, { size: number; sha1?: string; rescObject?: string }>()
 
-    constructor(private onRecord?: (entry: Required<ResourceEntry>) => void) {}
+    constructor(private onRecord?: (entry: RecordedFile) => void) {}
 
     /** Entries recorded earlier (from the database at startup). */
     load(entries: Iterable<ResourceEntry>) {
-        for (const { kind, key, size, sha1 } of entries) this.entries.set(objectName(kind, key), { size, sha1 })
+        for (const { kind, key, size, sha1, rescObject } of entries) this.entries.set(objectName(kind, key), { size, sha1, rescObject })
     }
 
     record(kind: Kind, key: string, body: Buffer) {
         this.recordHashed({ kind, key, size: body.length, sha1: sha1Of(body) })
     }
 
-    /** A file hashed as it was read (served from storage). */
-    recordHashed(entry: Required<ResourceEntry>) {
+    /** A file hashed as it was read (served from storage). Changed bytes drop its bucket copy. */
+    recordHashed(entry: RecordedFile) {
         const { kind, key } = entry
         const known = this.entries.get(objectName(kind, key))
         if (known && known.size === entry.size && known.sha1 === entry.sha1) return
@@ -42,6 +45,17 @@ export class ResourceIndex {
 
     sha1(kind: Kind, key: string) {
         return this.entries.get(objectName(kind, key))?.sha1
+    }
+
+    /** The bucket object a file was copied to; undefined while it is served locally. */
+    rescObject(kind: string, key: string) {
+        return this.entries.get(objectName(kind, key))?.rescObject
+    }
+
+    /** Notes that a recorded file is in the bucket. */
+    setRescObject(kind: string, key: string, object: string) {
+        const entry = this.entries.get(objectName(kind, key))
+        if (entry) entry.rescObject = object
     }
 }
 
@@ -55,7 +69,15 @@ export type FileRouteDeps = {
     onError?: (error: unknown, request: BuildRequest) => void
     /** Files served from memory, by object name (`background/data/<key>`): never built or stored. */
     constants?: ReadonlyMap<string, ConstantFile>
+    /** Copies files to the bucket; a file there is answered with a redirect to it. */
+    publisher?: Publisher
 }
+
+/** How long a redirect to the bucket may be cached: the object stays while the file is referenced. */
+export const REDIRECT_CACHE_CONTROL = 'public, max-age=86400'
+
+/** Answers with a redirect to a file's copy in the bucket. */
+export const redirectTo = (res: Response, url: string) => void res.status(302).set({ Location: url, 'Cache-Control': REDIRECT_CACHE_CONTROL }).end()
 
 const DEFAULT_TYPES: Record<Kind, string> = {
     level_data: 'application/octet-stream',
@@ -64,6 +86,9 @@ const DEFAULT_TYPES: Record<Kind, string> = {
     level_cover: 'image/jpeg',
     background_image: 'image/png',
 }
+
+/** The type a file of `kind` is served with when its store kept none (the disk store keeps none). */
+export const contentTypeOf = (kind: string) => (isKind(kind) ? DEFAULT_TYPES[kind] : 'application/octet-stream')
 
 const isKind = (value: string): value is Kind => (KINDS as readonly string[]).includes(value)
 
@@ -127,6 +152,11 @@ export const createFiles = (deps: FileRouteDeps): Files => {
         }
         if (!isKind(kind) || !/^[0-9a-f]{40}$/.test(key)) return void res.status(404).end()
         const name = objectName(kind, key)
+        const publisher = deps.publisher
+        const published = publisher && deps.resources?.rescObject(kind, key)
+        if (published) return redirectTo(res, publisher.urlOf(published))
+        // A recorded file served from the local store is copied to the bucket for the next request.
+        const publishLater = () => void (publisher && deps.resources?.sha1(kind, key) && publisher.publish(kind, key))
 
         const stored = await deps.store.get(name)
         if (stored) {
@@ -143,6 +173,7 @@ export const createFiles = (deps: FileRouteDeps): Files => {
                 stored.stream.on('end', () => resources.recordHashed({ kind, key, size, sha1: hash.digest('hex') }))
             }
             stored.stream.on('error', () => res.destroy()).pipe(res)
+            publishLater()
             return
         }
 
@@ -153,6 +184,7 @@ export const createFiles = (deps: FileRouteDeps): Files => {
         try {
             const built = await build(name, request)
             send(res, kind, built.body, built.contentType)
+            publishLater()
         } catch {
             res.status(502).end()
         }
