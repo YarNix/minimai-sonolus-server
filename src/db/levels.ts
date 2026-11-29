@@ -1,6 +1,6 @@
 // songs and levels, the catalog's overlay, written by ingest and at catalog load; and settling boards.
 import type { Catalog } from '../catalog/schema.js'
-import { SCORE_RULES_VERSION } from '../converter/notes.js'
+import { SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import { backgroundKey, bgmKey, coverKey, dataKey, previewKey } from '../files/keys.js'
 import type { Database, Queryable } from './database.js'
 

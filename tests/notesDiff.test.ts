@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { indexZetaraku, type ZetarakuData } from '../src/catalog/zetaraku.js'
-import { notesDiffOf, officialNotes } from '../src/converter/notes.js'
+import { notesDiffOf, officialNotes } from '../src/catalog/officialNotes.js'
 import { SourceCache } from '../src/files/sources.js'
 import { ingestSongs } from '../src/ingest/ingest.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'

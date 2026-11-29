@@ -4,7 +4,7 @@ import type { BackgroundItemModel, LevelItemModel, PlaylistItemModel } from '@so
 import type { Playlist } from '../catalog/playlists.js'
 import { type Entry, ratingOf } from '../catalog/search.js'
 import { type Chart, type Song, TYPE_LABELS, difficultyLabel } from '../catalog/schema.js'
-import { totalNotes } from '../converter/notes.js'
+import { totalNotes } from 'sonolus-minimai-engine'
 import { type ShownScore, scoreTags } from '../scoring/display.js'
 import { BACKGROUND_CONFIGURATION, BACKGROUND_DATA } from '../files/background.js'
 import { type Kind, backgroundKey, bgmKey, coverKey, dataKey, objectName, previewKey } from '../files/keys.js'

@@ -3,7 +3,7 @@
 // ranking. Sonolus's own result (`result`) is not used: its combo and four judgments do not map onto the engine's.
 import type { ReplayConfiguration, ReplayData } from '@sonolus/core'
 
-import { REPLAY_LAYOUT } from '../converter/scoring.generated.js'
+import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 
 /** The engine's ScoreSnapshot at the end of the play. */
 export type FinalScore = Record<keyof typeof REPLAY_LAYOUT.scoreStreams, number>

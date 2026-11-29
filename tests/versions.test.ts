@@ -3,11 +3,8 @@ import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { gunzipSync } from 'node:zlib'
 
-import { levelHash, simaiConverter } from '../src/converter/index.js'
-import { buildLevelData } from '../src/converter/level.js'
-import { type ArchetypeName } from '../src/converter/archetypes.js'
-import { ARCHETYPES } from '../src/converter/archetypes.generated.js'
-import { KIND_WEIGHTS, SCORE_RULES_VERSION, countNotes, kindOf, scoreRule, scoreTotals } from '../src/converter/notes.js'
+import { type ArchetypeName, ARCHETYPES, buildLevelData, countNotes, KIND_WEIGHTS, kindOf, levelHash, SCORE_RULES_VERSION, scoreRule, scoreTotals } from 'sonolus-minimai-engine'
+import { simaiConverter } from '../src/converter/index.js'
 import { createBuilders } from '../src/files/builders.js'
 import { ingestSample } from './support.js'
 

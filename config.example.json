@@ -1,0 +1,61 @@
+{
+    "address": "http://localhost:3000",
+    "port": 3000,
+    "host": "",
+    "ffmpeg": "ffmpeg",
+    "sonolus": {
+        "packPath": "./data/pack",
+        "engine": {
+            "skin": "minimai-flat",
+            "background": "black",
+            "effect": "minimai-flat",
+            "particle": "minimai-flat"
+        }
+    },
+    "sonolusShare": {
+        "mode": "spa",
+        "publicPath": "./data/web"
+    },
+    "web": {
+        "title": "Minimai Servers",
+        "description": "Play maimai charts in Sonolus!"
+    },
+    "data": {
+        "catalog": "./data/catalog.json",
+        "songs": "./data/songs.json",
+        "zetaraku": "./data/zetaraku.json",
+        "aliases": "./data/aliases.tsv",
+        "devSongs": "./fixtures/dev-songs.txt"
+    },
+    "drive": {
+        "source": "auto",
+        "root": "",
+        "googleApiKey": ""
+    },
+    "admin": {
+        "token": "",
+        "userIds": [],
+        "maintenanceSchedule": "",
+        "maintenanceScope": "all"
+    },
+    "coverCdns": {
+        "zetaraku": "https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover"
+    },
+    "storage": {
+        "kind": "disk",
+        "dir": "./data/store"
+    },
+    "publicBucket": {
+        "endpoint": "",
+        "region": "auto",
+        "accessKeyId": "",
+        "secretAccessKey": "",
+        "bucket": "",
+        "publicUrl": ""
+    },
+    "database": {
+        "url": "",
+        "caFile": ""
+    },
+    "resultValidation": "log"
+}

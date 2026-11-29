@@ -23,7 +23,7 @@ import { createBuilders } from '../src/files/builders.js'
 import { type ResultMode, createResults } from '../src/results/results.js'
 import { levelDataFrom, servedLevelIn } from '../src/results/levelData.js'
 import { buildKeyIndex } from '../src/files/keys.js'
-import { REPLAY_LAYOUT } from '../src/converter/scoring.generated.js'
+import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 import type { Retention } from '../src/db/retention.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
 import { createApp } from '../src/sonolus/server.js'
@@ -70,7 +70,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
     const publisher = bucket && createPublisher({ store, bucket: { store: bucket, publicUrl: 'https://files.example' }, record: (_kind, key, object) => setRescObject(db, key, object) })
     const { app, reload } = createApp({
         publisher,
-        config: { address: 'http://localhost', packDir, engineName: 'minimai' },
+        config: { address: 'http://localhost', packDir },
         catalog,
         store,
         builders: createBuilders(sources, simaiConverter),

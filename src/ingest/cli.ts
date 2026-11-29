@@ -1,4 +1,3 @@
-import '../env.js'
 import { createDrive, createStore, loadConfig } from '../config.js'
 import { openConfiguredDatabase } from '../db/index.js'
 import { runIngest } from './run.js'

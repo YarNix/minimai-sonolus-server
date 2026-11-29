@@ -6,9 +6,7 @@ import { gunzipSync } from 'node:zlib'
 
 import type { ReplayConfiguration, ReplayData } from '@sonolus/core'
 
-import { buildLevelData } from '../src/converter/level.js'
-import { countBreakSlides, countNotes } from '../src/converter/notes.js'
-import { REPLAY_LAYOUT } from '../src/converter/scoring.generated.js'
+import { buildLevelData, countBreakSlides, countNotes, REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 import { ReplayError, readReplay } from '../src/scoring/replay.js'
 import { validatePlay } from '../src/scoring/validate.js'
 import { J, engineReplay, replayOptions, scoredIndexes } from './replays.js'

@@ -2,7 +2,6 @@
 //
 //     npm run songs:build                       # build, print the report
 //     npm run songs:build -- --compare          # also compare with adx-convert-db's published songs.json
-import '../src/env.js'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'

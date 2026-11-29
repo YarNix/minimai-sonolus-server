@@ -4,7 +4,7 @@ import type { ReplayItemModel } from '@sonolus/express'
 
 import type { Entry } from '../catalog/search.js'
 import { difficultyLabel } from '../catalog/schema.js'
-import { totalNotes } from '../converter/notes.js'
+import { totalNotes } from 'sonolus-minimai-engine'
 import type { ListedReplay } from '../db/results.js'
 import { scoreTags } from '../scoring/display.js'
 import { NOTE_KINDS } from '../scoring/validate.js'

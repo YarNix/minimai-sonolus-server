@@ -4,10 +4,8 @@
 // The score is recounted from each scored note's exported judgment with the engine's own tables
 // (scoring.generated.ts), and the replay's score stream must end on the same numbers. This stops casual
 // tampering only: a replay forged consistently, judgments and stream alike, passes.
-import { isArchetype } from '../converter/archetypes.js'
-import { GRADES, REPLAY_LAYOUT, SCORE_CONSTANTS, SCORE_JUDGMENTS } from '../converter/scoring.generated.js'
+import { countBreakSlides, GRADES, isArchetype, kindOf, REPLAY_LAYOUT, SCORE_CONSTANTS, SCORE_JUDGMENTS, scoreRule } from 'sonolus-minimai-engine'
 import type { NoteCounts } from '../catalog/schema.js'
-import { countBreakSlides, kindOf, scoreRule } from '../converter/notes.js'
 import type { FinalScore, ReadReplay } from './replay.js'
 
 export type JudgmentName = (typeof SCORE_JUDGMENTS)[keyof typeof SCORE_JUDGMENTS]['name']

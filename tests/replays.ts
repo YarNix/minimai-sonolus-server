@@ -1,9 +1,7 @@
 // Replays as the Minimai engine writes them, for tests.
 import type { ReplayConfiguration, ReplayData } from '@sonolus/core'
 
-import { isArchetype } from '../src/converter/archetypes.js'
-import { scoreRule } from '../src/converter/notes.js'
-import { GRADES, REPLAY_LAYOUT, SCORE_CONSTANTS, SCORE_JUDGMENTS } from '../src/converter/scoring.generated.js'
+import { GRADES, isArchetype, REPLAY_LAYOUT, SCORE_CONSTANTS, SCORE_JUDGMENTS, scoreRule } from 'sonolus-minimai-engine'
 
 /** The engine's judgment values by name (CRITICAL_PERFECT is 1 ... MISS is 8). */
 export const J = Object.fromEntries(Object.entries(SCORE_JUDGMENTS).map(([value, j]) => [j.name, Number(value)])) as Record<string, number>

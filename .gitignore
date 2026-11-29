@@ -4,3 +4,5 @@ data
 fixtures/levels
 fixtures/replays
 .env
+
+/config.json

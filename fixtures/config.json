@@ -1,0 +1,10 @@
+{
+    "address": "http://localhost:3000",
+    "data": {
+        "songs": "./fixtures/songs.sample.json",
+        "zetaraku": "./fixtures/zetaraku.sample.json"
+    },
+    "drive": {
+        "source": "fixture:./fixtures/drive"
+    }
+}

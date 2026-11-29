@@ -1,3 +1,5 @@
+import type { NoteCounts } from 'sonolus-minimai-engine'
+
 export type FileRef = { id: string; modified: string; ext: string }
 
 export type ChartType = 'std' | 'dx' | 'utage'
@@ -34,7 +36,7 @@ export type Chart = {
     unbuildable?: string
 }
 
-export type NoteCounts = { tap: number; hold: number; slide: number; touch: number; break: number }
+export type { NoteCounts }
 
 export type Song = {
     songKey: string

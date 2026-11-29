@@ -410,7 +410,7 @@ describe('what changed against the previous catalog', () => {
 describe('runIngest', () => {
     const ingestTwice = async (db?: Database) => {
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
-        const config = loadConfig({ SONGS_JSON: join(FIXTURES, 'songs.sample.json'), ZETARAKU_JSON: join(FIXTURES, 'zetaraku.sample.json'), CATALOG_PATH: join(dir, 'catalog.json') })
+        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') } })
         const store = new MemoryStore()
         const runs: Awaited<ReturnType<typeof runIngest>>[] = []
         const lines: string[][] = []

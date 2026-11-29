@@ -3,7 +3,7 @@
 // boards archives its open one. A changed contentHash alone (count-in, metadata) keeps the board. The counts follow
 // from the notes and the rules, so they are not compared on their own.
 import type { Catalog, Chart } from '../catalog/schema.js'
-import { SCORE_RULES_VERSION } from '../converter/notes.js'
+import { SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 
 /** `rules` is undefined only for a chart from a catalog older than `Catalog.scoreRules`: not compared. */
 export type ChartVersion = { notesHash: string; contentHash: string; rules?: string }

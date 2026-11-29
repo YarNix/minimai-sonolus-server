@@ -1,4 +1,4 @@
-import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, type ServerItemLeaderboardModel, Sonolus } from '@sonolus/express'
+import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, type ServerItemLeaderboardModel, Sonolus, SonolusRedirectShare, SonolusSpaShare } from '@sonolus/express'
 import express from 'express'
 
 import { validateCatalog } from '../catalog/load.js'
@@ -9,11 +9,12 @@ import { type Entry, type Query, paginate, runQuery, servedSongs, toEntries } fr
 import type { SessionStore } from '../admin/sessions.js'
 import type { Database } from '../db/database.js'
 import { type Board, type BoardRecord, archivedBoardsOf, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround } from '../db/leaderboards.js'
-import { totalNotes } from '../converter/notes.js'
+import { databaseEngineItem, totalNotes } from 'sonolus-minimai-engine'
+import { installItems } from './engine.js'
 import { type ListedReplay, bestsOnCurrentBoards, countRecentReplays, recentReplays, watchableReplay, watchableReplayFile } from '../db/results.js'
 import { levelDataFrom } from '../results/levelData.js'
 import { type ResultMode, type ServedLevel, createResults, replayObject } from '../results/results.js'
-import type { Config } from '../config.js'
+import { type Config, DEFAULT_ENGINE, type ShareConfig } from '../config.js'
 import type { Builders } from '../files/builders.js'
 import { buildKeyIndex, dataKey as dataKeyOfChart } from '../files/keys.js'
 import { BACKGROUND_CONSTANTS } from '../files/background.js'
@@ -33,7 +34,7 @@ type SearchOptions = RawServerFormValue<'search', Searches['search']>['rawOption
 type SectionLink = { type: 'search'; rawOptions: SearchOptions } | { type: 'newest'; rawOptions: Record<string, never> }
 
 export type AppDeps = {
-    config: Pick<Config, 'address' | 'packDir' | 'engineName'> & Partial<Pick<Config, 'coverCdns'>>
+    config: Pick<Config, 'address' | 'packDir'> & Partial<Pick<Config, 'coverCdns' | 'engine'>>
     catalog: Catalog
     store: ObjectStore
     builders: Builders
@@ -43,6 +44,11 @@ export type AppDeps = {
     onBuildError?: (error: unknown) => void
     /** Called for each response with a 4xx or 5xx status. */
     onErrorResponse?: (line: string) => void
+    /**
+     * What browsers get at `/` and `/<type>/...`: our build of sonolus-server-web (which calls the API under
+     * `/sonolus/`), or a redirect to open.sonolus.com. Mounted last: the web UI answers any other path (as a 404).
+     */
+    share?: ShareConfig
     /** Seeds random order. Defaults to a new seed per request: every request is a fresh shuffle (pages are independent draws). */
     shuffleSeed?: () => number
     /** Sonolus sign-in. Without it the server has no sign-in. */
@@ -81,7 +87,7 @@ export const createApp = (deps: AppDeps) => {
         // A level result uploads two files: the replay data and its configuration.
         upload: { options: { limits: { fileSize: MAX_UPLOAD_BYTES, files: 2 } }, maxCount: 2 },
     })
-    sonolus.load(config.packDir)
+    installItems(sonolus, config.packDir, config.engine ?? DEFAULT_ENGINE)
     sonolus.title = 'Minimai charts'
 
     /** Everything that depends on the catalog, swapped whole by `reload`. Built covers' hashes carry over. */
@@ -130,7 +136,7 @@ export const createApp = (deps: AppDeps) => {
     }
 
     const itemDeps: ItemDeps = {
-        engine: config.engineName,
+        engine: databaseEngineItem.name,
         use: Object.fromEntries(
             USE_TYPES.filter((type) => sonolus[type].items.some((item) => item.name === DEFAULT_PACK_ITEM)).map((type) => [type, DEFAULT_PACK_ITEM]),
         ),
@@ -458,5 +464,7 @@ export const createApp = (deps: AppDeps) => {
         if (code?.startsWith('LIMIT_')) return void res.status(400).end()
         next(error)
     })
+    if (deps.share?.mode === 'spa') app.use(new SonolusSpaShare(deps.share.publicPath).router)
+    if (deps.share?.mode === 'redirect') app.use(new SonolusRedirectShare(deps.share.root).router)
     return { app, sonolus, reload, catalog: () => view.catalog }
 }

@@ -1,11 +1,34 @@
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { after, describe, it } from 'node:test'
 
+import { packPath as freePackPath } from '@sonolus/free-pack'
+import { Type } from 'typebox'
+import { Value } from 'typebox/value'
+
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { FIXTURES, copyPack, ingestSample } from './support.js'
+
+/** What /sonolus/info answers (Sonolus's ServerInfo), whatever the server is called. */
+const SERVER_INFO = Type.Object({
+    title: Type.String({ minLength: 1 }),
+    buttons: Type.Array(Type.Object({ type: Type.String() })),
+    configuration: Type.Object({ options: Type.Array(Type.Unknown()) }),
+})
+const assertServerInfo = (info: unknown) => assert.ok(Value.Check(SERVER_INFO, info), `not a server info: ${JSON.stringify(info)}`)
+
+/** The backgrounds the server loads: the test pack's, then free-pack's of other names. */
+const packBackgrounds = [
+    ...new Set(
+        [join(FIXTURES, 'pack'), freePackPath].flatMap((dir) => (JSON.parse(readFileSync(join(dir, 'db.json'), 'utf8')) as { backgrounds: { name: string }[] }).backgrounds.map((b) => b.name)),
+    ),
+].sort()
 
 type Item = { name: string; title: string; rating: number; tags: { title: unknown }[]; cover: { url: string; hash?: string }; data: { url: string }; bgm: { url: string }; preview?: { url: string } }
 type List = { pageCount: number; items: Item[] }
@@ -15,7 +38,7 @@ describe('Sonolus server over the sample catalog', async () => {
     const builders = createBuilders(sources, async (text, inote) => Buffer.from(`level:${inote}:${text.length}`))
     const errorResponses: string[] = []
     const { app } = createApp({
-        config: { address: 'http://localhost', packDir: await copyPack(), engineName: 'minimai' },
+        config: { address: 'http://localhost', packDir: await copyPack() },
         catalog,
         store,
         builders,
@@ -30,8 +53,7 @@ describe('Sonolus server over the sample catalog', async () => {
     after(() => server.close())
 
     it('answers the server info', async () => {
-        const info = await json<{ title: string }>('/sonolus/info')
-        assert.equal(info.title, 'Minimai charts')
+        assertServerInfo(await json('/sonolus/info'))
     })
 
     it('serves a robots.txt that allows only the front page and no AI training', async () => {
@@ -198,7 +220,7 @@ describe('song backgrounds', async () => {
         thumbnail: async (image) => Buffer.concat([Buffer.from('thumb:'), image]),
         background: async (image) => Buffer.concat([Buffer.from('bg:'), image]),
     })
-    const { app } = createApp({ config: { address: 'http://localhost', packDir: await copyPack(), engineName: 'minimai' }, catalog, store, builders })
+    const { app } = createApp({ config: { address: 'http://localhost', packDir: await copyPack() }, catalog, store, builders })
     const server = app.listen(0)
     const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     const get = (path: string) => fetch(`${base()}${path}`)
@@ -233,10 +255,45 @@ describe('song backgrounds', async () => {
         const details = (await (await get(`/sonolus/backgrounds/background-${song.songKey}`)).json()) as { item: Background }
         assert.equal(details.item.name, `background-${song.songKey}`)
         assert.equal((await get('/sonolus/backgrounds/background-nope')).status, 404)
-        assert.equal((await get('/sonolus/backgrounds/black')).status, 200)
+        assert.equal((await get(`/sonolus/backgrounds/${packBackgrounds[0]}`)).status, 200)
     })
     it("lists only the pack's backgrounds", async () => {
         const list = (await (await get('/sonolus/backgrounds/list')).json()) as { items: { name: string }[] }
-        assert.deepEqual(list.items.map((b) => b.name).sort(), ['black', 'darkblue', 'vanilla'])
+        assert.deepEqual(list.items.map((b) => b.name).sort(), packBackgrounds)
+    })
+})
+
+describe('the web UI', async () => {
+    const webDir = await mkdtemp(join(tmpdir(), 'web-'))
+    await writeFile(join(webDir, 'index.html'), '<!doctype html><title>web</title>')
+    await writeFile(join(webDir, 'favicon.ico'), 'icon')
+    const { catalog, store, sources } = await ingestSample()
+    const builders = createBuilders(sources, async (text, inote) => Buffer.from(`level:${inote}:${text.length}`))
+    const { app } = createApp({ config: { address: 'http://localhost', packDir: await copyPack() }, catalog, store, builders, share: { mode: 'spa', publicPath: webDir } })
+    const server = app.listen(0)
+    const get = (path: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)
+    after(() => server.close())
+
+    it('serves its page at / and its item pages, and its files', async () => {
+        for (const path of ['/', '/levels/anything', '/playlists/list']) {
+            const res = await get(path)
+            assert.equal(res.status, 200, path)
+            assert.match(await res.text(), /<title>web<\/title>/, path)
+        }
+        assert.equal(await (await get('/favicon.ico')).text(), 'icon')
+    })
+
+    it('leaves the API, the files and robots.txt to the server', async () => {
+        assertServerInfo(await (await get('/sonolus/info')).json())
+        assert.match(await (await get('/robots.txt')).text(), /^User-agent: \*/)
+        const missingFile = await get(`/files/level/data/${'0'.repeat(40)}`)
+        assert.equal(missingFile.status, 404)
+        assert.doesNotMatch(await missingFile.text(), /<title>web<\/title>/)
+    })
+
+    it('answers an unknown path with its page as a 404', async () => {
+        const res = await get('/.env')
+        assert.equal(res.status, 404)
+        assert.match(await res.text(), /<title>web<\/title>/)
     })
 })

@@ -15,6 +15,6 @@
         "typescript/consistent-return": "off",
         "unicorn/no-array-sort": "off",
         "unicorn/consistent-function-scoping": "off",
-        "import/no-unassigned-import": ["warn", { "allow": ["**/env.js"] }]
+        "import/no-unassigned-import": "warn"
     }
 }

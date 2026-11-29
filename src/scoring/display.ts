@@ -1,5 +1,5 @@
 // A score as the game shows it: achievement with its rank, DX score with its stars, and the clear grade.
-import { SCORE_CONSTANTS } from '../converter/scoring.generated.js'
+import { SCORE_CONSTANTS } from 'sonolus-minimai-engine'
 
 /** Lowest achievement for each rank, in 0.0001% units, highest first. */
 const RANKS: [number, string][] = [

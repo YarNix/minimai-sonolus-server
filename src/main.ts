@@ -1,4 +1,5 @@
-import './env.js'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { loadCatalog } from './catalog/load.js'
 import { createPublicBucket, createDrive, createStore, loadConfig } from './config.js'
@@ -22,7 +23,7 @@ const config = loadConfig()
 const store = await createStore(config)
 const sources = new SourceCache(store, createDrive(config))
 const catalog = await loadCatalog(config.catalogPath)
-if (!(await hasFfmpeg(config.ffmpeg))) console.warn(`ffmpeg not found (${config.ffmpeg}): set FFMPEG, or ogg tracks and previews fail to build`)
+if (!(await hasFfmpeg(config.ffmpeg))) console.warn(`ffmpeg not found (${config.ffmpeg}): set ffmpeg in config.json, or ogg tracks and previews fail to build`)
 
 const db = await openConfiguredDatabase(config)
 const dbError = (what: string) => (error: unknown) => console.error(`database: ${what} failed:`, error instanceof Error ? error.message : error)
@@ -34,8 +35,8 @@ if (db) {
 }
 console.log(
     db
-        ? `database: ${config.databaseUrl!.split(':')[0]}; results submitted, validation ${config.resultValidation === 'enforce' ? 'enforced' : 'logged only (RESULT_VALIDATION=log)'}`
-        : 'no database (DATABASE_URL): no sign-in or result submits',
+        ? `database: ${config.databaseUrl!.split(':')[0]}; results submitted, validation ${config.resultValidation === 'enforce' ? 'enforced' : 'logged only (resultValidation: log)'}`
+        : 'no database (database.url): no sign-in or result submits',
 )
 
 // Files served are copied to the public bucket (R2); items then give their address there, and the old address
@@ -56,6 +57,12 @@ const publisher =
     })
 if (bucket) console.log(publisher ? `bucket: files copied to ${bucket.publicUrl} when first served, and served from there` : 'bucket: not used without a database')
 
+// The web UI: our build (npm run web:build), or a redirect to open.sonolus.com.
+const { share } = config
+const built = share.mode === 'redirect' || existsSync(join(share.publicPath, 'index.html'))
+if (share.mode === 'redirect') console.log(`web UI: redirects to open.sonolus.com/${share.root}`)
+else console.log(built ? `web UI: ${share.publicPath} at /` : `no web UI (${share.publicPath} has no index.html; npm run web:build)`)
+
 // With a database every player can sign in and submit results.
 const { app, catalog: served } = createApp({
     config,
@@ -68,6 +75,7 @@ const { app, catalog: served } = createApp({
     onErrorResponse: (line) => console.error(new Date().toISOString(), line),
     sessions: db ? new DbSessions(db) : undefined,
     results: db && { db, mode: config.resultValidation, retention: RETENTION },
+    share: built ? share : undefined,
 })
 
 // Nightly: replays past the cap or the age, expired sessions, stale pending uploads, unreferenced files.

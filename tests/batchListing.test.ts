@@ -106,9 +106,7 @@ describe('batched listing through the Drive API', () => {
     it('lets ingest list every song folder in batches instead of one by one', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
         const config = loadConfig({
-            SONGS_JSON: join(FIXTURES, 'songs.sample.json'),
-            ZETARAKU_JSON: join(FIXTURES, 'zetaraku.sample.json'),
-            CATALOG_PATH: join(dir, 'catalog.json'),
+            data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') },
         })
         const { drive, counts } = batchedFixture()
         const lines: string[] = []

@@ -79,20 +79,22 @@ describe('copying files to the bucket', () => {
 })
 
 describe('public bucket settings', () => {
-    const all = {
-        PUBLIC_BUCKET_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
-        PUBLIC_BUCKET_ACCESS_KEY_ID: 'id',
-        PUBLIC_BUCKET_SECRET_ACCESS_KEY: 'secret',
-        PUBLIC_BUCKET_NAME: 'minimai-files',
-        PUBLIC_BUCKET_URL: 'https://minimai-files.example/',
+    const bucket = {
+        endpoint: 'https://account.r2.cloudflarestorage.com',
+        accessKeyId: 'id',
+        secretAccessKey: 'secret',
+        bucket: 'minimai-files',
+        publicUrl: 'https://minimai-files.example/',
     }
-    it('are off without any R2 setting', () => assert.equal(loadConfig({}).publicBucket, undefined))
-    it('take all five, the region auto by default and the address without its trailing slash', () => {
-        const bucket = loadConfig(all).publicBucket!
-        assert.deepEqual([bucket.s3.bucket, bucket.s3.region, bucket.publicUrl], ['minimai-files', 'auto', 'https://minimai-files.example'])
+    it('are off without one', () => assert.equal(loadConfig({}).publicBucket, undefined))
+    it('take the region auto by default and the address without its trailing slash', () => {
+        const loaded = loadConfig({ publicBucket: bucket }).publicBucket!
+        assert.deepEqual([loaded.s3.bucket, loaded.s3.region, loaded.publicUrl], ['minimai-files', 'auto', 'https://minimai-files.example'])
     })
-    it('refuse some without the others, naming what is missing', () => {
-        const { PUBLIC_BUCKET_URL: _url, PUBLIC_BUCKET_SECRET_ACCESS_KEY: _secret, ...some } = all
-        assert.throws(() => loadConfig(some), /PUBLIC_BUCKET_SECRET_ACCESS_KEY, PUBLIC_BUCKET_URL/)
+    it('are off with every value empty, as in config.example.json', () =>
+        assert.equal(loadConfig({ publicBucket: { endpoint: '', accessKeyId: '', secretAccessKey: '', bucket: '', publicUrl: '' } }).publicBucket, undefined))
+    it('refuse one missing a value, naming it', () => {
+        const some = { ...bucket, secretAccessKey: '' }
+        assert.throws(() => loadConfig({ publicBucket: some }), /publicBucket needs secretAccessKey too/)
     })
 })
