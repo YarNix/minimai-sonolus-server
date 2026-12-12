@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import type { Catalog, Chart } from '../src/catalog/schema.js'
 import { loadConfig } from '../src/config.js'
 import { type Database, openDatabase } from '../src/db/database.js'
-import { boardsOf, openBoard, recordLevels } from '../src/db/levels.js'
+import { boardsOf, knownSongs, openBoard, recordLevels } from '../src/db/levels.js'
 import { loadMigrations, migrate, splitStatements } from '../src/db/migrations.js'
 import { dataKeysBySha1, loadResources, saveResource, saveResources, setRescObject } from '../src/db/resources.js'
 import { boardForPlay } from '../src/db/results.js'
@@ -20,6 +20,7 @@ import { dropLocalCopies, dropSources } from '../src/files/localCopies.js'
 import { sourceObject } from '../src/files/sources.js'
 import { sweepFiles } from '../src/files/sweep.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
+import type { DriveSource } from '../src/drive/source.js'
 import { FIXTURES, fixtureDrive, ingestSample } from './support.js'
 
 const { catalog } = await ingestSample()
@@ -120,6 +121,33 @@ describe('songs and levels', () => {
         await recordLevels(db, catalog)
         assert.equal((await db.query<{ o: string }>('select data_key_override as o from levels where name = $1', [built[0]!.name]))[0]!.o, keyOf(built[0]!))
         assert.equal((await db.query('select 1 from songs where not hidden')).length, 0)
+        await db.close()
+    })
+    it("records each song's identity, updates its title, and keeps its first added date", async () => {
+        const db = await fresh()
+        await recordLevels(db, catalog)
+        const song = catalog.songs[0]!
+        const identity = async () =>
+            (await db.query<{ zetaraku_id: string; title: string; added_at: Date }>('select zetaraku_id, title, added_at from songs where song_key = $1', [song.songKey]))[0]!
+        assert.deepEqual(await identity(), { zetaraku_id: song.zetarakuId, title: song.title, added_at: new Date(song.addedAt) })
+        const next = structuredClone(catalog)
+        Object.assign(next.songs[0]!, { title: 'Renamed', addedAt: '2030-01-01T00:00:00.000Z' })
+        await recordLevels(db, next)
+        assert.deepEqual(await identity(), { zetaraku_id: song.zetarakuId, title: 'Renamed', added_at: new Date(song.addedAt) })
+        await db.close()
+    })
+    it('knows only songs with an identity', async () => {
+        const db = await fresh()
+        await recordLevels(db, catalog)
+        await db.query('update songs set zetaraku_id = null where song_key = $1', [catalog.songs[0]!.songKey])
+        const known = await knownSongs(db)
+        assert.ok(!known.some((k) => k.songKey === catalog.songs[0]!.songKey))
+        assert.equal(known.length, catalog.songs.length - 1)
+        const second = catalog.songs[1]!
+        assert.deepEqual(
+            known.find((k) => k.songKey === second.songKey),
+            { songKey: second.songKey, folderId: second.folderId, zetarakuId: second.zetarakuId, title: second.title, addedAt: second.addedAt },
+        )
         await db.close()
     })
     it('rolls back the whole record when a write fails', async () => {
@@ -433,6 +461,81 @@ describe('runIngest', () => {
         assert.match(lines[0]!.find((l) => l.startsWith('levels against'))!, /^levels against the previous catalog: [1-9]\d* new, 0 notes changed/)
         assert.match(lines[1]!.find((l) => l.startsWith('levels against'))!, /: 0 new, 0 notes changed, 0 data changed with the same notes, [1-9]\d* unchanged$/)
         assert.ok(lines[1]!.includes('boards: 0 archived, 0 reopened'))
+        await db.close()
+    })
+    it('names songs from the database, with or without the previous catalog', async () => {
+        const db = await fresh()
+        const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
+        const catalogPath = join(dir, 'catalog.json')
+        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: catalogPath } })
+        const ingest = async () => {
+            const log: string[] = []
+            const run = await runIngest(config, { drive: fixtureDrive(), store: new MemoryStore(), db }, { all: true, log: (l) => log.push(l) })
+            return { ...run, log }
+        }
+        const first = await ingest()
+        // A song recorded under another key, as an older ingest might have.
+        const plain = first.catalog.songs.find((s) => s.title === 'Plain Song')!
+        await db.query(
+            `insert into songs (song_key, folder_id, zetaraku_id, title, added_at, bgm_key)
+             select 'plain-older', folder_id, zetaraku_id, title, added_at, bgm_key from songs where song_key = $1`,
+            [plain.songKey],
+        )
+        await db.query(`update levels set song_key = 'plain-older' where song_key = $1`, [plain.songKey])
+        await db.query('delete from songs where song_key = $1', [plain.songKey])
+        const previous = structuredClone(first.catalog)
+        previous.songs.find((s) => s.songKey === plain.songKey)!.songKey = 'plain-older'
+        await writeFile(catalogPath, JSON.stringify(previous))
+        const second = await ingest()
+        assert.equal(second.catalog.songs.find((s) => s.title === 'Plain Song')!.songKey, 'plain-older')
+
+        // A board on one of its levels, played before the catalog is lost.
+        const chart = second.catalog.songs.find((s) => s.title === 'Plain Song')!.charts.find((c) => c.notesHash)!
+        await db.query('insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, $2, $3, $4)', [
+            chart.name,
+            chart.notesHash,
+            second.catalog.scoreRules,
+            JSON.stringify(chart.notes),
+        ])
+
+        await rm(catalogPath)
+        const third = await ingest()
+        assert.deepEqual(third.catalog.songs.map((s) => [s.songKey, s.addedAt]), second.catalog.songs.map((s) => [s.songKey, s.addedAt]))
+        assert.deepEqual(
+            third.catalog.songs.flatMap((s) => s.charts.map((c) => c.name)),
+            second.catalog.songs.flatMap((s) => s.charts.map((c) => c.name)),
+        )
+        assert.equal((await openBoard(db, chart.name))?.notesHash, chart.notesHash, 'the board stays open under the same level')
+        assert.ok(third.log.includes('boards: 0 archived, 0 reopened'))
+        await db.close()
+    })
+    it('refuses to run while a recorded song has no identity', async () => {
+        const db = await fresh()
+        const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
+        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') } })
+        await recordLevels(db, catalog)
+        await db.query('update songs set zetaraku_id = null, title = null, added_at = null where song_key = $1', [catalog.songs[0]!.songKey])
+        const run = () => runIngest(config, { drive: fixtureDrive(), store: new MemoryStore(), db }, { all: true, log: () => undefined })
+        await assert.rejects(run(), /1 recorded song has no identity/)
+        await writeFile(config.catalogPath, JSON.stringify(catalog))
+        await assert.rejects(run(), /1 recorded song has no identity/, 'with a catalog too')
+        assert.equal((await db.query('select 1 from songs where zetaraku_id is null')).length, 1, 'nothing renamed')
+        await db.close()
+    })
+    it('stops when the database fails, and keeps the catalog', async () => {
+        const db = await fresh()
+        const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
+        const catalogPath = join(dir, 'catalog.json')
+        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: catalogPath } })
+        await runIngest(config, { drive: fixtureDrive(), store: new MemoryStore(), db }, { all: true, log: () => undefined })
+        const written = await readFile(catalogPath, 'utf8')
+        await db.exec('alter table songs rename to songs_gone')
+        let driveCalls = 0
+        const inner = fixtureDrive()
+        const counting: DriveSource = { listFolder: (id) => (driveCalls++, inner.listFolder(id)), download: (id) => (driveCalls++, inner.download(id)) }
+        await assert.rejects(runIngest(config, { drive: counting, store: new MemoryStore(), db }, { all: true, log: () => undefined }))
+        assert.equal(driveCalls, 0, 'stopped before ingesting')
+        assert.equal(await readFile(catalogPath, 'utf8'), written)
         await db.close()
     })
     it('stores level data without a database too', async () => {

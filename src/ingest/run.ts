@@ -9,7 +9,7 @@ import { indexZetaraku, type ZetarakuData } from '../catalog/zetaraku.js'
 import type { Config } from '../config.js'
 import type { Database } from '../db/database.js'
 import { levelBody } from 'sonolus-minimai-engine'
-import { type Settled, recordLevels } from '../db/levels.js'
+import { type KnownSong, type Settled, knownSongs, recordLevels, songsWithoutIdentity } from '../db/levels.js'
 import { type ResourceRow, saveResources } from '../db/resources.js'
 import { ListedDrive, listAll } from '../drive/prefetch.js'
 import { type DriveSource, hasBatch } from '../drive/source.js'
@@ -47,6 +47,17 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
         () => (log(`${paths.zetarakuJson} not found (npm run songs:build): no internal levels, versions or categories`), undefined),
     )
     const previous: Catalog | undefined = await loadCatalog(paths.catalogPath).catch(() => undefined)
+    // With a database, songs keep the keys it knows; a failure there stops the run rather than renaming songs.
+    let known: KnownSong[] | undefined
+    if (deps.db) {
+        const missing = await songsWithoutIdentity(deps.db)
+        if (missing > 0) {
+            throw new Error(
+                `${missing} recorded song${missing === 1 ? ' has' : 's have'} no identity, so ingesting now could rename them (start the server once with a catalog that has them, which records it)`,
+            )
+        }
+        known = await knownSongs(deps.db)
+    }
     let drive = deps.drive
     if (hasBatch(drive)) {
         const { listings, requests } = await listAll(drive, selected.map((row) => row.id))
@@ -67,7 +78,7 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
         }
         levelData.push({ kind: 'level_data', key, size: body.length, sha1: createHash('sha1').update(body).digest('hex') })
     }
-    const { catalog, report, notesCheck } = await ingestSongs(selected, previous, { drive, sources, zetaraku, onLevelData })
+    const { catalog, report, notesCheck } = await ingestSongs(selected, previous, { drive, sources, zetaraku, onLevelData, known })
 
     const errors = validateCatalog(catalog)
     if (errors.length > 0) throw new Error(`the new catalog is invalid, kept the old one: ${errors.slice(0, 5).join('; ')}`)

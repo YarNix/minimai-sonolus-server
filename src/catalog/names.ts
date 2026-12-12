@@ -21,12 +21,9 @@ export const makeSongKey = (zetarakuId: string, title: string, romanizedTitle?: 
 export const makeLevelName = (song: Pick<Song, 'songKey' | 'charts'>, slot: number) =>
     `${song.songKey}-${difficultyName(song, slot)}`
 
-type Identity = Pick<Song, 'zetarakuId' | 'title' | 'folderId' | 'songKey' | 'addedAt'>
+type Identity = Pick<Song, 'zetarakuId' | 'title' | 'folderId'>
 
-/** A song keeps its key when it matches a previous one by (zetarakuId, title), else by folder. */
-export const matchPrevious = <T extends Identity>(
-    next: Pick<Song, 'zetarakuId' | 'title' | 'folderId'>,
-    previous: T[],
-): T | undefined =>
-    previous.find((p) => p.zetarakuId === next.zetarakuId && p.title === next.title) ??
-    previous.find((p) => p.folderId === next.folderId && p.zetarakuId === next.zetarakuId)
+/** The known song a song is: the one with its (zetarakuId, title), else the one in its folder with its zetarakuId. */
+export const matchKnown = <T extends Identity>(next: Identity, known: T[]): T | undefined =>
+    known.find((k) => k.zetarakuId === next.zetarakuId && k.title === next.title) ??
+    known.find((k) => k.folderId === next.folderId && k.zetarakuId === next.zetarakuId)

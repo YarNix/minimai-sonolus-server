@@ -1,10 +1,11 @@
 import { chartDesigner, matchCharts, readMaidata, rowInote, songFields } from '../catalog/maidata.js'
 import { buildLevelData, countNotes, type LevelData, levelHash, notesHash, SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import { notesDiffOf, officialNotes } from '../catalog/officialNotes.js'
-import { makeLevelName, makeSongKey, matchPrevious } from '../catalog/names.js'
+import { makeLevelName, makeSongKey, matchKnown } from '../catalog/names.js'
 import { ratingOf } from '../catalog/search.js'
 import { type Catalog, type Chart, type FileRef, REGIONS, SCHEMA_VERSION, SLOT_LABELS, type Song, slotOf } from '../catalog/schema.js'
 import { matchSheets, type ZetarakuIndex, type ZetarakuSong } from '../catalog/zetaraku.js'
+import type { KnownSong } from '../db/levels.js'
 import { type DriveFile, DriveError, type DriveSource } from '../drive/source.js'
 import { dataKey } from '../files/keys.js'
 import type { SourceCache } from '../files/sources.js'
@@ -31,6 +32,8 @@ export type IngestDeps = {
     now?: () => Date
     /** Hears each chart's level data as built, under its data key (to store it). */
     onLevelData?: (key: string, level: LevelData) => Promise<void>
+    /** The songs the database knows: a song matching one keeps its key and added date. None without a database. */
+    known?: KnownSong[]
 }
 
 const fileRef = (file: DriveFile): FileRef => ({
@@ -113,8 +116,11 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
             continue
         }
 
-        // A download that fails skips the song (keeping its previous entry) instead of ending the run; a rerun
-        // continues from the cache.
+        const earlier = deps.known && matchKnown({ zetarakuId: row.zetarakuId, title: row.title, folderId: row.id }, deps.known)
+        const songKey = earlier?.songKey ?? makeSongKey(row.zetarakuId, row.title, row.romanizedTitle)
+
+        // A download that fails skips the song (keeping its entry in the previous catalog, under its key) instead of
+        // ending the run; a rerun continues from the cache.
         let bytes: Buffer | undefined
         let failure = 'Drive kept refusing downloads, so ingest stopped downloading; run it again later'
         if (failedInARow >= MAX_FAILED_DOWNLOADS) {
@@ -130,14 +136,14 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
             }
         }
         if (!bytes) {
-            const earlier = previous ? matchPrevious({ zetarakuId: row.zetarakuId, title: row.title, folderId: row.id }, previous.songs) : undefined
-            if (earlier && !songs.some((s) => s.songKey === earlier.songKey)) songs.push({ ...earlier, charts: [...earlier.charts] })
+            const kept = previous?.songs.find((s) => s.songKey === songKey)
+            if (kept && !songs.some((s) => s.songKey === kept.songKey)) songs.push({ ...kept, charts: [...kept.charts] })
             report.push({
-                songKey: earlier?.songKey ?? '',
+                songKey: kept?.songKey ?? '',
                 title: row.title,
-                charts: earlier?.charts.length ?? 0,
+                charts: kept?.charts.length ?? 0,
                 track: '',
-                warnings: [earlier ? `${failure}; kept the previous entry` : `skipped, ${failure}`],
+                warnings: [kept ? `${failure}; kept the previous entry` : `skipped, ${failure}`],
             })
             continue
         }
@@ -159,8 +165,6 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
         const fields = songFields(maidata)
         const version = sheets?.sheets.find(Boolean)?.version ?? zSong?.version
 
-        const earlier = previous ? matchPrevious({ zetarakuId: row.zetarakuId, title: row.title, folderId: row.id }, previous.songs) : undefined
-        const songKey = earlier?.songKey ?? makeSongKey(row.zetarakuId, row.title, row.romanizedTitle)
         const song: Song = {
             songKey,
             zetarakuId: row.zetarakuId,

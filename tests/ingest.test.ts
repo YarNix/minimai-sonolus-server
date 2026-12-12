@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
+import type { Catalog } from '../src/catalog/schema.js'
+import type { KnownSong } from '../src/db/levels.js'
 import { SourceCache } from '../src/files/sources.js'
 import { ingestSongs } from '../src/ingest/ingest.js'
-import type { DriveSource } from '../src/drive/source.js'
+import type { SongRow } from '../src/ingest/rows.js'
+import { DriveError, type DriveSource } from '../src/drive/source.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 import { indexZetaraku, type ZetarakuData } from '../src/catalog/zetaraku.js'
 import { fixtureDrive, ingestSample, readJson, sampleRows, sampleZetaraku } from './support.js'
+
+/** The songs of a catalog, as the database knows them once it is recorded. */
+const knownOf = (catalog: Catalog): KnownSong[] => catalog.songs.map(({ songKey, folderId, zetarakuId, title, addedAt }) => ({ songKey, folderId, zetarakuId, title, addedAt }))
 
 const find = (catalog: Awaited<ReturnType<typeof ingestSample>>['catalog'], title: string, zid?: string) =>
     catalog.songs.find((s) => s.title === title && (zid === undefined || s.zetarakuId === zid))!
@@ -128,10 +134,11 @@ describe('what ingest downloads', () => {
 
     it('makes no Drive request on a second run and keeps names and dates', async () => {
         const first = await ingestSample(new Date('2026-11-18T00:00:00Z'))
-        const second = await ingestSongs(await sampleRows(), first.catalog, {
+        const second = await ingestSongs(await sampleRows(), undefined, {
             drive: first.drive,
             sources: first.sources,
             now: () => new Date('2026-12-01T00:00:00Z'),
+            known: knownOf(first.catalog),
         })
         assert.equal(first.sources.downloads, 4)
         assert.deepEqual(second.catalog.songs.map((s) => s.songKey), first.catalog.songs.map((s) => s.songKey))
@@ -144,6 +151,69 @@ describe('what ingest downloads', () => {
         const sources = new SourceCache(first.store, first.drive, true)
         await ingestSongs(await sampleRows(), first.catalog, { drive: first.drive, sources })
         assert.equal(sources.downloads, 4)
+    })
+})
+
+describe('song keys from the songs the database knows', async () => {
+    const first = await ingestSample(new Date('2026-11-18T00:00:00Z'))
+    const later = () => new Date('2026-12-01T00:00:00Z')
+    const run = async (known: KnownSong[] | undefined, options: { rows?: SongRow[]; previous?: Catalog; drive?: DriveSource } = {}) => {
+        const drive = options.drive ?? first.drive
+        // A refusing drive gets an empty cache, so every download is tried.
+        const store = options.drive ? new MemoryStore() : first.store
+        return ingestSongs(options.rows ?? (await sampleRows()), options.previous, { drive, sources: new SourceCache(store, drive), now: later, known })
+    }
+    const plainKey = find(first.catalog, 'Plain Song').songKey
+    /** The known songs, with Plain Song's entry changed. */
+    const knownWithPlain = (change: Partial<KnownSong>) => knownOf(first.catalog).map((k) => (k.songKey === plainKey ? { ...k, ...change } : k))
+
+    it('keeps the key of a song whose romanized title changed, which a song not known gets from its title', async () => {
+        const rows = (await sampleRows()).map((r) => (r.title === 'Plain Song' ? { ...r, romanizedTitle: 'Simple Tune' } : r))
+        assert.equal(find((await run(knownOf(first.catalog), { rows })).catalog, 'Plain Song').songKey, plainKey)
+        assert.match(find((await run(undefined, { rows })).catalog, 'Plain Song').songKey, /^simple-tune-[0-9a-f]{8}$/)
+    })
+
+    it('matches a song moved to another folder by its zetaraku id and title', async () => {
+        const { catalog } = await run(knownWithPlain({ songKey: 'plain-kept', folderId: 'f-old' }))
+        assert.equal(find(catalog, 'Plain Song').songKey, 'plain-kept')
+        assert.ok(find(catalog, 'Plain Song').charts.every((c) => c.name.startsWith('plain-kept-')))
+    })
+
+    it('matches a renamed song by its folder and zetaraku id', async () => {
+        const { catalog } = await run(knownWithPlain({ songKey: 'plain-kept', title: 'Plain Song (old title)' }))
+        assert.equal(find(catalog, 'Plain Song').songKey, 'plain-kept')
+    })
+
+    it('gives two entries that share a folder their own known keys', async () => {
+        const known = knownOf(first.catalog).map((k) => (k.folderId === 'f-shared' ? { ...k, songKey: `kept-${k.zetarakuId}` } : k))
+        const { catalog } = await run(known)
+        assert.equal(find(catalog, '[協] Shared', '(宴) Shared').songKey, 'kept-(宴) Shared')
+        assert.equal(find(catalog, '[協] Shared', '[協]Shared').songKey, 'kept-[協]Shared')
+    })
+
+    it('keeps the added date of a known song missing from the previous catalog', async () => {
+        const previous = { ...first.catalog, songs: first.catalog.songs.filter((s) => s.songKey !== plainKey) }
+        const { catalog } = await run(knownWithPlain({ addedAt: '2026-01-02T00:00:00.000Z' }), { previous })
+        assert.equal(find(catalog, 'Plain Song').addedAt, '2026-01-02T00:00:00.000Z')
+    })
+
+    it('matches nothing without known songs, even with a previous catalog', async () => {
+        const previous = structuredClone(first.catalog)
+        Object.assign(previous.songs.find((s) => s.songKey === plainKey)!, { songKey: 'plain-old', addedAt: '2026-01-02T00:00:00.000Z' })
+        const plain = find((await run(undefined, { previous })).catalog, 'Plain Song')
+        assert.deepEqual([plain.songKey, plain.addedAt], [plainKey, later().toISOString()])
+    })
+
+    it('keeps the previous entry under the known key when a download fails, and skips a song with none', async () => {
+        const refusing: DriveSource = { listFolder: (id) => first.drive.listFolder(id), download: () => Promise.reject(new DriveError('HTTP 500', false)) }
+        const rows = (await sampleRows()).filter((r) => r.title === 'Plain Song' || r.title === 'Guess')
+        const guessKey = find(first.catalog, 'Guess').songKey
+        const previous = structuredClone(first.catalog)
+        previous.songs.find((s) => s.songKey === plainKey)!.songKey = 'plain-kept'
+        const known = knownWithPlain({ songKey: 'plain-kept' }).map((k) => (k.songKey === guessKey ? { ...k, songKey: 'guess-kept' } : k))
+        const { catalog, report } = await run(known, { rows, previous, drive: refusing })
+        assert.deepEqual(catalog.songs.map((s) => s.songKey), ['plain-kept'])
+        assert.match(report.find((r) => r.title === 'Guess')!.warnings.join(), /^skipped, maidata.txt download failed/)
     })
 })
 

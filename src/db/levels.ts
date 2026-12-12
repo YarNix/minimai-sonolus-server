@@ -17,21 +17,28 @@ export const recordLevels = async (db: Database, catalog: Catalog, rules = catal
         const songs = catalog.songs.map((s) => ({
             song_key: s.songKey,
             folder_id: s.folderId,
+            zetaraku_id: s.zetarakuId,
+            title: s.title,
+            added_at: s.addedAt,
             bgm_key: bgmKey(s),
             cover_key: coverKey(s) ?? null,
             preview_key: previewKey(s) ?? null,
             background_key: backgroundKey(s) ?? null,
         }))
         await tx.query(
-            `insert into songs (song_key, folder_id, bgm_key, cover_key, preview_key, background_key)
-             select x.song_key, x.folder_id, x.bgm_key, x.cover_key, x.preview_key, x.background_key
+            `insert into songs (song_key, folder_id, zetaraku_id, title, added_at, bgm_key, cover_key, preview_key, background_key)
+             select x.song_key, x.folder_id, x.zetaraku_id, x.title, x.added_at, x.bgm_key, x.cover_key, x.preview_key, x.background_key
              from jsonb_to_recordset($1::jsonb)
-                 as x (song_key text, folder_id text, bgm_key text, cover_key text, preview_key text, background_key text)
-             on conflict (song_key) do update set folder_id = excluded.folder_id, bgm_key = excluded.bgm_key,
+                 as x (song_key text, folder_id text, zetaraku_id text, title text, added_at timestamptz, bgm_key text, cover_key text,
+                     preview_key text, background_key text)
+             on conflict (song_key) do update set folder_id = excluded.folder_id, zetaraku_id = excluded.zetaraku_id,
+                 title = excluded.title, added_at = coalesce(songs.added_at, excluded.added_at), bgm_key = excluded.bgm_key,
                  cover_key = excluded.cover_key, preview_key = excluded.preview_key, background_key = excluded.background_key,
                  updated_at = now()
-             where (songs.folder_id, songs.bgm_key, songs.cover_key, songs.preview_key, songs.background_key)
-                 is distinct from (excluded.folder_id, excluded.bgm_key, excluded.cover_key, excluded.preview_key, excluded.background_key)`,
+             where (songs.folder_id, songs.zetaraku_id, songs.title, songs.bgm_key, songs.cover_key, songs.preview_key, songs.background_key)
+                 is distinct from (excluded.folder_id, excluded.zetaraku_id, excluded.title, excluded.bgm_key, excluded.cover_key,
+                     excluded.preview_key, excluded.background_key)
+                 or songs.added_at is null`,
             [JSON.stringify(songs)],
         )
         const levels = catalog.songs.flatMap((s) =>
@@ -62,6 +69,24 @@ export const recordLevels = async (db: Database, catalog: Catalog, rules = catal
         )
         return settleBoards(tx, effective, rules)
     })
+
+/** A song as the database knows it: enough to give it back its key and added date at ingest. */
+export type KnownSong = { songKey: string; folderId: string; zetarakuId: string; title: string; addedAt: string }
+
+/** Every song recorded with its identity. */
+export const knownSongs = async (db: Queryable): Promise<KnownSong[]> => {
+    const rows = await db.query<{ song_key: string; folder_id: string; zetaraku_id: string; title: string; added_at: Date }>(
+        `select s.song_key, s.folder_id, s.zetaraku_id, s.title,
+             coalesce(s.added_at, (select min(l.first_seen) from levels l where l.song_key = s.song_key), s.updated_at) as added_at
+         from songs s where s.zetaraku_id is not null
+         order by s.updated_at desc`,
+    )
+    return rows.map((r) => ({ songKey: r.song_key, folderId: r.folder_id, zetarakuId: r.zetaraku_id, title: r.title, addedAt: new Date(r.added_at).toISOString() }))
+}
+
+/** How many recorded songs with levels have no identity, so ingest can't give them back their keys. */
+export const songsWithoutIdentity = async (db: Queryable): Promise<number> =>
+    (await db.query('select 1 from songs s where s.zetaraku_id is null and exists (select 1 from levels l where l.song_key = s.song_key)')).length
 
 /**
  * Settles the boards of levels whose served notes may have changed. Never creates a board: the first play uploaded

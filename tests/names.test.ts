@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { makeLevelName, makeSongKey, matchPrevious, slugify } from '../src/catalog/names.js'
+import { makeLevelName, makeSongKey, matchKnown, slugify } from '../src/catalog/names.js'
 import type { SongRow } from '../src/ingest/rows.js'
 import { readJson } from './support.js'
 
@@ -46,13 +46,13 @@ describe('names for the 20 development songs', async () => {
     })
 })
 
-describe('matchPrevious', () => {
-    const previous = [
+describe('matchKnown', () => {
+    const known = [
         { zetarakuId: 'A', title: 'A', folderId: 'f1', songKey: 'a-1', addedAt: 't0' },
         { zetarakuId: 'B', title: 'B', folderId: 'f2', songKey: 'b-1', addedAt: 't0' },
     ]
-    it('matches by identity pair', () => assert.equal(matchPrevious({ zetarakuId: 'A', title: 'A', folderId: 'new' }, previous)?.songKey, 'a-1'))
+    it('matches by identity pair', () => assert.equal(matchKnown({ zetarakuId: 'A', title: 'A', folderId: 'new' }, known)?.songKey, 'a-1'))
     it('keeps the key when only the title changed in a re-upload of the same folder', () =>
-        assert.equal(matchPrevious({ zetarakuId: 'B', title: 'B (renamed)', folderId: 'f2' }, previous)?.songKey, 'b-1'))
-    it('does not match a stranger', () => assert.equal(matchPrevious({ zetarakuId: 'C', title: 'C', folderId: 'f9' }, previous), undefined))
+        assert.equal(matchKnown({ zetarakuId: 'B', title: 'B (renamed)', folderId: 'f2' }, known)?.songKey, 'b-1'))
+    it('does not match a stranger', () => assert.equal(matchKnown({ zetarakuId: 'C', title: 'C', folderId: 'f9' }, known), undefined))
 })
