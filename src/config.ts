@@ -68,6 +68,8 @@ export type Config = {
     databaseCaFile?: string
     /** Submitted plays failing validation: `log` keeps them and logs why (default), `enforce` answers 400. */
     resultValidation: 'log' | 'enforce'
+    /** What the status post measures the database and the public bucket against (a Warning over 80%). */
+    limits: { databaseBytes: number; bucketBytes: number }
 }
 
 const Opt = Type.Optional
@@ -138,6 +140,7 @@ export const configSchema = Type.Object(
         publicBucket: Opt(Type.Object({ ...s3Keys, publicUrl: Type.String() }, strict)),
         database: Opt(Type.Object({ url: Opt(Type.String()), caFile: Opt(Type.String()) }, strict)),
         resultValidation: Opt(Type.Union([Type.Literal('log'), Type.Literal('enforce')])),
+        limits: Opt(Type.Object({ databaseMb: Opt(Type.Number({ exclusiveMinimum: 0 })), bucketGb: Opt(Type.Number({ exclusiveMinimum: 0 })) }, strict)),
     },
     strict,
 )
@@ -216,6 +219,8 @@ export const loadConfig = (file: unknown = readConfigFile()): Config => {
         databaseUrl: set(c.database?.url),
         databaseCaFile: set(c.database?.caFile),
         resultValidation: c.resultValidation ?? 'log',
+        // Supabase Free's 500 MB and R2's free 10 GB.
+        limits: { databaseBytes: (c.limits?.databaseMb ?? 500) * 1024 ** 2, bucketBytes: (c.limits?.bucketGb ?? 10) * 1024 ** 3 },
     }
 }
 

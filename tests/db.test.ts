@@ -57,7 +57,7 @@ describe('migrations', () => {
         assert.deepEqual(await migrate(db), [])
         assert.deepEqual(await history(db), files.map(({ version, name }) => ({ version, name })))
         const tables = await db.query<{ tablename: string; rowsecurity: boolean }>(`select tablename, rowsecurity from pg_tables where schemaname = 'public'`)
-        assert.equal(tables.length, 9)
+        assert.equal(tables.length, 10)
         assert.ok(tables.every((t) => t.rowsecurity), 'row-level security on every table')
         await db.close()
     })

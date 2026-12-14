@@ -4,6 +4,7 @@
 import type { DatabaseTag } from '@sonolus/core'
 import type { ReplayItemModel, UserItemModel } from '@sonolus/express'
 
+import type { ActivityEvent } from '../admin/activity.js'
 import type { Permission, Role } from '../admin/permissions.js'
 import type { SessionStore, SessionUser } from '../admin/sessions.js'
 import { difficultyLabel } from '../catalog/schema.js'
@@ -167,7 +168,7 @@ export type UsersDeps = {
     /** Whether a signed-in player may do this. */
     may: (user: SessionUser, permission: Permission) => boolean
     /** After a ban, an unban or a record removed, with what was done: boards' cached records are cleared, and it is logged. */
-    onModerated: (line: string) => void
+    onModerated: (line: string, event: Omit<ActivityEvent, 'title'>) => void
     /** The levels served now, by name: what a profile counts. */
     levels: () => ReadonlyMap<string, Entry>
     /** A player's newest replays as items, of levels still served. */
@@ -285,7 +286,7 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             const raw = value.options.record
             const boardId = typeof raw === 'string' && raw.startsWith(RECORD_PREFIX) ? Number(raw.slice(RECORD_PREFIX.length)) : NaN
             if (!Number.isSafeInteger(boardId) || !(await removeRecord(db, player.id, boardId))) return 400
-            deps.onModerated(`${who} removed the record of ${whom} on board ${boardId}`)
+            deps.onModerated(`${who} removed the record of ${whom} on board ${boardId}`, { actor: viewer, kind: 'record.remove', target: player.id, detail: { board: boardId } })
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
         if (!bannable(player, viewer)) return 400
@@ -296,7 +297,12 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                     ? await restorePlayerReplays(db, { playerId: player.id, by: ban.by, deletedAt: ban.at })
                     : 0
             await unbanPlayer(db, player.id)
-            deps.onModerated(`${who} unbanned ${whom}${restored ? `; ${restored} replays restored` : ''}`)
+            deps.onModerated(`${who} unbanned ${whom}${restored ? `; ${restored} replays restored` : ''}`, {
+                actor: viewer,
+                kind: 'player.unban',
+                target: player.id,
+                ...(restored ? { detail: { restored } } : {}),
+            })
         } else {
             const reason = reasonOf(value.options.reason)
             const duration = value.options.duration
@@ -308,6 +314,12 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             deps.onModerated(
                 `${who} banned ${whom} ${until ? `until ${utc(until)}` : 'until unbanned'}${reason ? `: ${reason}` : ''}` +
                     (deleted ? `; ${deleted} replays deleted` : ''),
+                {
+                    actor: viewer,
+                    kind: 'player.ban',
+                    target: player.id,
+                    detail: { ...(reason ? { reason } : {}), until: until ? utc(until) : 'unbanned', ...(deleted ? { deleted } : {}) },
+                },
             )
         }
         return { key: '', hashes: [], shouldUpdateItem: true }

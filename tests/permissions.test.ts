@@ -8,11 +8,14 @@ import { PERMISSIONS, can } from '../src/admin/permissions.js'
 const sourceFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
 
+/** What moderators may do: moderation, and reading the log's moderation and the status. */
+const MODERATOR: string[] = ['players.ban', 'replays.moderate', 'activity.moderation', 'status.read']
+
 describe('permissions', () => {
     it('gives admins every permission so far, moderators only moderation, and nobody else any', () => {
         for (const permission of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
             assert.equal(can(['admin'], permission), true, permission)
-            assert.equal(can(['moderator'], permission), permission === 'players.ban' || permission === 'replays.moderate', permission)
+            assert.equal(can(['moderator'], permission), MODERATOR.includes(permission), permission)
             assert.equal(can([], permission), false, permission)
         }
     })

@@ -1,6 +1,8 @@
 // Deleting replays past the cap or the age, with their files, and the nightly cleanup: those replays, expired
 // sessions, stale pending uploads, built files nothing has referred to for a week, the local copies of files kept in
 // the bucket, and the Drive downloads nothing will build from.
+import type { Activity } from '../admin/activity.js'
+import { trimActivity } from '../db/activity.js'
 import type { Database } from '../db/database.js'
 import { resourceObject } from '../db/resources.js'
 import {
@@ -25,6 +27,8 @@ export type RetentionDeps = {
     catalog?: () => Catalog
     retention: Retention
     log?: (line: string) => void
+    /** The activity log: a purge of deleted replays writes a row, and the cleanup trims it. */
+    activity?: Activity
 }
 
 const deleteObjects = (deps: RetentionDeps) => async (rows: { kind: string; key: string; resc_object: string | null }[]) => {
@@ -51,7 +55,9 @@ export const evictReplays = async (deps: RetentionDeps, playerId?: string) => {
  */
 export const runCleanup = async (deps: RetentionDeps) => {
     const purged = await purgeDeletedReplays(deps.db, deps.retention.maxAgeDays)
+    if (purged > 0) await deps.activity?.write({ actor: 'server', kind: 'replay.purge', title: `${purged} deleted replays purged`, detail: { purged } })
     const replays = await evictReplays(deps)
+    if (deps.activity) await trimActivity(deps.db)
     const sessions = Number(await deleteExpiredSessions(deps.db))
     const pending = Number(await deleteStalePending(deps.db))
     // After the pending uploads: their level data is referenced until they go.

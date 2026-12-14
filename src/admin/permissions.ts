@@ -8,6 +8,14 @@ export const PERMISSIONS = {
     'players.ban': ['admin', 'moderator'],
     /** Deleting and restoring replays (the Deleted search too), and removing a record whose replay is gone. */
     'replays.moderate': ['admin', 'moderator'],
+    /** The #LOG button and the moderation kinds of the activity log (replays, records, bans, boards). */
+    'activity.moderation': ['admin', 'moderator'],
+    /** Every kind of the activity log. */
+    'activity.all': ['admin'],
+    /** The status post. */
+    'status.read': ['admin', 'moderator'],
+    /** The status post's actions. */
+    'status.run': ['admin'],
 } as const satisfies Record<string, readonly Role[]>
 
 export type Permission = keyof typeof PERMISSIONS

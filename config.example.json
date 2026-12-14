@@ -57,5 +57,9 @@
         "url": "",
         "caFile": ""
     },
-    "resultValidation": "log"
+    "resultValidation": "log",
+    "limits": {
+        "databaseMb": 500,
+        "bucketGb": 10
+    }
 }

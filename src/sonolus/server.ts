@@ -41,6 +41,9 @@ import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, toBackgro
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
 import { withNote } from './text.js'
+import type { Activity, ActivityEvent } from '../admin/activity.js'
+import { STATUS_ACTIONS, STATUS_POST, type Status, healthName, statusLines } from '../admin/status.js'
+import { POST_SEARCHES, type PostGroup, installPosts } from './posts.js'
 import { REPLAY_ACTIONS, REPLAY_SEARCHES, USER_ACTIONS, USER_SEARCHES, type UserGroup, banMessage, installUsers, reasonOf, replayFilterFor } from './users.js'
 import type { Retention } from '../db/retention.js'
 
@@ -71,6 +74,10 @@ export type AppDeps = {
     sessions?: SessionStore
     /** Submitting results (replays), validated and kept in the database; needs sign-in. */
     results?: { db: Database; mode: ResultMode; retention?: Retention; log?: (line: string) => void }
+    /** The activity log: every admin's and moderator's action writes a row. */
+    activity?: Activity
+    /** The server's status and health: the status post, and /healthz. */
+    status?: Status
 }
 
 /** The result screen's submit button: it shows only when a submit form exists. */
@@ -100,6 +107,7 @@ export const createApp = (deps: AppDeps) => {
         level: { searches },
         playlist: { searches },
         replay: { searches: REPLAY_SEARCHES, actions: REPLAY_ACTIONS },
+        post: { searches: POST_SEARCHES, actions: STATUS_ACTIONS },
         // Its types leave out `user`, though sonolus-express reads it as it does the other groups.
         ...({ user: { searches: USER_SEARCHES, actions: USER_ACTIONS } } as {}),
         levelResult: { submits: deps.results ? RESULT_SUBMITS : {} },
@@ -208,6 +216,8 @@ export const createApp = (deps: AppDeps) => {
     const sessions = deps.sessions
     /** Whether a signed-in player may do this; nobody signed out may. */
     const may = (user: SessionUser | undefined, permission: Permission) => !!user && can(user.roles, permission)
+    /** Writes an action to the activity log (nothing without one). */
+    const record = (e: ActivityEvent) => void deps.activity?.write(e)
     const db = deps.results?.db
     /** The signed-in player's bests, for the tag in front of each level they have played (none signed out). */
     const bestsFor = async (session: string | undefined): Promise<Bests | undefined> => {
@@ -307,8 +317,34 @@ export const createApp = (deps: AppDeps) => {
         return { item, actions: sonolus.background.actions, hasCommunity: false, leaderboards: [], sections: [] }
     }
 
+    /** The status post: the report as its description, its health as its tag; Check now for `status.run`. */
+    const statusPost = (status: Status) => ({
+        name: STATUS_POST,
+        allowed: (user: SessionUser) => may(user, 'status.read'),
+        item: () => {
+            const r = status.current()
+            return { name: STATUS_POST, version: 1 as const, title: '#STATUS', time: r?.checkedAt ?? Date.now(), author: '#SERVER', tags: r ? [{ title: healthName(r.state) }] : [] }
+        },
+        details: async (user: SessionUser) => ({ description: statusLines(await status.report()).join('\n'), actions: may(user, 'status.run') ? { refresh: true } : {} }),
+        submit: async (user: SessionUser, value: { type: string }) => {
+            if (!may(user, 'status.run')) return 404
+            if (value.type !== 'refresh') return 400
+            await status.report({ fresh: true })
+            return undefined
+        },
+    })
+
+    // The server's own posts, for admins and moderators: the status, and the activity log.
+    const postsScreen = installPosts(sonolus.post as unknown as PostGroup, {
+        ...(db ? { db } : {}),
+        ...(sessions ? { sessions } : {}),
+        may,
+        banner: sonolus.banner,
+        specials: deps.status ? [statusPost(deps.status)] : [],
+    })
+
     const packTypes = (['skin', 'background', 'effect', 'particle', 'engine'] as const).filter((type) => sonolus[type].items.length > 0)
-    sonolus.serverInfoHandler = async () => ({
+    sonolus.serverInfoHandler = async ({ session }) => ({
         title: sonolus.title,
         description: sonolus.description,
         buttons: [
@@ -318,6 +354,7 @@ export const createApp = (deps: AppDeps) => {
             { type: 'replay' },
             ...packTypes.map((type) => ({ type })),
             ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
+            ...[postsScreen.logButton(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),
             { type: 'configuration' },
         ],
         configuration: { options: sonolus.configuration.options },
@@ -428,11 +465,12 @@ export const createApp = (deps: AppDeps) => {
             const actions = moderator ? (r.deleted ? { restore: true } : { delete: true }) : {}
             return { item, description: item.description, actions, hasCommunity: false, leaderboards: [], sections: [] }
         }
-        /** Logs what a moderator did, and drops the boards' cached top records it may change. */
-        const moderated = (line: string, boardId?: number) => {
+        /** Logs what a moderator did, writes it to the activity log, and drops the boards' cached top records it may change. */
+        const moderated = (line: string, event: Omit<ActivityEvent, 'title'>, boardId?: number) => {
             if (boardId === undefined) topRecords.clear()
             else topRecords.delete(boardId)
             ;(deps.results!.log ?? ((l: string) => console.log(`moderation: ${l}`)))(line)
+            record({ ...event, title: line })
         }
         // Delete and restore. Anyone can call the route, so the permission is checked here again.
         sonolus.replay.submitActionHandler = async ({ session, itemName, value }) => {
@@ -449,7 +487,11 @@ export const createApp = (deps: AppDeps) => {
                       : undefined
             if (!done) return 400
             const verb = value.type === 'delete' ? 'deleted' : 'restored'
-            moderated(`${user.name}#${user.handle} ${verb} replay ${id} of ${done.playerId}${reason ? `: ${reason}` : ''}`, done.leaderboardId)
+            moderated(
+                `${user.name}#${user.handle} ${verb} replay ${id} of ${done.playerId}${reason ? `: ${reason}` : ''}`,
+                { actor: user, kind: value.type === 'delete' ? 'replay.delete' : 'replay.restore', target: String(id), detail: { player: done.playerId, ...(reason ? { reason } : {}) } },
+                done.leaderboardId,
+            )
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
 
@@ -457,7 +499,7 @@ export const createApp = (deps: AppDeps) => {
             db: resultsDb,
             sessions,
             may: (user, permission) => may(user, permission),
-            onModerated: (line) => moderated(line),
+            onModerated: (line, event) => moderated(line, event),
             levels: () => view.byName,
             replays: async (filter, page, session) => replayModels(await recentReplays(resultsDb, { ...filter, ...page }), await bestsFor(session)),
         })
@@ -531,6 +573,11 @@ export const createApp = (deps: AppDeps) => {
             })
             next()
         })
+    // For an outside uptime monitor: 200 unless the status is Down, and no details.
+    app.get('/healthz', (_req, res, next) => {
+        if (!deps.status) return void res.json({ ok: true })
+        deps.status.report().then((r) => res.status(r.state === 'down' ? 503 : 200).json({ ok: r.state !== 'down' }), next)
+    })
     app.get('/robots.txt', (_req, res) => {
         res.type('text/plain').set('Cache-Control', 'public, max-age=86400').send(ROBOTS_TXT)
     })
@@ -566,5 +613,12 @@ export const createApp = (deps: AppDeps) => {
     })
     if (deps.share?.mode === 'spa') app.use(new SonolusSpaShare(deps.share.publicPath).router)
     if (deps.share?.mode === 'redirect') app.use(new SonolusRedirectShare(deps.share.root).router)
-    return { app, sonolus, reload, catalog: () => view.catalog }
+    /** What the catalog serves now, for the status post: songs, levels, unbuildable levels (no hidden songs yet). */
+    const counts = () => ({
+        songs: view.catalog.songs.length,
+        levels: view.entries.length,
+        unbuildable: view.catalog.songs.flatMap((s) => s.charts).filter((c) => c.unbuildable).length,
+        hidden: 0,
+    })
+    return { app, sonolus, reload, catalog: () => view.catalog, counts }
 }
