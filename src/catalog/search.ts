@@ -40,16 +40,51 @@ export const compareLevels = (a: string, b: string) => {
     return key(a) - key(b) || a.localeCompare(b)
 }
 
-/** The songs as served: available ones, without the charts the converter rejects, and none left without a chart. */
-export const servedSongs = (songs: Song[]): Song[] =>
+/**
+ * The songs as served: available ones an admin hasn't hidden, without the charts the converter rejects, and none left
+ * without a chart.
+ */
+export const servedSongs = (songs: Song[], hidden: ReadonlySet<string> = new Set()): Song[] =>
     songs.flatMap((song) => {
-        if (song.status !== 'available') return []
+        if (song.status !== 'available' || hidden.has(song.songKey)) return []
         const charts = song.charts.filter((c) => c.unbuildable === undefined)
         if (charts.length === 0) return []
         return [charts.length === song.charts.length ? song : { ...song, charts }]
     })
 
-export const toEntries = (songs: Song[]): Entry[] => servedSongs(songs).flatMap((song) => song.charts.map((chart) => ({ song, chart })))
+/**
+ * The songs with each overridden level's notes in place of Drive's: it builds (an admin's data makes an unbuildable
+ * chart playable), and its notes, counts and notes hash are the override's. Other songs are kept as they are.
+ */
+export const withLevelOverrides = (songs: Song[], overrides: ReadonlyMap<string, { notesHash: string; notes: Chart['notes'] }>): Song[] =>
+    overrides.size === 0
+        ? songs
+        : songs.map((song) => {
+              if (!song.charts.some((c) => overrides.has(c.name))) return song
+              const charts = song.charts.map((chart) => {
+                  const o = overrides.get(chart.name)
+                  if (!o) return chart
+                  const { unbuildable: _unbuildable, contentHash: _contentHash, ...rest } = chart
+                  return { ...rest, notes: o.notes, notesHash: o.notesHash }
+              })
+              return { ...song, charts }
+          })
+
+export const toEntries =(songs: Song[]): Entry[] => servedSongs(songs).flatMap((song) => song.charts.map((chart) => ({ song, chart })))
+
+/** Why a level isn't served: its song is hidden, it doesn't build, or both. */
+export type Withheld = { hidden: boolean; unbuildable: boolean }
+
+/** The levels only admins see: every level of an available song they hid, and every level that doesn't build. */
+export const withheldEntries = (songs: Song[], hidden: ReadonlySet<string>): (Entry & { withheld: Withheld })[] =>
+    songs.flatMap((song) =>
+        song.status !== 'available'
+            ? []
+            : song.charts.flatMap((chart) => {
+                  const withheld = { hidden: hidden.has(song.songKey), unbuildable: chart.unbuildable !== undefined }
+                  return withheld.hidden || withheld.unbuildable ? [{ song, chart, withheld }] : []
+              }),
+    )
 
 export const SORTS = ['newest', 'release', 'levelHigh', 'levelLow', 'title'] as const
 export type Sort = (typeof SORTS)[number]

@@ -90,13 +90,19 @@ export const songsWithoutIdentity = async (db: Queryable): Promise<number> =>
 
 /**
  * Settles the boards of levels whose served notes may have changed. Never creates a board: the first play uploaded
- * to a level does. An open board on other notes or rules is archived; when no board is open, an archived one with
- * these notes and rules is reopened, so its scores show again. A level with overridden level data is left alone.
+ * to a level does. An open board on other notes or rules is archived; when no board is open, the latest archived one
+ * with these notes and rules is reopened, so its scores show again, unless an admin archived it. A level with overridden level data is left alone
+ * (ingest's notes are Drive's), unless `overridden` says the notes given are the override's.
  */
-export const settleBoards = async (tx: Queryable, levels: { name: string; notes_hash: string | null }[], rules: string): Promise<Settled> => {
+export const settleBoards = async (
+    tx: Queryable,
+    levels: { name: string; notes_hash: string | null }[],
+    rules: string,
+    { overridden = false } = {},
+): Promise<Settled> => {
     // The upload that creates a board takes the same lock, so neither sees the other half done.
     await tx.query('lock table leaderboards in share row exclusive mode')
-    const given = `jsonb_to_recordset($1::jsonb) as x (name text, notes_hash text) join levels l on l.name = x.name and l.data_key_override is null`
+    const given = `jsonb_to_recordset($1::jsonb) as x (name text, notes_hash text) join levels l on l.name = x.name${overridden ? '' : ' and l.data_key_override is null'}`
     const archived = await tx.query<{ level_name: string }>(
         `update leaderboards b set archived = true, archived_at = now() from ${given}
          where b.level_name = x.name and not b.archived and (b.notes_hash is distinct from x.notes_hash or b.score_rules <> $2)
@@ -105,7 +111,8 @@ export const settleBoards = async (tx: Queryable, levels: { name: string; notes_
     )
     const reopened = await tx.query<{ level_name: string }>(
         `update leaderboards b set archived = false, archived_at = null from ${given}
-         where b.level_name = x.name and b.archived and b.notes_hash = x.notes_hash and b.score_rules = $2
+         where b.level_name = x.name and b.archived and b.notes_hash = x.notes_hash and b.score_rules = $2 and b.archived_by is null
+           and b.epoch = (select max(e.epoch) from leaderboards e where e.level_name = b.level_name and e.notes_hash = b.notes_hash and e.score_rules = b.score_rules)
            and not exists (select 1 from leaderboards o where o.level_name = b.level_name and not o.archived)
          returning b.level_name`,
         [JSON.stringify(levels), rules],
@@ -116,6 +123,13 @@ export const settleBoards = async (tx: Queryable, levels: { name: string; notes_
 export type BoardRow = { id: number; notesHash: string; scoreRules: string; archived: boolean; archivedAt?: Date }
 
 /** A level's boards, oldest first. */
+/** The songs an admin hid. */
+export const hiddenSongs = async (db: Queryable) => new Set((await db.query<{ song_key: string }>('select song_key from songs where hidden')).map((r) => r.song_key))
+
+/** Hides or shows a song (every level of it). False when the song has no row. */
+export const setSongHidden = async (db: Queryable, songKey: string, hidden: boolean) =>
+    (await db.query('update songs set hidden = $2, updated_at = now() where song_key = $1 returning 1', [songKey, hidden])).length > 0
+
 export const boardsOf = async (db: Queryable, levelName: string): Promise<BoardRow[]> =>
     (
         await db.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean; archived_at: Date | string | null }>(

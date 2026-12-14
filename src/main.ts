@@ -1,17 +1,24 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 import { createActivity } from './admin/activity.js'
+import { catalogSteps, catalogsDir, discardStaged, listApplied, readStaged } from './admin/catalogUpdate.js'
+import { createAdminRouter } from './admin/http.js'
+import { Maintenance } from './admin/maintenance.js'
+import { parseWeekly, startWeekly } from './admin/schedule.js'
 import { createCounters, scheduleDailyReport } from './admin/report.js'
+import { MemorySessions } from './admin/sessions.js'
 import { createStatus } from './admin/status.js'
-
 import { loadCatalog } from './catalog/load.js'
+import type { Catalog } from './catalog/schema.js'
 import { createPublicBucket, createDrive, createStore, loadConfig } from './config.js'
 import { simaiConverter } from './converter/index.js'
 import { openConfiguredDatabase } from './db/index.js'
-import { recordLevels } from './db/levels.js'
+import { hiddenSongs, recordLevels } from './db/levels.js'
 import { loadPosts } from './db/posts.js'
+import { loadLevelOverrides, loadOverrides } from './db/overrides.js'
 import { loadResources, saveResource, setRescObject } from './db/resources.js'
 import { DbSessions } from './db/sessions.js'
 import { createBuilders } from './files/builders.js'
@@ -20,16 +27,19 @@ import { toThumbnail } from './files/thumbnail.js'
 import { createFfmpeg, hasFfmpeg } from './files/ffmpeg.js'
 import { createPublisher } from './files/publish.js'
 import { ResourceIndex } from './files/route.js'
-import { SourceCache } from './files/sources.js'
+import { SourceCache, readAll } from './files/sources.js'
+import { objectName } from './files/keys.js'
 import { RETENTION } from './db/retention.js'
 import { scheduleCleanup } from './results/retention.js'
 import { createApp } from './sonolus/server.js'
+import { refreshSongData } from './songdb/refresh.js'
 
 const config = loadConfig()
 const store = await createStore(config)
 const sources = new SourceCache(store, createDrive(config))
 const catalog = await loadCatalog(config.catalogPath)
 if (!(await hasFfmpeg(config.ffmpeg))) console.warn(`ffmpeg not found (${config.ffmpeg}): set ffmpeg in config.json, or ogg tracks and previews fail to build`)
+const weekly = config.maintenanceSchedule ? parseWeekly(config.maintenanceSchedule) : undefined
 
 const db = await openConfiguredDatabase(config)
 const dbError = (what: string) => (error: unknown) => console.error(`database: ${what} failed:`, error instanceof Error ? error.message : error)
@@ -42,7 +52,7 @@ if (db) {
 console.log(
     db
         ? `database: ${config.databaseUrl!.split(':')[0]}; results submitted, validation ${config.resultValidation === 'enforce' ? 'enforced' : 'logged only (resultValidation: log)'}`
-        : 'no database (database.url): no sign-in or result submits',
+        : 'no database (database.url): no result submits, sessions in memory',
 )
 
 // Files served are copied to the public bucket (R2); items then give their address there, and the old address
@@ -75,6 +85,53 @@ const version = (() => {
     }
 })()
 
+const reloadCatalog = async () => {
+    const next = JSON.parse(await readFile(config.catalogPath, 'utf8')) as Catalog
+    reload(next)
+    if (db) void recordLevels(db, next).catch(dbError('recording songs and levels'))
+    return next.songs.length
+}
+
+// Bulk work goes through the keyless folder view (createDrive's 'ingest' use), as `npm run ingest` does.
+// Maintenance: the catalog update's runs (song data, build, review, apply; staged, rolled back, one song again).
+// Bulk work goes through the keyless folder view (createDrive's 'ingest' use), as `npm run ingest` does.
+const catalogs = catalogsDir(config)
+const maintenance = new Maintenance(
+    catalogSteps({
+        config,
+        drive: () => createDrive(config),
+        store,
+        ...(db ? { db } : {}),
+        served: () => served(),
+        reload: (next) => reload(next),
+        songData: async (log) => {
+            if (!config.driveRoot) return 'skipped: drive.root is not set, ingesting the songs.json there is'
+            const report = await refreshSongData(config, createDrive(config), log)
+            return `${report.rows} songs from ${report.folders} folders, ${report.unmatchedFolders.length} folders without a song, ${report.staleOverrides.length} stale overrides`
+        },
+        activity,
+    }),
+    undefined,
+    undefined,
+    activity,
+)
+
+// One ffmpeg for building files and processing admins' uploads, so they share its job limit.
+const audio = createFfmpeg(config.ffmpeg)
+
+// Admins: admin.userIds, and the players given a role in the database (read with each session, so a role given or
+// taken away counts at once).
+const adminIds = new Set(config.adminUserIds)
+if (adminIds.size > 0) console.log(`admins from admin.userIds: ${adminIds.size}`)
+
+// The web UI: our build (npm run web:build), or a redirect to open.sonolus.com.
+const { share } = config
+const built = share.mode === 'redirect' || existsSync(join(share.publicPath, 'index.html'))
+if (share.mode === 'redirect') console.log(`web UI: redirects to open.sonolus.com/${share.root}`)
+else console.log(built ? `web UI: ${share.publicPath} at /` : `no web UI (${share.publicPath} has no index.html; npm run web:build)`)
+
+// With a database every player can sign in and submit results; without one, only admins sign in (in memory).
+const sessions = db ? new DbSessions(db) : undefined
 // The server's status and health; the catalog's counts come from the app, made below.
 let counts = () => ({ songs: 0, levels: 0, unbuildable: 0, hidden: 0 })
 const status = createStatus({
@@ -83,39 +140,59 @@ const status = createStatus({
     catalog: () => counts(),
     disks: [...(config.storage.kind === 'disk' ? [{ label: 'store', path: config.storage.dir }] : []), { label: 'catalog', path: dirname(config.catalogPath) }],
     limits: config.limits,
+    maintenance,
     ffmpeg: () => hasFfmpeg(config.ffmpeg),
     ...(config.driveRoot ? { drive: async () => (await createDrive(config).listFolder(config.driveRoot!), true) } : {}),
     activity,
     ...(version ? { version } : {}),
 })
-
-// The web UI: our build (npm run web:build), or a redirect to open.sonolus.com.
-const { share } = config
-const built = share.mode === 'redirect' || existsSync(join(share.publicPath, 'index.html'))
-if (share.mode === 'redirect') console.log(`web UI: redirects to open.sonolus.com/${share.root}`)
-else console.log(built ? `web UI: ${share.publicPath} at /` : `no web UI (${share.publicPath} has no index.html; npm run web:build)`)
-
-// With a database every player can sign in and submit results.
-const { app, catalog: served, counts: servedCounts } = createApp({
+const { app, reload, catalog: served, counts: servedCounts } = createApp({
     config,
     catalog,
     store,
     resources,
     publisher,
-    builders: createBuilders(sources, simaiConverter, { audio: createFfmpeg(config.ffmpeg), thumbnail: toThumbnail, background: toBackground }),
+    builders: createBuilders(sources, simaiConverter, { audio, thumbnail: toThumbnail, background: toBackground }),
+    uploadTools: { audio, thumbnail: toThumbnail, background: toBackground },
     onBuildError: (error) => (counters.buildFailed(), console.error('file build failed:', error instanceof Error ? error.message : error)),
     // Each line starts with the status.
     onErrorResponse: (line) => (counters.response(Number.parseInt(line, 10)), console.error(new Date().toISOString(), line)),
-    sessions: db ? new DbSessions(db) : undefined,
-    results: db && { db, mode: config.resultValidation, retention: RETENTION },
+    sessions,
+    admin:
+        db || adminIds.size > 0
+            ? {
+                  sessions: sessions ?? new MemorySessions(),
+                  adminIds,
+                  maintenance,
+                  reloadCatalog,
+                  log: (line) => console.log(`admin: ${line}`),
+                  catalog: { staged: () => readStaged(catalogs), applied: () => listApplied(catalogs), discard: () => discardStaged(catalogs) },
+              }
+            : undefined,
+    hiddenSongs: db ? await hiddenSongs(db) : undefined,
     posts: db ? await loadPosts(db) : undefined,
+    songOverrides: db ? await loadOverrides(db) : undefined,
+    levelOverrides: db
+        ? await loadLevelOverrides(
+              db,
+              async (key) => {
+                  const stored = await store.get(objectName('level_data', key))
+                  return stored ? readAll(stored.stream) : undefined
+              },
+              (line) => console.error(`level data override skipped, ${line}`),
+          )
+        : undefined,
+    results: db && { db, mode: config.resultValidation, retention: RETENTION },
     share: built ? share : undefined,
     activity,
     status,
 })
 counts = servedCounts
+app.use(createAdminRouter(config.adminToken, { maintenance, reloadCatalog, status }))
 
-// Nightly: replays past the cap or the age, expired sessions, stale pending uploads, unreferenced files.
+if (weekly) startWeekly(weekly, () => maintenance.start('schedule'), { onNext: (at) => maintenance.setNextRun(at) })
+
+// Nightly: replays past the cap or the age, expired sessions, stale pending uploads.
 if (db) scheduleCleanup({ db, store, bucket: bucket?.store, catalog: served, retention: RETENTION, log: (line) => console.log(line), activity })
 // Daily, at midnight UTC: the day's report in the activity log.
 if (db) scheduleDailyReport({ db, activity, counters, onError: (error) => console.error('daily report failed:', error) })

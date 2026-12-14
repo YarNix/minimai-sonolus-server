@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test'
 import type { ServiceUserProfile } from '@sonolus/core'
 
 import { createActivity } from '../src/admin/activity.js'
+import { Maintenance } from '../src/admin/maintenance.js'
 import { STATUS_POST, type StatusDeps, createStatus, statusLines } from '../src/admin/status.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { listActivity } from '../src/db/activity.js'
@@ -149,6 +150,9 @@ describe('the status post and /healthz', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
+            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            hiddenSongs: new Set(),
+            posts: [],
             status,
         })
         const server = app.listen(0)

@@ -142,6 +142,13 @@ export const createSearches = (catalog: Catalog) => {
             requireConfirmation: false,
             options: {},
         },
+        /** Admins only: hidden songs' levels and the levels that don't build, which no other list shows. */
+        hidden: {
+            title: { en: 'Hidden', ja: '非表示' },
+            icon: 'hide',
+            requireConfirmation: false,
+            options: {},
+        },
     } satisfies ServerFormsModel
 }
 

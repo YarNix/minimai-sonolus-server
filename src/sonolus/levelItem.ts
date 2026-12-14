@@ -7,6 +7,7 @@ import { type Chart, type Song, TYPE_LABELS, difficultyLabel } from '../catalog/
 import { totalNotes } from 'sonolus-minimai-engine'
 import { type ShownScore, scoreTags } from '../scoring/display.js'
 import { BACKGROUND_CONFIGURATION, BACKGROUND_DATA } from '../files/background.js'
+import type { SongOverrides } from '../db/overrides.js'
 import { type Kind, backgroundKey, bgmKey, coverKey, dataKey, objectName, previewKey } from '../files/keys.js'
 import { ACTUAL, NOTE_NAMES, categoryName } from './localization.js'
 import { labelled, labelledText, listItem, literal, localized } from './text.js'
@@ -25,6 +26,25 @@ export type ItemDeps = {
     rescObject?: (kind: string, key: string) => string | undefined
     /** The public address of a bucket object; without it, every file is served from here. */
     bucketUrl?: (object: string) => string
+    /** The files an admin put in place of Drive's for a song (music, cover, preview). */
+    overrides?: (song: Song) => SongOverrides | undefined
+    /** The level data an admin put in place of Drive's for a level (its key). */
+    levelData?: (chart: Chart) => string | undefined
+}
+
+/** The level data a level serves: an admin's override, else Drive's. */
+export const levelDataKey = (song: Song, chart: Chart, deps: Pick<ItemDeps, 'levelData'>) => deps.levelData?.(chart) ?? dataKey(song, chart)
+
+/** The music, cover and preview a song serves: an admin's override, else Drive's. */
+const songFiles = (song: Song, deps: ItemDeps) => {
+    const o = deps.overrides?.(song)
+    return {
+        bgm: o?.bgm ?? bgmKey(song),
+        cover: o?.cover ?? coverKey(song),
+        preview: o?.preview ?? previewKey(song),
+        background: o?.background ?? backgroundKey(song),
+        coverOverridden: !!o?.cover,
+    }
 }
 
 const useItem = (item: string | undefined) => (item ? { useDefault: false as const, item } : { useDefault: true as const })
@@ -48,8 +68,9 @@ const externalCover = (song: Song, cdns: ItemDeps['coverCdns'] = {}) =>
  * zetaraku's. Without one, our cover is served, built on first request.
  */
 export const coverSrl = (song: Song, deps: ItemDeps): Srl => {
-    const key = coverKey(song)
-    const cdn = externalCover(song, deps.coverCdns)
+    const { cover: key, coverOverridden } = songFiles(song, deps)
+    // An admin's cover is ours from the start; zetaraku's would show something else.
+    const cdn = coverOverridden ? undefined : externalCover(song, deps.coverCdns)
     if (!key) return { url: cdn ?? null }
     const hash = deps.sha1('level_cover', key)
     if (hash || !cdn) return { url: fileUrl(deps, 'level_cover', key), hash }
@@ -72,8 +93,7 @@ const constantSrl = (kind: 'background_data' | 'background_configuration', file:
  * Its title, subtitle and author are the song's, as its playlist shows them.
  */
 export const toBackgroundModel = (song: Song, deps: ItemDeps): BackgroundItemModel | undefined => {
-    const image = backgroundKey(song)
-    const cover = coverKey(song)
+    const { cover, background: image } = songFiles(song, deps)
     if (!image || !cover) return undefined
     const imageHash = deps.sha1('background_image', image)
     const coverHash = deps.sha1('level_cover', cover)
@@ -157,7 +177,7 @@ export const levelDescription = (song: Song, chart: Chart) => {
 export type Bests = ReadonlyMap<string, ShownScore>
 
 export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bests): LevelItemModel => {
-    const preview = previewKey(song)
+    const files = songFiles(song, deps)
     const difficulty = difficultyLabel(song, chart)
     const best = bests?.get(chart.name)
     // The player's best first, as the game shows it (`97.1562% S`, `1438 ✧✧`, `FC`).
@@ -185,9 +205,9 @@ export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bes
         useEffect: useItem(deps.use?.effect),
         useParticle: useItem(deps.use?.particle),
         cover: coverSrl(song, deps),
-        bgm: fileSrl('level_bgm', bgmKey(song), deps),
-        preview: preview ? fileSrl('level_preview', preview, deps) : undefined,
-        data: fileSrl('level_data', dataKey(song, chart), deps),
+        bgm: fileSrl('level_bgm', files.bgm, deps),
+        preview: files.preview ? fileSrl('level_preview', files.preview, deps) : undefined,
+        data: fileSrl('level_data', levelDataKey(song, chart, deps), deps),
     }
 }
 

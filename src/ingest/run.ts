@@ -26,6 +26,13 @@ export type IngestOptions = {
     all: boolean
     /** Download source files again even when cached. */
     refresh?: boolean
+    /**
+     * Write the database and catalog.json (the default). Without, the run only builds: files go to the store, and the
+     * catalog and its level data rows are returned for a later apply (src/admin/catalogUpdate.ts).
+     */
+    apply?: boolean
+    /** Only the song in this Drive folder (re-ingesting one song); the others are not built. */
+    only?: string
     log?: (line: string) => void
 }
 
@@ -39,8 +46,13 @@ export type IngestPaths = Pick<Config, 'songsJson' | 'zetarakuJson' | 'devSongs'
 export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; store: ObjectStore; db?: Database }, options: IngestOptions) => {
     const log = options.log ?? console.log
     const rows = JSON.parse(await readFile(paths.songsJson, 'utf8')) as SongRow[]
-    const selected = options.all ? rows : selectSongs(rows, parseDevSongs(await readFile(paths.devSongs, 'utf8')))
-    if (!options.all) log(`development subset: ${selected.length} of ${rows.length} songs (pass --all for everything)`)
+    const selected = options.only
+        ? rows.filter((row) => row.id === options.only)
+        : options.all
+          ? rows
+          : selectSongs(rows, parseDevSongs(await readFile(paths.devSongs, 'utf8')))
+    if (options.only && selected.length === 0) throw new Error(`songs.json has no song in folder ${options.only}`)
+    if (!options.all && !options.only) log(`development subset: ${selected.length} of ${rows.length} songs (pass --all for everything)`)
 
     const zetaraku = await readFile(paths.zetarakuJson, 'utf8').then(
         (text) => indexZetaraku(JSON.parse(text) as ZetarakuData),
@@ -82,6 +94,10 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
 
     const errors = validateCatalog(catalog)
     if (errors.length > 0) throw new Error(`the new catalog is invalid, kept the old one: ${errors.slice(0, 5).join('; ')}`)
+    if (options.apply === false || options.only) {
+        log(`built ${catalog.songs.length} songs, ${sources.downloads} Drive downloads, ${storedData} level data files stored; not applied`)
+        return { catalog, report, notesCheck, versions: diffVersions(versionsOfCatalog(previous), catalog), settled: undefined, downloads: sources.downloads, storedData, levelData }
+    }
     let settled: Settled | undefined
     if (deps.db) {
         await saveResources(deps.db, levelData)
@@ -96,5 +112,5 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
     log(describeDiff(versions))
     for (const line of changedLines(versions)) log(line)
     if (settled) log(`boards: ${settled.archived.length} archived, ${settled.reopened.length} reopened`)
-    return { catalog, report, notesCheck, versions, settled, downloads: sources.downloads, storedData }
+    return { catalog, report, notesCheck, versions, settled, downloads: sources.downloads, storedData, levelData }
 }

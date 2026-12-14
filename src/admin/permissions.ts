@@ -4,6 +4,10 @@
 export type Role = 'admin' | 'moderator'
 
 export const PERMISSIONS = {
+    /** Song and level edits, hiding songs, the Hidden search. */
+    'songs.edit': ['admin'],
+    /** The maintenance post: its status, running maintenance, reloading the catalog. */
+    catalog: ['admin'],
     /** Banning and unbanning players; seeing banned players (the Banned section and search, their profiles). */
     'players.ban': ['admin', 'moderator'],
     /** Deleting and restoring replays (the Deleted search too), and removing a record whose replay is gone. */
@@ -18,6 +22,8 @@ export const PERMISSIONS = {
     'status.read': ['admin', 'moderator'],
     /** The status post's actions. */
     'status.run': ['admin'],
+    /** Archiving a level's board by hand, and reopening it. */
+    'boards.archive': ['admin'],
 } as const satisfies Record<string, readonly Role[]>
 
 export type Permission = keyof typeof PERMISSIONS

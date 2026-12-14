@@ -27,6 +27,15 @@ export type KeyInputs = (string | number)[]
 
 const hashOf = (inputs: KeyInputs) => createHash('sha1').update(inputs.join('|')).digest('hex')
 
+/**
+ * A preview cut from an admin's music upload (`bgmKey`, the upload's key) at the song's demo seek. It is the song's
+ * preview override until the admin uploads a preview of their own, and goes when the music upload is reverted.
+ */
+export const derivedPreviewKey = (bgmKey: string, demoSeek: number) => hashOf(['preview', bgmKey, demoSeek, RECIPES.preview])
+
+/** A background made from an admin's cover upload (`coverKey`, the upload's key); it goes with the upload. */
+export const derivedBackgroundKey = (coverKey: string) => hashOf(['background', coverKey, RECIPES.background])
+
 const dataInputs = (song: Song, chart: Chart): KeyInputs => ['data', song.files.maidata.id, song.files.maidata.modified, chart.inote, RECIPES.converter]
 
 const bgmInputs = (song: Song): KeyInputs => ['bgm', song.files.track.id, song.files.track.modified, RECIPES.audio]

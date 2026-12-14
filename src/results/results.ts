@@ -63,6 +63,9 @@ export type ResultDeps = {
     newKey?: () => string
 }
 
+/** The largest replay file an upload takes; a 795-note chart's replay is about 40 KB. */
+export const MAX_REPLAY_FILE_BYTES = 5 * 1024 * 1024
+
 /** The object a replay file is stored under, which is also where it is served (`/files/<object>`). */
 export const replayObject = (kind: 'replay_data' | 'replay_configuration', key: string) => resourceObject(kind, key)
 
@@ -147,6 +150,10 @@ export const createResults = (deps: ResultDeps) => {
         if (!user) return 401
         const pending = await findPending(db, key)
         if (pending?.playerId !== user.id) return 400
+        if (files.some((f) => f.buffer.length > MAX_REPLAY_FILE_BYTES)) {
+            log(`${who(user)}: upload refused, a file over ${MAX_REPLAY_FILE_BYTES} bytes`)
+            return 400
+        }
         const fileOf = (hash: string) => files.find((f) => f.originalname === hash && sha1(f.buffer) === hash)?.buffer
         const data = fileOf(pending.dataHash)
         const configuration = fileOf(pending.configurationHash)

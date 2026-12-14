@@ -19,6 +19,10 @@ describe('permissions', () => {
             assert.equal(can([], permission), false, permission)
         }
     })
+    it('gives a player every permission of every role they hold', () => {
+        assert.equal(can(['moderator', 'admin'], 'songs.edit'), true)
+        assert.equal(can(['moderator', 'admin'], 'catalog'), true)
+    })
     it('has every permission asked for by some check outside the map', () => {
         const sources = sourceFiles('src')
             .filter((f) => !f.endsWith(join('admin', 'permissions.ts')))

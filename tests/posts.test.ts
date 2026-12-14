@@ -4,6 +4,8 @@ import { after, before, describe, it } from 'node:test'
 
 import type { ServiceUserProfile } from '@sonolus/core'
 
+import { Maintenance } from '../src/admin/maintenance.js'
+import { ADMIN_POST } from '../src/admin/sonolus.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { type Database, openDatabase } from '../src/db/database.js'
 import { recordLevels } from '../src/db/levels.js'
@@ -75,6 +77,8 @@ describe('posts in the app', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
+            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            hiddenSongs: new Set(),
             posts: [],
         })
         const server = app.listen(0)
@@ -195,5 +199,13 @@ describe('posts in the app', () => {
             for (const type of ['edit', 'pin', 'delete']) assert.equal((await act(names.Two!, { type }, session)).status, 404, type)
         }
         assert.equal((await create({ title: 'nope' }, '')).status, 401)
+    })
+    it('keeps the server post for admins: its own button, and the Admin section', async () => {
+        const server = (await get<{ buttons: Button[] }>('/sonolus/info', admin)).buttons.find((b) => b.itemName === ADMIN_POST)
+        assert.deepEqual([server?.title, server?.icon], ['#SERVER', 'customServer'])
+        assert.equal((await open(ADMIN_POST, admin)).item.name, ADMIN_POST)
+        assert.ok((await info(admin)).sections.some((s) => s.items.some((i) => i.name === ADMIN_POST)))
+        assert.ok(!(await info(reader)).sections.some((s) => s.items.some((i) => i.name === ADMIN_POST)))
+        assert.equal((await request(`/sonolus/posts/${ADMIN_POST}`, reader)).status, 404)
     })
 })

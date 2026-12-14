@@ -8,6 +8,7 @@ import { MODERATION_KINDS, createActivity, kindsVisibleTo } from '../src/admin/a
 import { createCounters, writeDailyReport } from '../src/admin/report.js'
 import { runCleanup } from '../src/results/retention.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
+import { Maintenance } from '../src/admin/maintenance.js'
 import { openDatabase } from '../src/db/database.js'
 import { activityById, countActivity, listActivity, trimActivity } from '../src/db/activity.js'
 import { migrate } from '../src/db/migrations.js'
@@ -90,6 +91,33 @@ describe('the activity log', () => {
     })
 })
 
+describe('maintenance in the activity log', () => {
+    it('is one row, written when it starts, updated with each step and its log, and finished with the outcome', async () => {
+        const { db, activity } = await setUp()
+        const m = new Maintenance(
+            () => [
+                { name: 'one', run: async (log) => (log('working'), 'done one') },
+                { name: 'two', run: async () => 'done two' },
+            ],
+            () => new Date(),
+            () => undefined,
+            activity,
+        )
+        assert.equal(m.start('admin 1234', ADMIN), true)
+        await m.running
+        const [row] = await listActivity(db, { limit: 10 })
+        assert.deepEqual([row?.kind, row?.actorName, row?.ok, row?.summary], ['maintenance', 'Admin', true, 'one: done one\ntwo: done two'])
+        assert.ok((row!.detail.log as string[]).includes('working'))
+        assert.ok(row?.finishedAt)
+        const failing = new Maintenance(() => [{ name: 'bad', run: async () => Promise.reject(new Error('Drive down')) }], () => new Date(), () => undefined, activity)
+        failing.start('schedule')
+        await failing.running
+        const [failed] = await listActivity(db, { limit: 1 })
+        assert.deepEqual([failed?.actorKind, failed?.ok, failed?.title], ['schedule', false, 'Maintenance failed at bad: Drive down'])
+        await db.close()
+    })
+})
+
 const profile = (id: string, handle: string) =>
     ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
 
@@ -124,6 +152,9 @@ describe('the activity log in the app', () => {
             builders: createBuilders(ingested.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
+            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            hiddenSongs: new Set(),
+            posts: [],
             activity,
         })
         const server = app.listen(0)
@@ -150,11 +181,9 @@ describe('the activity log in the app', () => {
     const logged = async (session: string) => (await get<{ sections: Section[] }>('/sonolus/posts/log', session)).sections
 
     it("writes a row for each admin's and moderator's action, with who did it", async () => {
-        // Rows of kinds no screen writes yet, written as their screens will.
-        const writer = createActivity(db)
-        const by = { id: ADMIN_ID, name: 'admin', handle: 'admin' }
-        await writer.write({ actor: by, kind: 'song.hide', target: sample.catalog.songs[0]!.songKey, title: 'admin#admin hid a song' })
-        await writer.write({ actor: by, kind: 'post.create', target: 'post-1', title: 'admin#admin posted post-1: Hello' })
+        const level = sample.catalog.songs[0]!.charts[0]!.name
+        assert.equal((await submit(`/sonolus/levels/${level}`, 'type=hide', admin)).status, 200)
+        assert.equal((await request('/sonolus/posts/create', admin, JSON.stringify({ values: 'type=post&title=Hello' }))).status, 200)
         assert.equal((await submit(`/sonolus/users/${PLAYER_ID}`, 'type=ban&duration=day&reason=cheating', mod)).status, 200)
         assert.equal((await submit(`/sonolus/users/${PLAYER_ID}`, 'type=unban', mod)).status, 200)
         assert.deepEqual(await kinds(), ['player.unban', 'player.ban', 'post.create', 'song.hide'])

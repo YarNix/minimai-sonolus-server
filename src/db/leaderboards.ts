@@ -125,3 +125,37 @@ export const archivedBoardsOf = async (db: Queryable, levelName: string) =>
             levelName,
         ])
     ).map(toBoard)
+
+/** Archives a level's open board by hand (`boards.archive`): no play or ingest reopens it. Returns its id; none when no board is open. */
+export const archiveBoard = async (db: Queryable, a: { levelName: string; by: string; reason?: string }) => {
+    const rows = await db.query<{ id: string | number }>(
+        `update leaderboards set archived = true, archived_at = now(), archived_by = $2, archive_reason = $3
+          where level_name = $1 and not archived returning id`,
+        [a.levelName, a.by, a.reason ?? null],
+    )
+    return rows[0] && Number(rows[0].id)
+}
+
+/** The level's latest board, when an admin archived it and no board is open: what Reopen Board reopens. */
+const REOPENABLE = `select b.id from leaderboards b
+  where b.level_name = $1 and b.archived_by is not null
+    and b.id = (select max(l.id) from leaderboards l where l.level_name = $1)
+    and not exists (select 1 from leaderboards o where o.level_name = $1 and not o.archived)`
+
+/** Reopens the board an admin archived, while it is the level's latest and none is open. Returns its id, or none. */
+export const reopenBoard = async (db: Queryable, levelName: string) => {
+    const rows = await db.query<{ id: string | number }>(
+        `update leaderboards set archived = false, archived_at = null, archived_by = null, archive_reason = null
+          where id = (${REOPENABLE}) returning id`,
+        [levelName],
+    )
+    return rows[0] && Number(rows[0].id)
+}
+
+/** What an admin can do to a level's boards: archive the open one, or reopen the one they archived. */
+export const boardActions = async (db: Queryable, levelName: string): Promise<{ archive?: number; reopen?: number }> => {
+    const open = await openBoardOf(db, levelName)
+    if (open) return { archive: open.id }
+    const [reopenable] = await db.query<{ id: string | number }>(REOPENABLE, [levelName])
+    return reopenable ? { reopen: Number(reopenable.id) } : {}
+}

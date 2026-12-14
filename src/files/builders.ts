@@ -19,6 +19,8 @@ export type AudioTools = {
     toMp3: (track: Buffer, ext: string) => Promise<Buffer>
     /** A clip from `seek` seconds into the track, fading out at its end, as MP3. */
     preview: (track: Buffer, ext: string, seek: number) => Promise<Buffer>
+    /** A whole clip (an uploaded preview) in the previews' encoding, not cut. */
+    encodePreview: (clip: Buffer, ext: string) => Promise<Buffer>
 }
 
 export type BuildTools = { audio?: AudioTools; thumbnail?: Thumbnailer; background?: Backgrounder }

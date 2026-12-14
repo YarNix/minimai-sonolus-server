@@ -32,26 +32,27 @@ export const deletePending = async (db: Queryable, key: string) => {
 
 /**
  * The board a play on these notes goes on, under these rules: the level's open board when it has them; otherwise
- * the open board (if any) is archived, and the archived board with them is reopened, or a new one created with the
- * counts. Run in the upload's transaction; settling boards takes the same lock.
+ * the open board (if any) is archived, and the latest board with them is reopened, or, when there is none or an
+ * admin archived it, a new one created with the counts (one epoch higher). Run in the upload's transaction; settling
+ * boards takes the same lock.
  */
 export const boardForPlay = async (tx: Queryable, levelName: string, notesHash: string, rules: string, notes: NoteCounts) => {
     await tx.query('lock table leaderboards in share row exclusive mode')
-    const boards = await tx.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean }>(
-        'select id, notes_hash, score_rules, archived from leaderboards where level_name = $1',
+    const boards = await tx.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean; archived_by: string | null; epoch: number }>(
+        'select id, notes_hash, score_rules, archived, archived_by, epoch from leaderboards where level_name = $1',
         [levelName],
     )
     const open = boards.find((b) => !b.archived)
     if (open && open.notes_hash === notesHash && open.score_rules === rules) return Number(open.id)
     if (open) await tx.query('update leaderboards set archived = true, archived_at = now() where id = $1', [open.id])
-    const earlier = boards.find((b) => b.notes_hash === notesHash && b.score_rules === rules)
-    if (earlier) {
-        await tx.query('update leaderboards set archived = false, archived_at = null where id = $1', [earlier.id])
-        return Number(earlier.id)
+    const latest = boards.filter((b) => b.notes_hash === notesHash && b.score_rules === rules).sort((a, b) => b.epoch - a.epoch)[0]
+    if (latest && latest.archived_by === null) {
+        await tx.query('update leaderboards set archived = false, archived_at = null where id = $1', [latest.id])
+        return Number(latest.id)
     }
     const created = await tx.query<{ id: string | number }>(
-        'insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, $2, $3, $4) returning id',
-        [levelName, notesHash, rules, JSON.stringify(notes)],
+        'insert into leaderboards (level_name, notes_hash, score_rules, notes, epoch) values ($1, $2, $3, $4, $5) returning id',
+        [levelName, notesHash, rules, JSON.stringify(notes), latest ? latest.epoch + 1 : 0],
     )
     return Number(created[0]!.id)
 }

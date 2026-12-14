@@ -5,13 +5,22 @@ import { validateCatalog } from '../catalog/load.js'
 import { type Playlist, groupPlaylists } from '../catalog/playlists.js'
 import { createRelations } from '../catalog/related.js'
 import type { Catalog, Song } from '../catalog/schema.js'
-import { type Entry, type Query, levelText, normalizeText, paginate, ratingOf, runQuery, servedSongs, toEntries } from '../catalog/search.js'
-import { type Permission, can } from '../admin/permissions.js'
+import { type Entry, type Query, type Withheld, levelText, normalizeText, paginate, ratingOf, runQuery, servedSongs, toEntries, withLevelOverrides, withheldEntries } from '../catalog/search.js'
+import { ADMIN_UPLOAD_BYTES, createEdits, editForm } from '../admin/edit.js'
+import { ADMIN_ACTIONS, ADMIN_POST, LEVEL_ACTIONS, type SonolusAdminDeps, adminPost, allowed, catalogLines, describeMaintenance, rollbackForm, withheldTags } from '../admin/sonolus.js'
+import type { MaintenanceJob } from '../admin/maintenance.js'
+import { type Permission, type Role, can } from '../admin/permissions.js'
 import type { SessionStore, SessionUser } from '../admin/sessions.js'
 import type { Database } from '../db/database.js'
-import { type Board, type BoardRecord, archivedBoardsOf, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround } from '../db/leaderboards.js'
+import { setSongHidden } from '../db/levels.js'
+import type { LevelOverride, SongOverrides } from '../db/overrides.js'
+import type { UploadTools } from '../files/uploads.js'
+import { type Board, type BoardRecord, archiveBoard, archivedBoardsOf, boardActions, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround, reopenBoard } from '../db/leaderboards.js'
 import { deleteReplay, restoreReplay } from '../db/moderation.js'
 import { activeBan } from '../db/players.js'
+import type { Post } from '../db/posts.js'
+import type { Activity, ActivityEvent } from '../admin/activity.js'
+import { STATUS_ACTIONS, STATUS_POST, type Status, healthName, statusLines } from '../admin/status.js'
 import { databaseEngineItem, totalNotes } from 'sonolus-minimai-engine'
 import { installItems } from './engine.js'
 import {
@@ -31,19 +40,16 @@ import { levelDataFrom } from '../results/levelData.js'
 import { type ResultMode, type ServedLevel, createResults, replayObject } from '../results/results.js'
 import { type Config, DEFAULT_ENGINE, type ShareConfig } from '../config.js'
 import type { Builders } from '../files/builders.js'
-import { buildKeyIndex, dataKey as dataKeyOfChart } from '../files/keys.js'
+import { buildKeyIndex } from '../files/keys.js'
 import { BACKGROUND_CONSTANTS } from '../files/background.js'
 import { ResourceIndex, createFiles, redirectTo } from '../files/route.js'
 import type { Publisher } from '../files/publish.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 import { type ReplaySearch, type Searches, createSearches, toQuery, toReplaySearch } from './forms.js'
-import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
+import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, levelDataKey, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
 import { withNote } from './text.js'
-import type { Activity, ActivityEvent } from '../admin/activity.js'
-import { STATUS_ACTIONS, STATUS_POST, type Status, healthName, statusLines } from '../admin/status.js'
-import type { Post } from '../db/posts.js'
 import { POST_ACTIONS, POST_CREATES, POST_SEARCHES, type PostGroup, installPosts } from './posts.js'
 import { REPLAY_ACTIONS, REPLAY_SEARCHES, USER_ACTIONS, USER_SEARCHES, type UserGroup, banMessage, installUsers, reasonOf, replayFilterFor } from './users.js'
 import type { Retention } from '../db/retention.js'
@@ -71,23 +77,31 @@ export type AppDeps = {
     share?: ShareConfig
     /** Seeds random order. Defaults to a new seed per request: every request is a fresh shuffle (pages are independent draws). */
     shuffleSeed?: () => number
-    /** Sonolus sign-in. Without it the server has no sign-in. */
+    /** Sonolus sign-in; also given by `admin`. Without either the server has no sign-in. */
     sessions?: SessionStore
-    /** Submitting results (replays), validated and kept in the database; needs sign-in. */
-    results?: { db: Database; mode: ResultMode; retention?: Retention; log?: (line: string) => void }
+    /** The admin post (its sessions also turn on sign-in), and hiding songs from a level (with results' database). */
+    admin?: SonolusAdminDeps
+    /** The songs an admin hid (from the database): none of their levels are served. */
+    hiddenSongs?: Iterable<string>
     /** The posts at startup (`loadPosts`); posts need the results' database. */
     posts?: Post[]
     /** The activity log: every admin's and moderator's action writes a row. */
     activity?: Activity
     /** The server's status and health: the status post, and /healthz. */
     status?: Status
+    /** The files admins put in place of Drive's, by song (from the database). */
+    songOverrides?: Map<string, SongOverrides>
+    /** The level data admins put in place of Drive's, by level name, with its notes (from the database). */
+    levelOverrides?: Map<string, LevelOverride>
+    /** What processes an admin's uploaded music, cover or preview. */
+    uploadTools?: UploadTools
+    /** Submitting results (replays), validated and kept in the database; needs sign-in. */
+    results?: { db: Database; mode: ResultMode; retention?: Retention; log?: (line: string) => void }
 }
 
 /** The result screen's submit button: it shows only when a submit form exists. */
 const RESULT_SUBMITS = { replay: { title: '#SUBMIT', requireConfirmation: false, options: {} } }
 
-/** The largest replay file an upload takes; a 795-note chart's replay is about 40 KB. */
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 /** Block anything beside the base /. No AI training */
 export const ROBOTS_TXT = ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /', ''].join('\n')
@@ -102,34 +116,49 @@ const USE_TYPES = ['skin', 'effect', 'particle'] as const
 export const createApp = (deps: AppDeps) => {
     const { config } = deps
     const resources = deps.resources ?? new ResourceIndex()
+    const hidden = new Set(deps.hiddenSongs ?? [])
+    const overrides = deps.songOverrides ?? new Map<string, SongOverrides>()
+    const levelOverrides = deps.levelOverrides ?? new Map<string, LevelOverride>()
     const searches = createSearches(deps.catalog)
     const seed = deps.shuffleSeed ?? (() => Math.floor(Math.random() * 2 ** 32))
     const sonolus = new Sonolus({
         address: config.address,
         fallbackLocale: 'en',
-        level: { searches },
+        level: { searches, actions: LEVEL_ACTIONS },
         playlist: { searches },
+        post: { creates: POST_CREATES, searches: POST_SEARCHES, actions: { ...ADMIN_ACTIONS, ...POST_ACTIONS, ...STATUS_ACTIONS } },
         replay: { searches: REPLAY_SEARCHES, actions: REPLAY_ACTIONS },
-        post: { creates: POST_CREATES, searches: POST_SEARCHES, actions: { ...POST_ACTIONS, ...STATUS_ACTIONS } },
         // Its types leave out `user`, though sonolus-express reads it as it does the other groups.
         ...({ user: { searches: USER_SEARCHES, actions: USER_ACTIONS } } as {}),
         levelResult: { submits: deps.results ? RESULT_SUBMITS : {} },
-        // A level result uploads two files: the replay data and its configuration.
-        upload: { options: { limits: { fileSize: MAX_UPLOAD_BYTES, files: 2 } }, maxCount: 2 },
+        // Up to an admin's four files (level data, music, cover, preview); a result's two replay files are held to
+        // MAX_REPLAY_FILE_BYTES by its own upload handler.
+        upload: { options: { limits: { fileSize: ADMIN_UPLOAD_BYTES, files: 4 } }, maxCount: 4 },
     })
     installItems(sonolus, config.packDir, config.engine ?? DEFAULT_ENGINE)
-    sonolus.title = 'Minimai charts'
+    sonolus.title = 'Minimai Server'
 
     /** Everything that depends on the catalog, swapped whole by `reload`. Built covers' hashes carry over. */
     const viewOf = (catalog: Catalog) => {
-        // Served once, so that songs and entries share objects (a song with hidden charts is a copy).
-        const served = servedSongs(catalog.songs)
+        // Admins' level data in place of Drive's, then served once, so that songs and entries share objects (a song
+        // with hidden charts is a copy).
+        const songs = withLevelOverrides(catalog.songs, levelOverrides)
+        const served = servedSongs(songs, hidden)
         const entries = toEntries(served)
         const order = catalog.versions ?? []
         const index = buildKeyIndex(catalog)
         const playlists = groupPlaylists(served)
+        const withheld = withheldEntries(songs, hidden)
+        const withheldPlaylists = groupPlaylists([...new Set(withheld.map((e) => e.song))])
         return {
             catalog,
+            /** Each level's chart as Drive has it, before an admin's data: what reverting the data goes back to. */
+            driveCharts: new Map(catalog.songs.flatMap((s) => s.charts.map((c) => [c.name, c] as const))),
+            /** For admins (the Hidden search): the levels no list shows and why, and their songs' playlists. */
+            withheld,
+            withheldByName: new Map(withheld.map((e) => [e.chart.name, e])),
+            withheldPlaylists: withheldPlaylists.playlists,
+            withheldPlaylistsByName: withheldPlaylists.byName,
             entries,
             relations: createRelations(entries),
             /** The newest version that has songs here (zetaraku may list one before any of its songs is on Drive). */
@@ -175,6 +204,8 @@ export const createApp = (deps: AppDeps) => {
         sha1: (kind, key) => resources.sha1(kind, key),
         rescObject: (kind, key) => resources.rescObject(kind, key),
         bucketUrl: deps.publisher && ((object) => deps.publisher!.urlOf(object)),
+        overrides: (song) => overrides.get(song.songKey),
+        levelData: (chart) => levelOverrides.get(chart.name)?.dataKey,
         warm: (kind, key) => view.files.warm(kind, key),
         coverCdns: config.coverCdns,
     }
@@ -216,11 +247,14 @@ export const createApp = (deps: AppDeps) => {
     const find = (query: Query) => runQuery(view.entries, query, view.texts, seed())
     const songsOf = (matched: Entry[]) => [...new Set(matched.map((e) => e.song))]
 
-    const sessions = deps.sessions
-    /** Whether a signed-in player may do this; nobody signed out may. */
-    const may = (user: SessionUser | undefined, permission: Permission) => !!user && can(user.roles, permission)
+    const admin = deps.admin
+    const sessions = deps.sessions ?? admin?.sessions
+    /** The roles a player holds here: theirs, and `admin` when ADMIN_USER_IDS names them. */
+    const rolesOf = (user: SessionUser): readonly Role[] => (admin?.adminIds.has(user.id) ? [...user.roles, 'admin'] : user.roles)
     /** Writes an action to the activity log (nothing without one). */
     const record = (e: ActivityEvent) => void deps.activity?.write(e)
+    /** Whether a signed-in player may do this; nobody signed out may. */
+    const may = (user: SessionUser | undefined, permission: Permission) => !!user && can(rolesOf(user), permission)
     const db = deps.results?.db
     /** The signed-in player's bests, for the tag in front of each level they have played (none signed out). */
     const bestsFor = async (session: string | undefined): Promise<Bests | undefined> => {
@@ -229,10 +263,50 @@ export const createApp = (deps: AppDeps) => {
         return user ? bestsOnCurrentBoards(db, user.id) : undefined
     }
 
+    /** Whether a request is an admin's: they also get the Hidden search, the levels it finds, and hide/show. */
+    const isAdminRequest = async (session: string | undefined) => !!(admin && (await allowed(admin, session, 'songs.edit')))
+    /** Hiding a song and replacing its files are kept in the database, so they need one, and an admin. */
+    const canHide = !!(admin && db)
+    const edits =
+        admin && db
+            ? createEdits({
+                  db,
+                  store: deps.store,
+                  tools: deps.uploadTools ?? {},
+                  resources,
+                  overrides,
+                  levelOverrides,
+                  levelsChanged: () => (view = viewOf(view.catalog)),
+                  publisher: deps.publisher,
+                  log: admin.log ?? (() => undefined),
+                  record,
+              })
+            : undefined
+    /** The level an Edit is made on, with Drive's notes to go back to. */
+    const editLevel = (name: string) => {
+        const drive = view.driveCharts.get(name)
+        return { name, driveNotesHash: drive && !drive.unbuildable ? (drive.notesHash ?? null) : null }
+    }
+    /** The search forms a request may see: the Hidden search is for admins only. */
+    const searchesFor = (forms: Searches, asAdmin: boolean) => (asAdmin ? forms : { ...forms, hidden: false })
+    /** Why a withheld playlist's songs aren't served: hidden, a level that doesn't build, or both. */
+    const withheldOf = (songs: Song[]): Withheld => ({
+        hidden: songs.some((song) => hidden.has(song.songKey)),
+        unbuildable: songs.some((song) => song.charts.some((chart) => chart.unbuildable !== undefined)),
+    })
+    const withheldLevelModel = (entry: Entry & { withheld: Withheld }, bests?: Bests) => {
+        const item = levelModel(entry, bests)
+        return { ...item, tags: [...withheldTags(entry.withheld), ...item.tags] }
+    }
+    const withheldPlaylistModel = (playlist: Playlist, bests?: Bests) => {
+        const item = playlistModel(playlist, bests)
+        return { ...item, tags: [...withheldTags(withheldOf(playlist.songs)), ...item.tags] }
+    }
+
     sonolus.level.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
-            searches: sonolus.level.searches,
+            searches: searchesFor(sonolus.level.searches, await isAdminRequest(session)),
             sections: [
                 levelSection('#RANDOM', view.relations.randomSongs(seed()), RANDOM, bests),
                 levelSection('#NEWEST', newest(), NEWEST, bests),
@@ -242,25 +316,47 @@ export const createApp = (deps: AppDeps) => {
     }
 
     sonolus.level.listHandler = async ({ search, page, session }) => {
+        const asAdmin = await isAdminRequest(session)
         const bests = await bestsFor(session)
+        const forms = searchesFor(sonolus.level.searches, asAdmin)
+        if (search.type === 'hidden') {
+            // Anyone can ask for it by hand; only an admin gets anything.
+            const { pageCount, items } = paginate(asAdmin ? view.withheld : [], page)
+            return { searches: forms, pageCount, items: items.map((entry) => withheldLevelModel(entry, bests)) }
+        }
         const { pageCount, items } = paginate(listed(search), page)
-        return { searches: sonolus.level.searches, pageCount, items: items.map((entry) => levelModel(entry, bests)) }
+        return { searches: forms, pageCount, items: items.map((entry) => levelModel(entry, bests)) }
     }
 
     /** A level's leaderboards on its details; none without results (set below). */
     let leaderboardsFor = async (_entry: Entry, _session: string | undefined): Promise<ServerItemLeaderboardModel[]> => []
 
     sonolus.level.detailsHandler = async ({ itemName, session }) => {
-        const entry = view.byName.get(itemName)
+        const asAdmin = await isAdminRequest(session)
+        const served = view.byName.get(itemName)
+        // A hidden or unbuildable level opens for admins only, to show it again or fix it.
+        const withheld = served ? undefined : asAdmin ? view.withheldByName.get(itemName) : undefined
+        const entry = served ?? withheld
         if (!entry) return 404
         const bests = await bestsFor(session)
-        const item = levelModel(entry, bests)
+        const item = withheld ? withheldLevelModel(withheld, bests) : levelModel(entry, bests)
+        const { songKey } = entry.song
+        const current = { ...overrides.get(songKey), ...(levelOverrides.has(itemName) ? { data: levelOverrides.get(itemName)!.dataKey } : {}) }
+        const viewer = sessions && session ? await sessions.user(session) : undefined
+        const boards = served && db && may(viewer, 'boards.archive') ? await boardActions(db, itemName) : {}
+        const actions = {
+            ...(asAdmin && canHide ? { ...(hidden.has(songKey) ? { show: true } : { hide: true }), edit: editForm(current) } : {}),
+            ...(served && admin && may(viewer, 'catalog') ? { reingest: true } : {}),
+            ...(boards.archive ? { archiveBoard: true } : {}),
+            ...(boards.reopen ? { reopenBoard: true } : {}),
+        }
+        if (withheld) return { item, description: item.description, actions, hasCommunity: false, leaderboards: [], sections: [] }
         const related = view.relations.related(entry, seed())
         const designer = entry.chart.designer
         return {
             item,
             description: item.description,
-            actions: sonolus.level.actions,
+            actions,
             hasCommunity: false,
             leaderboards: await leaderboardsFor(entry, session),
             sections: [
@@ -273,10 +369,69 @@ export const createApp = (deps: AppDeps) => {
         }
     }
 
+    // Hide or show a level's song, edit it, or archive or reopen its board. Anyone can call the route, so the
+    // permission is checked here again.
+    sonolus.level.submitActionHandler = async ({ session, itemName, value }) => {
+        if (value.type === 'reingest') {
+            const user = sessions && session ? await sessions.user(session) : undefined
+            if (!user) return 401
+            const entry = view.byName.get(itemName)
+            if (!admin || !entry || !may(user, 'catalog')) return 404
+            const { folderId, songKey } = entry.song
+            return admin.maintenance.start(`admin ${user.handle}`, user, { kind: 'reingest', folderId, songKey }) ? { key: '', hashes: [], shouldUpdateItem: true } : 400
+        }
+        if (value.type === 'archiveBoard' || value.type === 'reopenBoard') {
+            const user = sessions && session ? await sessions.user(session) : undefined
+            if (!user) return 401
+            if (!db || !may(user, 'boards.archive') || !view.byName.has(itemName)) return 404
+            const archiving = value.type === 'archiveBoard'
+            const reason = archiving ? reasonOf(value.options.reason) : undefined
+            const board = archiving ? await archiveBoard(db, { levelName: itemName, by: user.id, ...(reason ? { reason } : {}) }) : await reopenBoard(db, itemName)
+            if (board === undefined) return 400
+            const line = `${user.name}#${user.handle} ${archiving ? 'archived' : 'reopened'} board ${board} of ${itemName}${reason ? `: ${reason}` : ''}`
+            admin?.log?.(line)
+            record({ actor: user, kind: archiving ? 'board.archive' : 'board.reopen', target: itemName, title: line, detail: { board, ...(reason ? { reason } : {}) } })
+            return { key: '', hashes: [], shouldUpdateItem: true }
+        }
+        const entry = view.byName.get(itemName) ?? view.withheldByName.get(itemName)
+        if (!admin || !db || !entry) return 404
+        if (!(await admin.sessions.user(session))) return 401
+        const user = await allowed(admin, session, 'songs.edit')
+        if (!user) return 404
+        if (value.type === 'edit') return edits!.submit(entry.song, editLevel(itemName), user, value.rawOptions)
+        if (value.type !== 'hide' && value.type !== 'show') return 400
+        const hide = value.type === 'hide'
+        const { songKey } = entry.song
+        if (!(await setSongHidden(db, songKey, hide))) return 400
+        if (hide) hidden.add(songKey)
+        else hidden.delete(songKey)
+        view = viewOf(view.catalog)
+        const line = `${user.name}#${user.handle} ${hide ? 'hid' : 'showed'} ${songKey}`
+        admin.log?.(line)
+        record({ actor: user, kind: hide ? 'song.hide' : 'song.show', target: songKey, title: line })
+        return { key: '', hashes: [], shouldUpdateItem: true }
+    }
+    // The files of an Edit: only the admin who submitted it may upload them.
+    const editingAdmin = async (session: string | undefined, itemName: string) => {
+        if (!admin || !edits || !(view.byName.has(itemName) || view.withheldByName.has(itemName))) return 404
+        if (!(await admin.sessions.user(session))) return 401
+        return (await allowed(admin, session, 'songs.edit')) ?? 404
+    }
+    sonolus.level.preUploadActionHandler = async ({ session, itemName, key }) => {
+        const user = await editingAdmin(session, itemName)
+        if (typeof user === 'number') return user
+        return edits!.preUpload(key, user) ? true : 400
+    }
+    sonolus.level.uploadActionHandler = async ({ session, itemName, key, files }) => {
+        const user = await editingAdmin(session, itemName)
+        if (typeof user === 'number') return user
+        return edits!.upload(key, user, files)
+    }
+
     sonolus.playlist.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
-            searches: sonolus.playlist.searches,
+            searches: searchesFor(sonolus.playlist.searches, await isAdminRequest(session)),
             sections: [
                 playlistSection('#RANDOM', view.relations.randomSongs(seed()).map(songOf), RANDOM, bests),
                 playlistSection('#NEWEST', newest().map(songOf), NEWEST, bests),
@@ -286,15 +441,27 @@ export const createApp = (deps: AppDeps) => {
     }
 
     sonolus.playlist.listHandler = async ({ search, page, session }) => {
+        const asAdmin = await isAdminRequest(session)
         const bests = await bestsFor(session)
+        const forms = searchesFor(sonolus.playlist.searches, asAdmin)
+        if (search.type === 'hidden') {
+            const { pageCount, items } = paginate(asAdmin ? view.withheldPlaylists : [], page)
+            return { searches: forms, pageCount, items: items.map((playlist) => withheldPlaylistModel(playlist, bests)) }
+        }
         const { pageCount, items } = paginate(playlistsOf(songsOf(listed(search))), page)
-        return { searches: sonolus.playlist.searches, pageCount, items: items.map((playlist) => playlistModel(playlist, bests)) }
+        return { searches: forms, pageCount, items: items.map((playlist) => playlistModel(playlist, bests)) }
     }
 
     sonolus.playlist.detailsHandler = async ({ itemName, session }) => {
-        const playlist = view.playlistsByName.get(itemName)
+        const served = view.playlistsByName.get(itemName)
+        const withheld = served ? undefined : (await isAdminRequest(session)) ? view.withheldPlaylistsByName.get(itemName) : undefined
+        const playlist = served ?? withheld
         if (!playlist) return 404
         const bests = await bestsFor(session)
+        if (withheld) {
+            const item = withheldPlaylistModel(withheld, bests)
+            return { item, description: item.description, actions: {}, hasCommunity: false, leaderboards: [], sections: [] }
+        }
         const item = playlistModel(playlist, bests)
         const others = view.relations
             .randomSongs(seed(), playlist.songs[0])
@@ -337,7 +504,10 @@ export const createApp = (deps: AppDeps) => {
         },
     })
 
-    // Posts: announcements for everyone (with a database); the status and the activity log for admins and moderators.
+    /** Whether a catalog is staged, as the server post last found: its tag. */
+    let stagedNow = false
+
+    // Posts: announcements for everyone (with a database), and the server post for admins.
     const postsScreen = installPosts(sonolus.post as unknown as PostGroup, {
         ...(db ? { db } : {}),
         ...(sessions ? { sessions } : {}),
@@ -345,7 +515,53 @@ export const createApp = (deps: AppDeps) => {
         posts: deps.posts ?? [],
         banner: sonolus.banner,
         record,
-        specials: deps.status ? [statusPost(deps.status)] : [],
+        ...(admin
+            ? {
+                  log: admin.log,
+                  specials: [
+                      ...(deps.status ? [statusPost(deps.status)] : []),
+                      {
+                          name: ADMIN_POST,
+                          item: () => adminPost(admin.maintenance, Date.now(), stagedNow),
+                          allowed: (user: SessionUser) => may(user, 'catalog'),
+                          details: async () => {
+                              const [staged, applied] = admin.catalog ? await Promise.all([admin.catalog.staged(), admin.catalog.applied()]) : [undefined, []]
+                              stagedNow = staged !== undefined
+                              return {
+                                  description: `${describeMaintenance(admin.maintenance.status())}${admin.catalog ? `\n\n${catalogLines(staged, applied).join('\n')}` : ''}`,
+                                  actions: {
+                                      run: true,
+                                      ...(staged ? { applyStaged: true, discardStaged: true } : {}),
+                                      ...(applied.length ? { rollback: rollbackForm(applied) } : {}),
+                                      reload: true,
+                                  },
+                              }
+                          },
+                          submit: async (user: SessionUser, value: { type: string; options: Record<string, unknown> }) => {
+                              const start = (job: MaintenanceJob) => (admin.maintenance.start(`admin ${user.handle}`, user, job) ? undefined : 400)
+                              if (value.type === 'run') return start(value.options.mode === 'apply' ? { kind: 'update', apply: 'always' } : { kind: 'build' })
+                              if (value.type === 'applyStaged') return start({ kind: 'applyStaged' })
+                              if (value.type === 'rollback') {
+                                  const runId = typeof value.options.runId === 'string' ? value.options.runId : ''
+                                  return runId ? start({ kind: 'rollback', runId }) : 400
+                              }
+                              if (value.type === 'discardStaged') {
+                                  if (!admin.catalog || !(await admin.catalog.staged())) return 400
+                                  await admin.catalog.discard()
+                                  stagedNow = false
+                                  const reason = reasonOf(value.options.reason)
+                                  const line = `${user.name}#${user.handle} discarded the staged catalog${reason ? `: ${reason}` : ''}`
+                                  admin.log?.(line)
+                                  record({ actor: user, kind: 'catalog.discard', title: line, ...(reason ? { detail: { reason } } : {}) })
+                                  return undefined
+                              }
+                              if (value.type !== 'reload' || !(await admin.reloadCatalog().then(() => true, () => false))) return 400
+                              return undefined
+                          },
+                      },
+                  ],
+              }
+            : {}),
     })
 
     const packTypes = (['skin', 'background', 'effect', 'particle', 'engine'] as const).filter((type) => sonolus[type].items.length > 0)
@@ -360,6 +576,7 @@ export const createApp = (deps: AppDeps) => {
             { type: 'replay' },
             ...packTypes.map((type) => ({ type })),
             ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
+            ...(admin && (await allowed(admin, session, 'catalog')) ? [{ type: 'post' as const, title: '#SERVER', icon: 'customServer' as const, itemName: ADMIN_POST }] : []),
             ...[postsScreen.logButton(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),
             { type: 'configuration' },
         ],
@@ -379,7 +596,7 @@ export const createApp = (deps: AppDeps) => {
         const levelData = levelDataFrom(deps.store, () => view.index, deps.builders)
         const servedLevel = (levelName: string): ServedLevel | undefined => {
             const entry = view.byName.get(levelName)
-            return entry?.chart.notesHash ? { dataKey: dataKeyOfChart(entry.song, entry.chart), notesHash: entry.chart.notesHash } : undefined
+            return entry?.chart.notesHash ? { dataKey: levelDataKey(entry.song, entry.chart, itemDeps), notesHash: entry.chart.notesHash } : undefined
         }
         // Each board's top records on level details, kept until a record on the board changes.
         const topRecords = new Map<number, BoardRecord[]>()
@@ -442,22 +659,22 @@ export const createApp = (deps: AppDeps) => {
         // Everyone's accepted replays, found by a search, or one player's (from their profile); for moderators, the deleted ones.
         sonolus.replay.listHandler = async ({ session, search, page }) => {
             const user = session ? await sessions.user(session) : undefined
-            const searches = replaySearches(user)
+            const forms = replaySearches(user)
             const offset = page * REPLAYS_PER_PAGE
             if (search.type === 'deleted') {
-                if (!may(user, 'replays.moderate')) return { searches, pageCount: 1, items: [] }
+                if (!may(user, 'replays.moderate')) return { searches: forms, pageCount: 1, items: [] }
                 const raw = search.options.author
                 const author = (typeof raw === 'string' ? raw.trim() : '') || undefined
                 const pageCount = Math.max(1, Math.ceil((await countDeletedReplays(resultsDb, author)) / REPLAYS_PER_PAGE))
                 const items = replayModels(await deletedReplays(resultsDb, { limit: REPLAYS_PER_PAGE, offset, author }), await bestsFor(session))
-                return { searches, pageCount, items }
+                return { searches: forms, pageCount, items }
             }
             const playerId = search.type === 'player' ? search.options.player : undefined
             const query = toReplaySearch(search)
             const filter = playerId ? { ...replayFilterFor(playerId, user?.id), withBanned: may(user, 'players.ban') } : query ? searchFilter(query) : {}
             const pageCount = Math.max(1, Math.ceil((await countRecentReplays(resultsDb, filter)) / REPLAYS_PER_PAGE))
             const items = replayModels(await recentReplays(resultsDb, { ...filter, limit: REPLAYS_PER_PAGE, offset }), await bestsFor(session))
-            return { searches, pageCount, items }
+            return { searches: forms, pageCount, items }
         }
         // A watchable replay, with Delete for moderators; a deleted one only for moderators, with Restore.
         sonolus.replay.detailsHandler = async ({ session, itemName }) => {
@@ -561,9 +778,9 @@ export const createApp = (deps: AppDeps) => {
             const named = await boardNamed(itemName, leaderboardName)
             const parsed = parseRecordName(recordName)
             if (named === 404 || !parsed || parsed.boardId !== named.board?.id) return 404
-            const record = await boardRecord(resultsDb, parsed.boardId, parsed.playerId)
-            if (!record) return 404
-            const replay = record.replayId === undefined ? undefined : await watchableReplay(resultsDb, record.replayId)
+            const found = await boardRecord(resultsDb, parsed.boardId, parsed.playerId)
+            if (!found) return 404
+            const replay = found.replayId === undefined ? undefined : await watchableReplay(resultsDb, found.replayId)
             const entry = view.byName.get(itemName)!
             return { replays: replay ? [toReplayModel(replay, entry, itemDeps, await bestsFor(session))] : [] }
         }
@@ -610,7 +827,7 @@ export const createApp = (deps: AppDeps) => {
     }
     app.get('/files/:type/:item/:key', (req, res) => view.files.handler(req, res))
     app.use(sonolus.router)
-    // An upload over the limits (MAX_UPLOAD_BYTES, two files) is refused before it is read whole.
+    // An upload over the limits (ADMIN_UPLOAD_BYTES, four files) is refused before it is read whole.
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
         const code = (error as { code?: string } | undefined)?.code
         if (code === 'LIMIT_FILE_SIZE') return void res.status(413).end()
@@ -619,12 +836,12 @@ export const createApp = (deps: AppDeps) => {
     })
     if (deps.share?.mode === 'spa') app.use(new SonolusSpaShare(deps.share.publicPath).router)
     if (deps.share?.mode === 'redirect') app.use(new SonolusRedirectShare(deps.share.root).router)
-    /** What the catalog serves now, for the status post: songs, levels, unbuildable levels (no hidden songs yet). */
+    /** What the catalog serves now, for the status post: songs, levels, unbuildable levels, hidden songs. */
     const counts = () => ({
         songs: view.catalog.songs.length,
         levels: view.entries.length,
-        unbuildable: view.catalog.songs.flatMap((s) => s.charts).filter((c) => c.unbuildable).length,
-        hidden: 0,
+        unbuildable: view.withheld.filter((e) => e.withheld.unbuildable).length,
+        hidden: hidden.size,
     })
     return { app, sonolus, reload, catalog: () => view.catalog, counts }
 }

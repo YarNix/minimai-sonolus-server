@@ -389,15 +389,28 @@ describe('best scores', () => {
     const PLAYER = 'p'.repeat(64)
     const chart = built[0]!
     /** A database with a player and a board on `chart`, and files for replays. */
-    const setup = async (db: Database) => {
-        await recordLevels(db, catalog)
+    /** `direct`: the board inserted by hand, for a database migrated only part of the way (today's code needs every column). */
+    const setup = async (db: Database, o: { direct?: boolean } = {}) => {
+        if (!o.direct) await recordLevels(db, catalog)
+        else {
+            const song = catalog.songs.find((x) => x.charts.includes(chart))!
+            await db.query(`insert into songs (song_key, folder_id) values ($1, $2)`, [song.songKey, song.folderId])
+            await db.query(`insert into levels (name, song_key, slot, inote) values ($1, $2, $3, $4)`, [chart.name, song.songKey, chart.slot, chart.inote])
+        }
         await db.query(`insert into players (id, handle, name) values ($1, '1', 'player')`, [PLAYER])
         await saveResources(db, [
             { kind: 'level_data', key: 'ld', size: 1, sha1: 'a'.repeat(40) },
             { kind: 'replay_data', key: 'rd', size: 1, sha1: 'b'.repeat(40) },
             { kind: 'replay_configuration', key: 'rc', size: 1, sha1: 'c'.repeat(40) },
         ])
-        return play(db, chart)
+        if (!o.direct) return play(db, chart)
+        const [row] = await db.query<{ id: string }>('insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, $2, $3, $4) returning id', [
+            chart.name,
+            chart.notesHash,
+            RULES,
+            JSON.stringify(chart.notes),
+        ])
+        return Number(row!.id)
     }
     type Play = { achievementUnits: number; dxScore: number; grade: string }
     const best = (board: number, p: Play, replayId?: number) => ({ playerId: PLAYER, leaderboardId: board, maxCombo: 1, ...p, ...(replayId ? { replayId } : {}) })
@@ -466,7 +479,7 @@ describe('best scores', () => {
         const earlier = await mkdtemp(join(tmpdir(), 'migrations-'))
         for (const m of all.slice(0, at)) await copyFile(join(MIGRATIONS_DIR, `${m.version}_${m.name}.sql`), join(earlier, `${m.version}_${m.name}.sql`))
         await migrate(db, earlier)
-        const board = await setup(db)
+        const board = await setup(db, { direct: true })
         await replay(db, board, { achievementUnits: 990_000, dxScore: 1300, grade: 'NONE' })
         await replay(db, board, { achievementUnits: 995_000, dxScore: 900, grade: 'FC_PLUS' })
         await db.query(

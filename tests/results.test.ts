@@ -16,7 +16,7 @@ import { boardRecords } from '../src/db/leaderboards.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
 import { migrate } from '../src/db/migrations.js'
 import { bestScore, dropBestFrom } from '../src/db/results.js'
-import { setRescObject } from '../src/db/resources.js'
+import { saveResources, setRescObject } from '../src/db/resources.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { dropLocalCopies } from '../src/files/localCopies.js'
 import { createPublisher } from '../src/files/publish.js'
@@ -24,7 +24,7 @@ import { MemoryStore } from '../src/storage/memoryStore.js'
 import { createBuilders } from '../src/files/builders.js'
 import { type ResultMode, createResults } from '../src/results/results.js'
 import { levelDataFrom, servedLevelIn } from '../src/results/levelData.js'
-import { buildKeyIndex } from '../src/files/keys.js'
+import { buildKeyIndex, dataKey, objectName } from '../src/files/keys.js'
 import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 import type { Retention } from '../src/db/retention.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
@@ -197,6 +197,43 @@ describe('submitting results, validation logged', () => {
         const unknown = { ...s.level, name: 'not-a-level', data: {} } as unknown as LevelItem
         assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { level: unknown }), [400])
     })
+    it('puts a play on older level data with the same notes on the open board', async () => {
+        const song = catalog.songs.find((x) => x.charts.includes(target))!
+        const older = dataKey(song, target)
+        const olderBody = Buffer.from(await (await fetch(new URL((await s.levelItem()).data.url!, s.base()))).arrayBuffer())
+        await saveResources(s.db, [{ kind: 'level_data', key: older, size: olderBody.length, sha1: sha1(olderBody) }])
+        assert.deepEqual(await s.play(() => J.GOOD!), [200, 200])
+        const board = (await openBoard(s.db, target.name))!
+        // A Drive edit that leaves the notes alone: a new key, its data moved by a bgm offset.
+        const next = structuredClone(catalog)
+        const edited = next.songs.find((x) => x.songKey === song.songKey)!
+        edited.files.maidata.modified = `${edited.files.maidata.modified}-edited`
+        const current = dataKey(edited, edited.charts.find((c) => c.name === target.name)!)
+        assert.notEqual(current, older)
+        const level = JSON.parse(gunzipSync(olderBody).toString('utf8')) as { bgmOffset: number }
+        await store.put(objectName('level_data', current), gzipSync(JSON.stringify({ ...level, bgmOffset: level.bgmOffset + 0.5 })), { contentType: 'application/gzip' })
+        await s.serveCatalog(next)
+        try {
+            assert.notEqual((await s.levelItem()).data.url, new URL(`/files/level/data/${older}`, s.base()).href)
+            assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { level: { ...s.level, data: { hash: sha1(olderBody) } } }), [200, 200])
+            const last = (await s.db.query<{ leaderboard_id: string; level_data_key: string }>('select leaderboard_id, level_data_key from replays order by id desc limit 1'))[0]!
+            assert.deepEqual([Number(last.leaderboard_id), last.level_data_key], [board.id, older])
+            assert.equal((await openBoard(s.db, target.name))?.id, board.id)
+        } finally {
+            await s.serveCatalog(catalog)
+        }
+    })
+    it("refuses another level's data submitted under this level's name", async () => {
+        const song = catalog.songs.find((x) => x.charts.some((c) => c.notesHash && !c.unbuildable && c.notesHash !== target.notesHash))!
+        const other = song.charts.find((c) => c.notesHash && !c.unbuildable && c.notesHash !== target.notesHash)!
+        const item = ((await (await fetch(`${s.base()}/sonolus/levels/${other.name}`)).json()) as { item: LevelItem }).item
+        const body = Buffer.from(await (await fetch(new URL(item.data.url!, s.base()))).arrayBuffer())
+        await saveResources(s.db, [{ kind: 'level_data', key: dataKey(song, other), size: body.length, sha1: sha1(body) }])
+        const stored = (await s.replays()).length
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { level: { ...s.level, data: { hash: sha1(body) } } }), [400])
+        assert.match(s.lines.at(-1)!, /submit refused, .*played on notes the level no longer serves/)
+        assert.equal((await s.replays()).length, stored)
+    })
     it('refuses a play on notes the level no longer serves, even while logging, at submit or at upload', async () => {
         const stored = (await s.replays()).length
         await s.serveCatalog(onOtherNotes())
@@ -348,9 +385,9 @@ describe('bests on level items, replays, upload limit', () => {
             await s.serveCatalog(catalog)
         }
     })
-    it('refuses an upload file over 5 MB', async () => {
+    it('refuses a replay file over 5 MB, though the server takes larger files for admins', async () => {
         const big = (files: Buffer[]) => void (files[0] = randomBytes(5 * 1024 * 1024 + 1))
-        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { forge: big }), [200, 413])
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { forge: big }), [200, 400])
     })
 })
 

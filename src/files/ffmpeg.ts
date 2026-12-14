@@ -63,6 +63,7 @@ export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
                 ],
                 PREVIEW_MP3,
             ),
+        encodePreview: (clip, ext) => run(clip, ext, ['-i', '$IN'], PREVIEW_MP3),
     }
 }
 

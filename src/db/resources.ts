@@ -50,7 +50,7 @@ export const dataKeysBySha1 = async (db: Queryable, sha1: string) =>
 /** Every column that refers to a file; a file none of them names may be deleted. */
 const REFERENCED = `select key from (
         select bgm_key as key from songs union select cover_key from songs union select preview_key from songs
-        union select background_key from songs
+        union select background_key from songs union select background_key_override from songs
         union select bgm_key_override from songs union select cover_key_override from songs union select preview_key_override from songs
         union select data_key from levels union select data_key_override from levels
         union select level_data_key from replays union select data_key from replays union select configuration_key from replays
