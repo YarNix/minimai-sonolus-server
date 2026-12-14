@@ -527,7 +527,7 @@ describe('sessions in the database', () => {
         let clock = Date.parse('2026-11-20T00:00:00Z')
         const sessions = new DbSessions(db, () => clock)
         const { session, expiration } = await sessions.create(profile('a'.repeat(64), 'one'))
-        assert.equal(expiration - clock, 30 * 24 * 3600 * 1000)
+        assert.equal(expiration - clock, 24 * 3600 * 1000, 'a day')
         assert.deepEqual(await new DbSessions(db, () => clock).user(session), { id: 'a'.repeat(64), handle: 'one', name: 'name-one', roles: [] })
         assert.equal(await sessions.user('nope'), undefined)
         assert.equal(await sessions.user(undefined), undefined)

@@ -9,7 +9,8 @@ import type { Role } from './permissions.js'
 /** A signed-in player. `roles` are read with each lookup, so a role given or taken away counts at once. */
 export type SessionUser = { id: string; handle: string; name: string; roles: readonly Role[] }
 
-export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
+/** How long a sign-in lasts: a day from signing in, not renewed by use. The app asks to sign in again after it. */
+export const SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 export type SessionStore = {
     create: (profile: ServiceUserProfile) => Promise<{ session: string; expiration: number }>
