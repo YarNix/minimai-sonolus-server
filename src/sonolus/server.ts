@@ -50,6 +50,9 @@ import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, levelData
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
 import { withNote } from './text.js'
+import { newVersions } from '../scoring/rating.js'
+import { createRatings } from './ratings.js'
+import { ratingText } from '../scoring/display.js'
 import { POST_ACTIONS, POST_CREATES, POST_SEARCHES, type PostGroup, installPosts } from './posts.js'
 import { REPLAY_ACTIONS, REPLAY_SEARCHES, USER_ACTIONS, USER_SEARCHES, type UserGroup, banMessage, installUsers, reasonOf, replayFilterFor } from './users.js'
 import type { Retention } from '../db/retention.js'
@@ -57,7 +60,10 @@ import type { Retention } from '../db/retention.js'
 /** What a section's link fills into the search form. */
 type SearchOptions = RawServerFormValue<'search', Searches['search']>['rawOptions']
 /** Where a section links: the search form with these options, or the Newest form. */
-type SectionLink = { type: 'search'; rawOptions: SearchOptions } | { type: 'newest'; rawOptions: Record<string, never> }
+type SectionLink =
+    | { type: 'search'; rawOptions: SearchOptions }
+    | { type: 'newest'; rawOptions: Record<string, never> }
+    | { type: 'oldest'; rawOptions: Record<string, never> }
 
 export type AppDeps = {
     config: Pick<Config, 'address' | 'packDir'> & Partial<Pick<Config, 'coverCdns' | 'engine'>>
@@ -185,12 +191,19 @@ export const createApp = (deps: AppDeps) => {
         }
     }
     let view = viewOf(deps.catalog)
+    /** The versions whose levels are new for the rating, from the catalog served. */
+    const servedNewVersions = () => newVersions(view.catalog.versions ?? [], view.currentVersion)
+    /** Players' stored ratings, recomputed after what changes them (none without a database). */
+    const ratings = deps.results ? createRatings({ db: deps.results.db, levels: () => view.byName, newVersions: servedNewVersions }) : undefined
+    // At start: the catalog may have changed while the server was down.
+    ratings?.recompute()
 
     /** Serves a new catalog from the next request on; an invalid one is refused and the old one kept. */
     const reload = (catalog: Catalog) => {
         const errors = validateCatalog(catalog)
         if (errors.length > 0) throw new Error(`catalog refused: ${errors.slice(0, 5).join('; ')}`)
         view = viewOf(catalog)
+        ratings?.recompute()
         const forms = createSearches(catalog)
         sonolus.level.searches = forms
         sonolus.playlist.searches = forms
@@ -214,7 +227,8 @@ export const createApp = (deps: AppDeps) => {
     /** The playlists of songs, once each, in the order of their first song. */
     const playlistsOf = (songs: Song[]) => [...new Set(songs.map((song) => view.playlistOf.get(song)!))]
     // Each kind of link on its own, as the section type takes one search form or the other.
-    const linked = (link?: SectionLink) => (!link ? {} : link.type === 'search' ? { search: { value: link } } : { search: { value: link } })
+    const linked = (link?: SectionLink) =>
+        !link ? {} : link.type === 'search' ? { search: { value: link } } : link.type === 'newest' ? { search: { value: link } } : { search: { value: link } }
     const iconOf = (title: string) => (title === '#RANDOM' ? { icon: 'shuffle' as const } : {})
     /** A level section, linked to the search that lists all of its kind when one is given. */
     const levelSection = (title: string, entries: Entry[], link?: SectionLink, bests?: Bests) => ({
@@ -234,10 +248,19 @@ export const createApp = (deps: AppDeps) => {
     })
     const RANDOM: SectionLink = { type: 'search', rawOptions: { random: true } }
     const NEWEST: SectionLink = { type: 'newest', rawOptions: {} }
-    /** The newest releases of the current version: no utage, each song once at its hardest chart. */
-    const newest = (count?: number) => view.relations.newest(view.currentVersion, count)
+    const OLDEST: SectionLink = { type: 'oldest', rawOptions: {} }
+    /** The newest releases of the versions the rating counts new (no utage, each song once at its hardest chart). */
+    const newest = (count?: number) => {
+        const fresh = servedNewVersions()
+        return view.relations.releases((version) => fresh.has(version ?? ''), count)
+    }
+    /** The same of the other versions. */
+    const oldest = (count?: number) => {
+        const fresh = servedNewVersions()
+        return view.relations.releases((version) => !fresh.has(version ?? ''), count)
+    }
     /** The levels a list shows: the Newest form's, else the search form's matches. */
-    const listed = (search: { type: string; options: unknown }) => (search.type === 'newest' ? newest(Infinity) : find(toQuery(search)))
+    const listed = (search: { type: string; options: unknown }) => (search.type === 'newest' ? newest(Infinity) : search.type === 'oldest' ? oldest(Infinity) : find(toQuery(search)))
     const songOf = (entry: Entry) => entry.song
     const searchFor = (rawOptions: SearchOptions | undefined): SectionLink | undefined => (rawOptions ? { type: 'search', rawOptions } : undefined)
     /** Text options take at most 100 characters. */
@@ -276,7 +299,10 @@ export const createApp = (deps: AppDeps) => {
                   resources,
                   overrides,
                   levelOverrides,
-                  levelsChanged: () => (view = viewOf(view.catalog)),
+                  levelsChanged: () => {
+                      view = viewOf(view.catalog)
+                      ratings?.recompute()
+                  },
                   publisher: deps.publisher,
                   log: admin.log ?? (() => undefined),
                   record,
@@ -310,6 +336,7 @@ export const createApp = (deps: AppDeps) => {
             sections: [
                 levelSection('#RANDOM', view.relations.randomSongs(seed()), RANDOM, bests),
                 levelSection('#NEWEST', newest(), NEWEST, bests),
+                levelSection('#OLDEST', oldest(), OLDEST, bests),
             ].filter((section) => section.items.length > 0),
             banner: sonolus.banner,
         }
@@ -391,6 +418,7 @@ export const createApp = (deps: AppDeps) => {
             const line = `${user.name}#${user.handle} ${archiving ? 'archived' : 'reopened'} board ${board} of ${itemName}${reason ? `: ${reason}` : ''}`
             admin?.log?.(line)
             record({ actor: user, kind: archiving ? 'board.archive' : 'board.reopen', target: itemName, title: line, detail: { board, ...(reason ? { reason } : {}) } })
+            ratings?.recompute()
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
         const entry = view.byName.get(itemName) ?? view.withheldByName.get(itemName)
@@ -406,6 +434,7 @@ export const createApp = (deps: AppDeps) => {
         if (hide) hidden.add(songKey)
         else hidden.delete(songKey)
         view = viewOf(view.catalog)
+        ratings?.recompute()
         const line = `${user.name}#${user.handle} ${hide ? 'hid' : 'showed'} ${songKey}`
         admin.log?.(line)
         record({ actor: user, kind: hide ? 'song.hide' : 'song.show', target: songKey, title: line })
@@ -435,6 +464,7 @@ export const createApp = (deps: AppDeps) => {
             sections: [
                 playlistSection('#RANDOM', view.relations.randomSongs(seed()).map(songOf), RANDOM, bests),
                 playlistSection('#NEWEST', newest().map(songOf), NEWEST, bests),
+                playlistSection('#OLDEST', oldest().map(songOf), OLDEST, bests),
             ].filter((section) => section.items.length > 0),
             banner: sonolus.banner,
         }
@@ -608,7 +638,10 @@ export const createApp = (deps: AppDeps) => {
             sessions,
             levelData,
             servedLevel,
-            onBestRaised: (id) => topRecords.delete(id),
+            onBestRaised: (id, playerId) => {
+                topRecords.delete(id)
+                ratings?.recompute([playerId])
+            },
         })
         sonolus.levelResult.submitHandler = ({ session, replay }) => results.submit({ session, replay })
         sonolus.levelResult.preUploadHandler = ({ session, key }) => results.preUpload({ session, key })
@@ -694,6 +727,9 @@ export const createApp = (deps: AppDeps) => {
             else topRecords.delete(boardId)
             ;(deps.results!.log ?? ((l: string) => console.log(`moderation: ${l}`)))(line)
             record({ ...event, title: line })
+            // The player whose bests may have changed: a replay's player, or the target of a ban or a record removed.
+            const player = typeof event.detail?.player === 'string' ? event.detail.player : event.target
+            if (player) ratings?.recompute([player])
         }
         // Delete and restore. Anyone can call the route, so the permission is checked here again.
         sonolus.replay.submitActionHandler = async ({ session, itemName, value }) => {
@@ -724,6 +760,13 @@ export const createApp = (deps: AppDeps) => {
             may: (user, permission) => may(user, permission),
             onModerated: (line, event) => moderated(line, event),
             levels: () => view.byName,
+            newVersions: servedNewVersions,
+            onRating: (playerId, rating) => void ratings?.store(playerId, rating),
+            levelItem: (entry, best, rating) => {
+                const item = levelModel(entry, new Map([[entry.chart.name, best]]))
+                // The rating after the achievement, the first tag.
+                return { ...item, tags: [...item.tags.slice(0, 1), { title: ratingText(rating) }, ...item.tags.slice(1)] }
+            },
             replays: async (filter, page, session) => replayModels(await recentReplays(resultsDb, { ...filter, ...page }), await bestsFor(session)),
         })
 
@@ -843,5 +886,5 @@ export const createApp = (deps: AppDeps) => {
         unbuildable: view.withheld.filter((e) => e.withheld.unbuildable).length,
         hidden: hidden.size,
     })
-    return { app, sonolus, reload, catalog: () => view.catalog, counts }
+    return { app, sonolus, reload, catalog: () => view.catalog, counts, ratingsIdle: () => ratings?.idle() ?? Promise.resolve() }
 }

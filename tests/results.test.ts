@@ -27,6 +27,8 @@ import { levelDataFrom, servedLevelIn } from '../src/results/levelData.js'
 import { buildKeyIndex, dataKey, objectName } from '../src/files/keys.js'
 import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 import type { Retention } from '../src/db/retention.js'
+import { ratingText } from '../src/scoring/display.js'
+import { levelRating } from '../src/scoring/rating.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
 import { createApp } from '../src/sonolus/server.js'
 import { J, engineReplay, replayOptions } from './replays.js'
@@ -72,7 +74,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
     const lines: string[] = []
     const bucket = options.bucket
     const publisher = bucket && createPublisher({ store, bucket: { store: bucket, publicUrl: 'https://files.example' }, record: (_kind, key, object) => setRescObject(db, key, object) })
-    const { app, sonolus, reload } = createApp({
+    const { app, sonolus, reload, ratingsIdle } = createApp({
         publisher,
         config: { address: 'http://localhost', packDir },
         catalog,
@@ -144,7 +146,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
             servedLevel: servedLevelIn(() => catalog),
             log: () => undefined,
         }).recheck(all)
-    return { db, server, sonolus, base, session, sessions, lines, play, playTampered, best, replays, level, levelItem, entities, recheck, serveCatalog }
+    return { db, server, sonolus, ratingsIdle, base, session, sessions, lines, play, playTampered, best, replays, level, levelItem, entities, recheck, serveCatalog }
 }
 
 const stream = (id: number) => (files: Buffer[]) => {
@@ -419,7 +421,7 @@ describe('the Players screen and profiles', () => {
         assert.equal(types[users - 1]?.type, 'engine')
         assert.deepEqual([types[users]!.title, types[users]!.icon], ['#USER', 'player'])
     })
-    it('lists you, the developers, the moderators and the newest players, and searches by newest only', async () => {
+    it('lists you, the developers, the moderators and the newest players, and searches by newest and by rating', async () => {
         await s.db.query(`update players set roles = array['admin'] where handle = 'dev'`)
         await s.db.query(`update players set roles = array['moderator'] where handle = 'mod'`)
         const newest = ['d'.repeat(64), 'c'.repeat(64), OTHER, PLAYER]
@@ -430,7 +432,7 @@ describe('the Players screen and profiles', () => {
         ])
         const signedIn = await get<Info>('/sonolus/users/info', s.session)
         assert.deepEqual(outline(signedIn)[0], ['#USER', [PLAYER]])
-        assert.deepEqual(signedIn.searches.map((x) => x.type), ['joined'])
+        assert.deepEqual(signedIn.searches.map((x) => x.type), ['joined', 'rating'])
         assert.deepEqual(signedIn.sections.map((x) => x.searchValues), [undefined, undefined, undefined, 'type=joined'])
         const dev = signedIn.sections[1]!.items[0] as unknown as User
         assert.deepEqual([dev.title, dev.handle, dev.tags], ['dev#dev', 'dev', [{ title: '#DEVELOPER', icon: 'settings' }]])
@@ -448,18 +450,31 @@ describe('the Players screen and profiles', () => {
         assert.deepEqual(await s.playTampered(), [200, 200])
         type Details = { description: string; sections: Section[] }
         const mine = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
+        const [best] = await s.db.query<{ achievement_units: number; top_grade: string }>('select achievement_units, top_grade from best_scores where player_id = $1', [PLAYER])
+        const rating = levelRating(target.internalLevelValue!, best!.achievement_units, best!.top_grade)
         assert.deepEqual(mine.description.split('\n'), [
+            `#RATING:#SEPARATOR_COLON:${rating}`,
             `#LEVEL:#SEPARATOR_COLON:1 / ${LEVELS}`,
             `SSS+ ${MAX > 1_000_000 ? 1 : 0} | SSS 1 | SS+ 1 | SS 1 | S+ 1 | S 1`,
             'AP+ 1 | AP 1 | FC+ 1 | FC 1',
             '5✧ 1 | 4✧ 1 | 3✧ 1 | 2✧ 1 | 1✧ 1',
         ])
-        assert.deepEqual(mine.sections.map((x) => [x.title, x.icon, x.items.length]), [['#REPLAY', 'replay', 2]])
-        assert.equal(mine.sections[0]!.searchValues, `type=player&player=${PLAYER}`)
+        // The replays, then the level counted, under the old versions (the sample's current version is Two+), with the player's score and its rating.
+        assert.deepEqual(mine.sections.map((x) => [x.title, x.icon, x.items.length]), [
+            ['#REPLAY', 'replay', 2],
+            ['#RATING:#SEPARATOR_SPACE:#SURROUND_PARENTHESES:#OLDEST', 'ranking', 1],
+        ])
+        const counted = mine.sections.find((x) => x.title.startsWith('#RATING'))!.items[0] as unknown as { name: string; tags: { title: string }[] }
+        assert.equal(counted.name, target.name)
+        assert.match(counted.tags[0]!.title, /^\d+\.\d{4}% SSS/, "the profile player's achievement first")
+        assert.equal(counted.tags[1]!.title, `#RATING:#SEPARATOR_COLON:${rating}`)
+        const replays = (d: Details) => d.sections.find((x) => x.title === '#REPLAY')!
+        assert.equal(replays(mine).searchValues, `type=player&player=${PLAYER}`)
         const seen = await get<Details>(`/sonolus/users/${PLAYER}`, other)
-        assert.equal(seen.sections[0]!.items.length, 1, 'only the accepted one for anyone else')
+        assert.equal(replays(seen).items.length, 1, 'only the accepted one for anyone else')
         const fresh = await get<Details>(`/sonolus/users/${OTHER}`)
-        assert.equal(fresh.description.split('\n')[0], `#LEVEL:#SEPARATOR_COLON:0 / ${LEVELS}`)
+        assert.deepEqual(fresh.description.split('\n').slice(0, 2), ['#RATING:#SEPARATOR_COLON:0', `#LEVEL:#SEPARATOR_COLON:0 / ${LEVELS}`])
+        assert.deepEqual(fresh.sections.map((x) => x.title), ['#REPLAY'], 'no rating sections without best scores')
         // The played song no longer served: neither its level nor its best counts.
         const next = structuredClone(catalog)
         const gone = next.songs.find((x) => x.charts.some((c) => c.name === target.name))!
@@ -467,7 +482,8 @@ describe('the Players screen and profiles', () => {
         await s.serveCatalog(next)
         try {
             const after = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
-            assert.deepEqual(after.description.split('\n').slice(0, 2), [
+            assert.deepEqual(after.description.split('\n').slice(0, 3), [
+                '#RATING:#SEPARATOR_COLON:0',
                 `#LEVEL:#SEPARATOR_COLON:0 / ${toEntries(next.songs).length}`,
                 'SSS+ 0 | SSS 0 | SS+ 0 | SS 0 | S+ 0 | S 0',
             ])
@@ -561,7 +577,7 @@ describe('the Players screen and profiles', () => {
             assert.equal((await act(OTHER, 'type=ban&duration=week', s.session)).status, 404, 'no permission')
             assert.equal((await act(DEV, 'type=ban&duration=week', mod)).status, 400)
             assert.equal((await act(MOD, 'type=ban&duration=week', mod)).status, 400)
-            assert.deepEqual((await get<Info>('/sonolus/users/info', mod)).searches.map((x) => x.type), ['joined', 'banned'])
+            assert.deepEqual((await get<Info>('/sonolus/users/info', mod)).searches.map((x) => x.type), ['joined', 'rating', 'banned'])
         })
         it("bans a player: no sign-in, no submits, gone from records, lists and others' screens; shown to moderators", async () => {
             const board = await openBoard(s.db, target.name)
@@ -718,6 +734,82 @@ describe('the Players screen and profiles', () => {
             assert.ok(!(await get<{ actions: Form[] }>(`/sonolus/users/${PLAYER}`, mod)).actions.some((a) => a.type === 'removeRecord'))
             assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, mod)).status, 400)
         })
+    })
+})
+
+describe('player rating, stored', () => {
+    let s: Awaited<ReturnType<typeof serve>>
+    const PLAYER = 'a'.repeat(64)
+    const OTHER = 'b'.repeat(64)
+    let mod: string
+    before(async () => {
+        s = await serve('log')
+        await s.sessions.create(profile(OTHER, 'other'))
+        mod = (await s.sessions.create(profile('d'.repeat(64), 'mod'))).session
+        await s.db.query(`update players set roles = array['moderator'] where handle = 'mod'`)
+    })
+    after(() => (s?.server.close(), s?.db.close()))
+    const stored = async (id = PLAYER) => {
+        await s.ratingsIdle()
+        return (await s.db.query<{ rating: number }>('select rating from players where id = $1', [id]))[0]!.rating
+    }
+    const expected = async () => {
+        const [best] = await s.db.query<{ achievement_units: number; top_grade: string }>('select achievement_units, top_grade from best_scores where player_id = $1', [PLAYER])
+        return best ? levelRating(target.internalLevelValue!, best.achievement_units, best.top_grade) : 0
+    }
+    type Item = { name: string; tags: { title: string }[] }
+    type Info = { searches: { type: string }[]; sections: { title: string; items: Item[]; searchValues?: string }[] }
+    const get = async <T,>(path: string, session?: string) => (await (await fetch(new URL(path, s.base()), { headers: session ? { 'sonolus-session': session } : {} })).json()) as T
+    const RANKING = '#RANKING:#SEPARATOR_SPACE:#SURROUND_PARENTHESES:#RATING'
+
+    it("stores a player's rating when a submit raises a best", async () => {
+        assert.equal(await stored(), 0)
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+        assert.ok((await expected()) > 0)
+        assert.equal(await stored(), await expected())
+        assert.equal(await stored(OTHER), 0)
+    })
+    it('ranks rated players after #NEWEST, with their rating as a tag, and lists them all in its search', async () => {
+        const rating = await stored()
+        const info = await get<Info>('/sonolus/users/info')
+        const titles = info.sections.map((x) => x.title)
+        assert.equal(titles[titles.indexOf('#NEWEST') + 1], RANKING)
+        const ranking = info.sections.find((x) => x.title === RANKING)!
+        assert.deepEqual(ranking.items.map((i) => i.name), [PLAYER], 'nobody at 0')
+        assert.ok(ranking.items[0]!.tags.some((t) => t.title === ratingText(rating)))
+        assert.equal(ranking.searchValues, 'type=rating')
+        assert.ok(info.searches.some((x) => x.type === 'rating'))
+        const listed = await get<{ items: Item[] }>('/sonolus/users/list?type=rating')
+        assert.deepEqual(listed.items.map((i) => i.name), [PLAYER])
+        const plain = await get<{ items: Item[] }>('/sonolus/users/list?type=joined')
+        assert.ok(!plain.items.some((i) => i.tags.some((t) => t.title.startsWith('#RATING'))), 'the rating tag in the ranking only')
+    })
+    it('recomputes a player after a replay is deleted and restored, and everyone after the catalog changes', async () => {
+        const rating = await stored()
+        const replay = replayItemName(Number((await s.db.query<{ id: string }>('select id from replays where player_id = $1 and accepted', [PLAYER]))[0]!.id))
+        const post = (values: string) =>
+            fetch(new URL(`/sonolus/replays/${replay}/submit`, s.base()), { method: 'POST', headers: { 'sonolus-session': mod, 'content-type': 'application/json' }, body: JSON.stringify({ values }) })
+        assert.equal((await post('type=delete')).status, 200)
+        assert.equal(await stored(), 0, 'its only best gone')
+        assert.equal((await post('type=restore')).status, 200)
+        assert.equal(await stored(), rating)
+        const next = structuredClone(catalog)
+        next.songs.find((x) => x.charts.some((c) => c.name === target.name))!.status = 'missing'
+        await s.serveCatalog(next)
+        assert.equal(await stored(), 0, 'its level no longer served')
+        await s.serveCatalog(catalog)
+        assert.equal(await stored(), rating)
+    })
+    it("tags the profile's player with their rating", async () => {
+        const rating = await stored()
+        const profile = await get<{ item: Item }>(`/sonolus/users/${PLAYER}`)
+        assert.ok(profile.item.tags.some((t) => t.title === ratingText(rating)))
+    })
+    it('corrects a stored rating that went wrong when the profile is opened', async () => {
+        const rating = await stored()
+        await s.db.query('update players set rating = 1 where id = $1', [PLAYER])
+        await get(`/sonolus/users/${PLAYER}`)
+        assert.equal(await stored(), rating)
     })
 })
 

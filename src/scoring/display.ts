@@ -19,6 +19,9 @@ export const RANKS: [number, string][] = [
     [0, 'D'],
 ]
 
+/** A rating as a tag or a line: `Rating: 330` in the player's language. */
+export const ratingText = (rating: number) => `#RATING:#SEPARATOR_COLON:${rating}`
+
 /** Lowest share of the maximum DX score for each star count, highest first. */
 const DX_STARS: [number, number][] = [
     [0.97, 5],

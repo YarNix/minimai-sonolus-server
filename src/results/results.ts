@@ -59,7 +59,7 @@ export type ResultDeps = {
     retention?: Retention
     log?: (line: string) => void
     /** Called after a player's best on a board changed: a play raised it, or a re-check rejected the replay it came from. */
-    onBestRaised?: (boardId: number) => void
+    onBestRaised?: (boardId: number, playerId: string) => void
     newKey?: () => string
 }
 
@@ -197,7 +197,7 @@ export const createResults = (deps: ResultDeps) => {
             const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
             return { board: boardId, raised: await raiseBest(tx, { playerId: user.id, leaderboardId: boardId, achievementUnits, dxScore, maxCombo, grade, replayId }) }
         })
-        if (raised) deps.onBestRaised?.(board)
+        if (raised) deps.onBestRaised?.(board, user.id)
         for (const f of replayFiles) void deps.publish?.(f.kind, f.key)
         const where = `${pending.levelName} board #${board}`
         log(
@@ -249,7 +249,7 @@ export const createResults = (deps: ResultDeps) => {
                 const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
                 return { raised: await raiseBest(tx, { playerId: r.playerId, leaderboardId: r.leaderboardId, achievementUnits, dxScore, maxCombo, grade, replayId: r.id }), lowered: false }
             })
-            if (raised || lowered) deps.onBestRaised?.(r.leaderboardId)
+            if (raised || lowered) deps.onBestRaised?.(r.leaderboardId, r.playerId)
             lines.push(
                 `${where}: ` +
                     (verdict.accepted

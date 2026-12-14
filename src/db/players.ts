@@ -8,7 +8,7 @@ import type { Database, Queryable } from './database.js'
 /** A ban in force: since when, until when (none: until lifted), why, and by whom. */
 export type Ban = { at: Date; until?: Date; reason?: string; by?: string }
 
-export type Player = { id: string; handle: string; name: string; roles: readonly Role[]; ban?: Ban }
+export type Player = { id: string; handle: string; name: string; roles: readonly Role[]; ban?: Ban; rating: number }
 
 /** Whether the player row `alias` is banned at `at` (an SQL time). Every query that hides banned players asks this. */
 export const bannedSql = (alias: string, at = 'now()') =>
@@ -19,6 +19,7 @@ type PlayerRow = {
     handle: string
     name: string
     roles: Role[]
+    rating: number
     banned: boolean
     banned_at: Date | string | null
     banned_until: Date | string | null
@@ -26,18 +27,18 @@ type PlayerRow = {
     banned_by: string | null
 }
 
-const COLUMNS = `id, handle, name, roles, banned_at, banned_until, ban_reason, banned_by, ${bannedSql('players')} as banned`
+const COLUMNS = `id, handle, name, roles, rating, banned_at, banned_until, ban_reason, banned_by, ${bannedSql('players')} as banned`
 /** Newest first: by when they first signed in. */
 const NEWEST = 'first_seen desc, id desc'
 
-const banOf = (r: Omit<PlayerRow, 'id' | 'handle' | 'name' | 'roles' | 'banned'>): Ban => ({
+const banOf = (r: Omit<PlayerRow, 'id' | 'handle' | 'name' | 'roles' | 'banned' | 'rating'>): Ban => ({
     at: new Date(r.banned_at!),
     ...(r.banned_until === null ? {} : { until: new Date(r.banned_until) }),
     ...(r.ban_reason === null ? {} : { reason: r.ban_reason }),
     ...(r.banned_by === null ? {} : { by: r.banned_by }),
 })
 
-const toPlayer = (r: PlayerRow): Player => ({ id: r.id, handle: r.handle, name: r.name, roles: r.roles, ...(r.banned ? { ban: banOf(r) } : {}) })
+const toPlayer = (r: PlayerRow): Player => ({ id: r.id, handle: r.handle, name: r.name, roles: r.roles, rating: r.rating, ...(r.banned ? { ban: banOf(r) } : {}) })
 
 export const playerById = async (db: Queryable, id: string) => {
     const rows = await db.query<PlayerRow>(`select ${COLUMNS} from players where id = $1`, [id])
@@ -110,6 +111,28 @@ export const banPlayer = (db: Database, b: { playerId: string; by: string; reaso
 export const unbanPlayer = async (db: Queryable, playerId: string) => {
     await db.query('update players set banned_at = null, banned_by = null, ban_reason = null, banned_until = null where id = $1', [playerId])
 }
+
+/** Stores players' ratings; only those that changed are written (with when). */
+export const setRatings = async (db: Queryable, ratings: { playerId: string; rating: number }[]) => {
+    if (ratings.length === 0) return
+    await db.query(
+        `update players p set rating = x.rating, rating_at = now()
+           from jsonb_to_recordset($1::jsonb) as x (id text, rating int)
+          where p.id = x.id and p.rating <> x.rating`,
+        [JSON.stringify(ratings.map((r) => ({ id: r.playerId, rating: r.rating })))],
+    )
+}
+
+/** Players with a rating, the highest first, ties by who reached it first; banned players only with `withBanned`. */
+const RANKED = (withBanned: boolean) => `from players where rating > 0${withBanned ? '' : ` and not ${bannedSql('players')}`}`
+
+export const rankedPlayers = async (db: Queryable, o: { limit: number; offset?: number; withBanned?: boolean }) =>
+    (await db.query<PlayerRow>(`select ${COLUMNS} ${RANKED(o.withBanned ?? false)} order by rating desc, rating_at, id limit $1 offset $2`, [o.limit, o.offset ?? 0])).map(
+        toPlayer,
+    )
+
+export const countRanked = async (db: Queryable, withBanned = false) =>
+    Number((await db.query<{ n: string | number }>(`select count(*) as n ${RANKED(withBanned)}`))[0]!.n)
 
 /** The player's best on each open board, with the board's note counts: what their profile's stats count. */
 export const profileBests = async (db: Queryable, playerId: string): Promise<ProfileBest[]> =>

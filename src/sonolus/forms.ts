@@ -135,9 +135,16 @@ export const createSearches = (catalog: Catalog) => {
                 },
             },
         },
-        /** What the Newest sections link to: the current version's newest releases, no utage, each song at its hardest. */
+        /** What the Newest sections link to: the levels of the versions the rating counts new, no utage, each song at its hardest. */
         newest: {
             title: '#NEWEST',
+            icon: 'clock',
+            requireConfirmation: false,
+            options: {},
+        },
+        /** What the Oldest section links to: the levels of the other versions, the same way. */
+        oldest: {
+            title: '#OLDEST',
             icon: 'clock',
             requireConfirmation: false,
             options: {},

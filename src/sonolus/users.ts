@@ -2,7 +2,7 @@
 // each player's profile, with their stats and newest replays. Those who may ban also see banned players, and ban
 // and unban from a profile.
 import type { DatabaseTag } from '@sonolus/core'
-import type { ReplayItemModel, UserItemModel } from '@sonolus/express'
+import type { LevelItemModel, ReplayItemModel, UserItemModel } from '@sonolus/express'
 
 import type { ActivityEvent } from '../admin/activity.js'
 import type { Permission, Role } from '../admin/permissions.js'
@@ -18,6 +18,8 @@ import {
     banPlayer,
     countBanned,
     countPlayers,
+    countRanked,
+    rankedPlayers,
     newestPlayers,
     playerById,
     playersWithRole,
@@ -25,10 +27,13 @@ import {
     unbanPlayer,
 } from '../db/players.js'
 import type { ReplayFilter } from '../db/results.js'
+import { type ShownScore, ratingText } from '../scoring/display.js'
+import { type RatedBest, playerRating } from '../scoring/rating.js'
+import { ratingInputs } from './ratings.js'
 import { statsLines } from '../scoring/stats.js'
 import { REPLAY_ADVANCED } from './forms.js'
 import { BAN, BANNED_FOR_GOOD, BAN_DURATION, BAN_DURATIONS, BANNED_PERMANENTLY, DELETE_REPLAY, PLAY_SIGNED_OUT, REMOVE_RECORD, RESTORE_REPLAY, UNBAN, bannedUntil, bannedUntilLine } from './localization.js'
-import { literal, localized } from './text.js'
+import { literal, localized, withNote } from './text.js'
 
 const PER_PAGE = 20
 const SECTION_SIZE = 5
@@ -55,6 +60,7 @@ const PLAYER_SEARCH = { title: '#REPLAY', requireConfirmation: false, options: {
  */
 export const USER_SEARCHES = {
     joined: { title: '#NEWEST', requireConfirmation: false, options: {} },
+    rating: { title: withNote('#RANKING', '#RATING'), icon: 'ranking' as const, requireConfirmation: false, options: {} },
     banned: { title: '#BANNED', icon: 'lock' as const, requireConfirmation: false, options: {} },
     player: PLAYER_SEARCH,
 }
@@ -129,14 +135,18 @@ const ROLE_TAGS: Record<Role, DatabaseTag> = {
 }
 const BANNED_TAG: DatabaseTag = { title: '#BANNED', icon: 'lock' }
 
-/** A player's item. The #BANNED tag only for those who may ban (nobody else is shown a banned player). */
-export const toUserModel = (p: Player, mayBan = false): UserItemModel => ({
+/**
+ * A player's item. The #BANNED tag only for those who may ban (nobody else is shown a banned player); the rating in
+ * the ranking and on their profile.
+ */
+export const toUserModel = (p: Player, mayBan = false, withRating = false): UserItemModel => ({
     name: p.id,
     title: `${p.name}#${p.handle}`,
     handle: p.handle,
     tags: [
         ...(['admin', 'moderator'] as const).filter((role) => p.roles.includes(role)).map((role) => ROLE_TAGS[role]),
         ...(mayBan && p.ban ? [BANNED_TAG] : []),
+        ...(withRating ? [{ title: ratingText(p.rating), icon: 'ranking' as const }] : []),
     ],
 })
 
@@ -171,6 +181,12 @@ export type UsersDeps = {
     onModerated: (line: string, event: Omit<ActivityEvent, 'title'>) => void
     /** The levels served now, by name: what a profile counts. */
     levels: () => ReadonlyMap<string, Entry>
+    /** The versions whose levels are new for the rating. */
+    newVersions: () => ReadonlySet<string>
+    /** A level counted in a profile's rating, with that player's score and the level's rating as tags. */
+    levelItem: (entry: Entry, best: ShownScore, rating: number) => LevelItemModel
+    /** A profile found its player's stored rating wrong: here is the right one. */
+    onRating?: (playerId: string, rating: number) => void
     /** A player's newest replays as items, of levels still served. */
     replays: (filter: ReplayFilter, page: { limit: number; offset?: number }, session: string | undefined) => Promise<ReplayItemModel[]>
 }
@@ -198,17 +214,18 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             }),
         )
     }
-    const searchesFor = (mayBan: boolean) => ({ joined: true, ...(mayBan ? { banned: true } : {}) })
+    const searchesFor = (mayBan: boolean) => ({ joined: true, rating: true, ...(mayBan ? { banned: true } : {}) })
     const pageCount = (count: number) => Math.max(1, Math.ceil(count / PER_PAGE))
 
     group.infoHandler = async ({ session }) => {
         const { viewer, mayBan } = await viewerOf(session)
         const me = viewer && (await playerById(db, viewer.id))
-        const [developers, moderators, banned, newest] = await Promise.all([
+        const [developers, moderators, banned, newest, ranked] = await Promise.all([
             playersWithRole(db, 'admin'),
             playersWithRole(db, 'moderator'),
             mayBan ? bannedPlayers(db, { limit: SECTION_SIZE }) : [],
             newestPlayers(db, { limit: SECTION_SIZE, withBanned: mayBan }),
+            rankedPlayers(db, { limit: SECTION_SIZE, withBanned: mayBan }),
         ])
         const section = (title: string, players: Player[], icon?: 'settings' | 'star' | 'lock') => ({
             title,
@@ -224,6 +241,17 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                 ...(moderators.length ? [section('#MODERATOR', moderators, 'star')] : []),
                 ...(banned.length ? [{ ...section('#BANNED', banned, 'lock'), search: { value: { type: 'banned', rawOptions: {} } } }] : []),
                 { ...section('#NEWEST', newest), search: { value: { type: 'joined', rawOptions: {} } } },
+                ...(ranked.length
+                    ? [
+                          {
+                              title: withNote('#RANKING', '#RATING'),
+                              icon: 'ranking' as const,
+                              itemType: 'user' as const,
+                              items: ranked.map((p) => toUserModel(p, mayBan, true)),
+                              search: { value: { type: 'rating', rawOptions: {} } },
+                          },
+                      ]
+                    : []),
             ],
         }
     }
@@ -231,6 +259,10 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
     group.listHandler = async ({ session, search, page }) => {
         const { mayBan } = await viewerOf(session)
         const offset = page * PER_PAGE
+        if (search.type === 'rating') {
+            const [players, count] = await Promise.all([rankedPlayers(db, { limit: PER_PAGE, offset, withBanned: mayBan }), countRanked(db, mayBan)])
+            return { searches: searchesFor(mayBan), pageCount: pageCount(count), items: players.map((p) => toUserModel(p, mayBan, true)) }
+        }
         if (search.type === 'banned') {
             if (!mayBan) return { searches: searchesFor(false), pageCount: 1, items: [] }
             const [players, count] = await Promise.all([bannedPlayers(db, { limit: PER_PAGE, offset }), countBanned(db)])
@@ -254,10 +286,28 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             mayModerate ? removableRecords(player.id) : {},
         ])
         const banActions = viewer && mayBan && bannable(player, viewer) ? (player.ban ? { unban: true } : { ban: true }) : {}
-        const stats = statsLines(bests.filter((b) => levels.has(b.levelName)), levels.size)
+        const served = bests.filter((b) => levels.has(b.levelName))
+        const stats = statsLines(served, levels.size)
+        const rated = playerRating(ratingInputs(served, levels, deps.newVersions()))
+        // The stored rating (the ranking's) put right if it went wrong.
+        if (rated.rating !== player.rating) deps.onRating?.(player.id, rated.rating)
+        const dxOf = new Map(served.map((b) => [b.levelName, b.topDxScore]))
+        const ratingSection = (note: '#NEWEST' | '#OLDEST', counted: RatedBest[]) =>
+            counted.length
+                ? [
+                      {
+                          title: withNote('#RATING', note),
+                          icon: 'ranking' as const,
+                          itemType: 'level' as const,
+                          items: counted.map((r) =>
+                              deps.levelItem(levels.get(r.levelName)!, { achievementUnits: r.achievementUnits, dxScore: dxOf.get(r.levelName) ?? 0, grade: r.topGrade }, r.rating),
+                          ),
+                      },
+                  ]
+                : []
         return {
-            item: toUserModel(player, mayBan),
-            description: [...stats, ...(player.ban ? banLines(player.ban) : [])].join('\n'),
+            item: toUserModel({ ...player, rating: rated.rating }, mayBan, true),
+            description: [ratingText(rated.rating), ...stats, ...(player.ban ? banLines(player.ban) : [])].join('\n'),
             actions: { ...banActions, ...(Object.keys(removable).length ? { removeRecord: removeRecordForm(removable) } : {}) },
             hasCommunity: false,
             leaderboards: [],
@@ -269,6 +319,8 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                     items: replays,
                     search: { value: { type: 'player', rawOptions: { player: player.id } } },
                 },
+                ...ratingSection('#NEWEST', rated.newest),
+                ...ratingSection('#OLDEST', rated.oldest),
             ],
         }
     }

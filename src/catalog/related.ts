@@ -80,6 +80,14 @@ export const createRelations = (entries: Entry[]) => {
         randomSongs: (seed: number, except?: Song, count = SECTION_SIZE) =>
             shuffle(songs.filter((s) => s !== except), seed).slice(0, count).map(hardestEntry),
 
+        /** The newest releases of the versions `inVersions` takes, never utage, each as its hardest chart. */
+        releases: (inVersions: (version: string | undefined) => boolean, count = SECTION_SIZE) =>
+            songs
+                .filter((s) => inVersions(s.version) && s.type !== 'utage')
+                .sort((a, b) => (b.releaseDate ?? '').localeCompare(a.releaseDate ?? '') || byTitle(a, b))
+                .slice(0, count)
+                .map(hardestEntry),
+
         /** The newest releases of a version, never utage, each as its hardest chart. */
         newest: (version: string | undefined, count = SECTION_SIZE) =>
             songs
