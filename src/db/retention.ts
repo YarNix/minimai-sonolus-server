@@ -2,7 +2,7 @@
 // expires some days after it was made, and a record's replay is exempt from both while the record is within the
 // top N of its board. Records pushed out of the top N keep their score and lose their replay (replay_id set null).
 import type { Database, Queryable } from './database.js'
-import { RANK_ORDER } from './leaderboards.js'
+import { bannedSql } from './players.js'
 
 export type Retention = {
     /** Unprotected replays a player keeps, newest first. */
@@ -18,21 +18,29 @@ export const RETENTION: Retention = { cap: 25, maxAgeDays: 30, protectTop: 50 }
 /**
  * The replays past the cap or the age, protected ones left out. A record is protected by its rank on its board
  * (`RANK_ORDER`, shared in a tie, so a tie at the edge is protected whole); a protected replay does not count toward
- * its player's cap.
+ * its player's cap. Banned players' records take no place in the ranking, as on the board, but each keeps the
+ * protection of the place it would have (1 + the records of players not banned above it), so an unban loses nothing.
  */
 export const replaysToEvict = async (db: Queryable, r: Retention, playerId?: string): Promise<number[]> => {
     const rows = await db.query<{ id: string | number }>(
-        `with ranked as (
-             select replay_id,
-                    rank() over (partition by leaderboard_id order by ${RANK_ORDER}) as rank
-               from best_scores
+        `with scored as (
+             select s.leaderboard_id, s.replay_id, s.achievement_units, s.dx_score, ${bannedSql('p')} as banned
+               from best_scores s join players p on p.id = s.player_id
+         ),
+         ranked as (
+             -- rank() over RANK_ORDER among the players not banned, worked out for every record.
+             select x.replay_id,
+                    1 + (select count(*) from scored o
+                          where o.leaderboard_id = x.leaderboard_id and not o.banned
+                            and (o.achievement_units, o.dx_score) > (x.achievement_units, x.dx_score)) as rank
+               from scored x
          ),
          protected as (select replay_id as id from ranked where replay_id is not null and rank <= $1),
          unprotected as (
              select id, created_at,
                     row_number() over (partition by player_id order by created_at desc, id desc) as newest
                from replays
-              where id not in (select id from protected) and ($4::text is null or player_id = $4)
+              where id not in (select id from protected) and deleted_at is null and ($4::text is null or player_id = $4)
          )
          select id from unprotected
           where newest > $2 or created_at < now() - $3 * interval '1 day'
@@ -41,6 +49,17 @@ export const replaysToEvict = async (db: Queryable, r: Retention, playerId?: str
     )
     return rows.map((row) => Number(row.id))
 }
+
+/** Deletes the replays deleted more than `days` ago (until then they can be restored). Returns how many. */
+export const purgeDeletedReplays = async (db: Queryable, days: number) =>
+    Number(
+        (
+            await db.query<{ n: string | number }>(
+                `with gone as (delete from replays where deleted_at < now() - $1 * interval '1 day' returning 1) select count(*) as n from gone`,
+                [days],
+            )
+        )[0]!.n,
+    )
 
 export const deleteReplays = async (db: Queryable, ids: number[]) => {
     if (ids.length > 0) await db.query('delete from replays where id = any($1::bigint[])', [ids])

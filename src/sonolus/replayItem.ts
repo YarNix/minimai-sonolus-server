@@ -3,7 +3,6 @@
 import type { ReplayItemModel } from '@sonolus/express'
 
 import type { Entry } from '../catalog/search.js'
-import { difficultyLabel } from '../catalog/schema.js'
 import { totalNotes } from 'sonolus-minimai-engine'
 import type { ListedReplay } from '../db/results.js'
 import { scoreTags } from '../scoring/display.js'
@@ -45,11 +44,18 @@ export const judgmentTable = (byKind: Partial<Record<string, Record<string, numb
 /** `Ranking: Disqualified (reason)` for a play kept but not ranked. */
 const disqualified = (reason: string | undefined) => labelledText('#RANKING', reason ? withNote('#DISQUALIFIED', literal(reason)) : '#DISQUALIFIED')
 
+/** A deleted replay's first lines (only moderators see one): when, and why. */
+const deletedLines = (r: ListedReplay) =>
+    r.deleted
+        ? [labelledText('#DELETED', `##TIME_FULL:${r.deleted.at.getTime()}`), ...(r.deleted.reason ? [labelledText('#REASON', literal(r.deleted.reason))] : [])]
+        : []
+
 export const replayDescription = (r: ListedReplay) => {
     // Shown in the viewer's own time zone and format.
     const played = labelledText('#CREATED', `##TIME_FULL:${r.createdAt.getTime()}`)
-    if (!r.accepted) return [played, disqualified(r.reason)].join('\n')
+    if (!r.accepted) return [...deletedLines(r), played, disqualified(r.reason)].join('\n')
     return [
+        ...deletedLines(r),
         played,
         r.maxCombo !== undefined ? labelled('#COMBO', r.maxCombo) : undefined,
         r.endedByChallenge ? 'Life Challenge ended the play' : undefined,
@@ -70,9 +76,9 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         name: replayItemName(r.id),
         version: 1,
         title: song.title,
-        subtitle: [difficultyLabel(song, chart), chart.level].filter(Boolean).join(' '),
+        subtitle: song.artist,
         author: `${r.playerName}#${r.playerHandle}`,
-        tags: tags.map((title) => ({ title })),
+        tags: [...(r.deleted ? [{ title: '#DELETED', icon: 'delete' as const }] : []), ...tags.map((title) => ({ title }))],
         description: replayDescription(r),
         level: { ...toLevelModel(entry, deps, bests), data: { url: fileUrl(deps, 'level_data', r.levelDataKey, r.rescObjects.levelData), hash: r.levelDataHash } },
         data: { url: fileUrl(deps, 'replay_data', r.dataKey, r.rescObjects.data), hash: r.dataHash },

@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, it } from 'node:test'
+
+import { PERMISSIONS, can } from '../src/admin/permissions.js'
+
+const sourceFiles = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
+
+describe('permissions', () => {
+    it('gives admins every permission so far, moderators only moderation, and nobody else any', () => {
+        for (const permission of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
+            assert.equal(can(['admin'], permission), true, permission)
+            assert.equal(can(['moderator'], permission), permission === 'players.ban' || permission === 'replays.moderate', permission)
+            assert.equal(can([], permission), false, permission)
+        }
+    })
+    it('has every permission asked for by some check outside the map', () => {
+        const sources = sourceFiles('src')
+            .filter((f) => !f.endsWith(join('admin', 'permissions.ts')))
+            .map((f) => readFileSync(f, 'utf8'))
+            .join('\n')
+        for (const permission of Object.keys(PERMISSIONS)) assert.ok(sources.includes(`'${permission}'`), `nothing asks for ${permission}`)
+    })
+})

@@ -6,6 +6,7 @@ import type { ServiceUserProfile } from '@sonolus/core'
 
 import { SESSION_LIFETIME_MS, type SessionStore, type SessionUser, newSessionToken } from '../admin/sessions.js'
 import type { Database } from './database.js'
+import { bannedSql } from './players.js'
 
 const hashOf = (token: string) => createHash('sha256').update(token).digest('hex')
 
@@ -36,11 +37,12 @@ export class DbSessions implements SessionStore {
         return { session, expiration }
     }
 
+    /** The session's player; none for a banned one (a ban ends their sessions, and sign-in refuses them). */
     async user(session: string | undefined): Promise<SessionUser | undefined> {
         if (!session) return undefined
         const rows = await this.db.query<SessionUser>(
-            `select p.id, p.handle, p.name from sessions s join players p on p.id = s.player_id
-             where s.token_hash = $1 and s.expires_at > $2`,
+            `select p.id, p.handle, p.name, p.roles from sessions s join players p on p.id = s.player_id
+             where s.token_hash = $1 and s.expires_at > $2 and not ${bannedSql('p', '$2')}`,
             [hashOf(session), new Date(this.now()).toISOString()],
         )
         return rows[0]

@@ -196,3 +196,7 @@ export const paginate = <T>(items: T[], page: number, perPage = 20) => ({
     pageCount: Math.ceil(items.length / perPage),
     items: items.slice(page * perPage, (page + 1) * perPage),
 })
+
+/** What a replay's level search matches: the song's title, romanized title and aliases, and the level's name. */
+export const levelText = ({ song, chart }: Entry) =>
+    normalizeText([song.title, song.romanizedTitle, ...(song.communityNames ?? []), chart.name].filter(Boolean).join(' '))

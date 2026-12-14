@@ -7,10 +7,12 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import type { LevelItem, ReplayItem, ServiceUserProfile } from '@sonolus/core'
 
 import type { Catalog } from '../src/catalog/schema.js'
+import { levelText, normalizeText, ratingOf, toEntries } from '../src/catalog/search.js'
 import type express from 'express'
 
 import { simaiConverter } from '../src/converter/index.js'
 import { type Database, openDatabase } from '../src/db/database.js'
+import { boardRecords } from '../src/db/leaderboards.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
 import { migrate } from '../src/db/migrations.js'
 import { bestScore, dropBestFrom } from '../src/db/results.js'
@@ -40,6 +42,8 @@ const listen = (app: express.Express) => {
 const { catalog, store, sources } = await ingestSample()
 const packDir = await copyPack()
 // A chart with a few notes of several kinds.
+/** The levels the sample catalog serves. */
+const LEVELS = toEntries(catalog.songs).length
 const target = catalog.songs.flatMap((s) => s.charts).find((c) => c.notes && c.notes.tap + c.notes.hold + c.notes.slide + c.notes.touch + c.notes.break >= 3)!
 /** All critical perfect: 101% with breaks, 100% without (no bonus term). */
 const MAX = target.notes!.break > 0 ? 1_010_000 : 1_000_000
@@ -68,7 +72,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
     const lines: string[] = []
     const bucket = options.bucket
     const publisher = bucket && createPublisher({ store, bucket: { store: bucket, publicUrl: 'https://files.example' }, record: (_kind, key, object) => setRescObject(db, key, object) })
-    const { app, reload } = createApp({
+    const { app, sonolus, reload } = createApp({
         publisher,
         config: { address: 'http://localhost', packDir },
         catalog,
@@ -140,7 +144,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
             servedLevel: servedLevelIn(() => catalog),
             log: () => undefined,
         }).recheck(all)
-    return { db, server, base, session, lines, play, playTampered, best, replays, level, levelItem, entities, recheck, serveCatalog }
+    return { db, server, sonolus, base, session, sessions, lines, play, playTampered, best, replays, level, levelItem, entities, recheck, serveCatalog }
 }
 
 const stream = (id: number) => (files: Buffer[]) => {
@@ -277,6 +281,13 @@ describe('bests on level items, replays, upload limit', () => {
         const levels = (await get<{ item: { levels: LevelItem[] } }>(`/sonolus/playlists/${encodeURIComponent(song.songKey)}`, s.session)).item.levels
         assert.deepEqual(levels.find((l) => l.name === target.name)!.tags.slice(0, 3).map((t) => t.title), BEST_TAGS)
     })
+    it('tags the level with the best grade and DX score from any play, not only the best achievement', async () => {
+        const tags = async () => (await get<{ item: LevelItem }>(`/sonolus/levels/${target.name}`, s.session)).item.tags.map((t) => t.title)
+        // As if the best achievement came from a later play without the AP+ or every DX point.
+        await s.db.query(`update best_scores set grade = 'NONE', dx_score = 0`)
+        assert.deepEqual((await tags()).slice(0, 3), BEST_TAGS)
+        await s.db.query('update best_scores set grade = top_grade, dx_score = top_dx_score')
+    })
     it('lists your recent replays (a rejected one too) and everyone’s accepted ones', async () => {
         assert.deepEqual(await s.playTampered(), [200, 200])
         const signedIn = (await get<{ sections: Section[] }>('/sonolus/replays/info', s.session)).sections
@@ -340,6 +351,336 @@ describe('bests on level items, replays, upload limit', () => {
     it('refuses an upload file over 5 MB', async () => {
         const big = (files: Buffer[]) => void (files[0] = randomBytes(5 * 1024 * 1024 + 1))
         assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { forge: big }), [200, 413])
+    })
+})
+
+describe('the Players screen and profiles', () => {
+    let s: Awaited<ReturnType<typeof serve>>
+    let other: string
+    const PLAYER = 'a'.repeat(64)
+    const OTHER = 'b'.repeat(64)
+    before(async () => {
+        s = await serve('log')
+        other = (await s.sessions.create(profile(OTHER, 'other'))).session
+        await s.sessions.create(profile('c'.repeat(64), 'dev'))
+        await s.sessions.create(profile('d'.repeat(64), 'mod'))
+    })
+    after(() => (s?.server.close(), s?.db.close()))
+    const get = async <T,>(path: string, session?: string) => {
+        const response = await fetch(new URL(path, s.base()), { headers: session ? { 'sonolus-session': session } : {} })
+        assert.equal(response.status, 200, path)
+        return (await response.json()) as T
+    }
+    type User = { name: string; title: string; handle: string; tags: { title: string; icon?: string }[] }
+    type Section = { title: string; icon?: string; items: { name: string }[]; searchValues?: string }
+    type Info = { searches: { type: string }[]; sections: Section[] }
+    const outline = (info: Info) => info.sections.map((x) => [x.title, x.items.map((i) => i.name)])
+
+    it('puts the Players button after the engine, for everyone', async () => {
+        const types = (await get<{ buttons: { type: string; title?: string; icon?: string }[] }>('/sonolus/info')).buttons
+        const users = types.findIndex((b) => b.type === 'user')
+        assert.equal(types[users - 1]?.type, 'engine')
+        assert.deepEqual([types[users]!.title, types[users]!.icon], ['#USER', 'player'])
+    })
+    it('lists you, the developers, the moderators and the newest players, and searches by newest only', async () => {
+        await s.db.query(`update players set roles = array['admin'] where handle = 'dev'`)
+        await s.db.query(`update players set roles = array['moderator'] where handle = 'mod'`)
+        const newest = ['d'.repeat(64), 'c'.repeat(64), OTHER, PLAYER]
+        assert.deepEqual(outline(await get<Info>('/sonolus/users/info')), [
+            ['#DEVELOPER', ['c'.repeat(64)]],
+            ['#MODERATOR', ['d'.repeat(64)]],
+            ['#NEWEST', newest],
+        ])
+        const signedIn = await get<Info>('/sonolus/users/info', s.session)
+        assert.deepEqual(outline(signedIn)[0], ['#USER', [PLAYER]])
+        assert.deepEqual(signedIn.searches.map((x) => x.type), ['joined'])
+        assert.deepEqual(signedIn.sections.map((x) => x.searchValues), [undefined, undefined, undefined, 'type=joined'])
+        const dev = signedIn.sections[1]!.items[0] as unknown as User
+        assert.deepEqual([dev.title, dev.handle, dev.tags], ['dev#dev', 'dev', [{ title: '#DEVELOPER', icon: 'settings' }]])
+        await s.db.query(`update players set roles = '{}'`)
+        assert.deepEqual(outline(await get<Info>('/sonolus/users/info')).map(([title]) => title), ['#NEWEST'], 'no role sections without roles')
+    })
+    it('lists players newest first, and the keyword search finds a name or a handle', async () => {
+        const list = (query: string) => get<{ pageCount: number; items: User[] }>(`/sonolus/users/list?${query}`)
+        assert.deepEqual((await list('type=joined')).items.map((u) => u.handle), ['mod', 'dev', 'other', 'player'])
+        assert.deepEqual((await list('type=quick&keywords=OTH')).items.map((u) => u.handle), ['other'])
+        assert.equal((await list('type=joined')).pageCount, 1)
+    })
+    it("shows a player's stats and their newest replays, yours with rejected ones too", async () => {
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+        assert.deepEqual(await s.playTampered(), [200, 200])
+        type Details = { description: string; sections: Section[] }
+        const mine = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
+        assert.deepEqual(mine.description.split('\n'), [
+            `#LEVEL:#SEPARATOR_COLON:1 / ${LEVELS}`,
+            `SSS+ ${MAX > 1_000_000 ? 1 : 0} | SSS 1 | SS+ 1 | SS 1 | S+ 1 | S 1`,
+            'AP+ 1 | AP 1 | FC+ 1 | FC 1',
+            '5✧ 1 | 4✧ 1 | 3✧ 1 | 2✧ 1 | 1✧ 1',
+        ])
+        assert.deepEqual(mine.sections.map((x) => [x.title, x.icon, x.items.length]), [['#REPLAY', 'replay', 2]])
+        assert.equal(mine.sections[0]!.searchValues, `type=player&player=${PLAYER}`)
+        const seen = await get<Details>(`/sonolus/users/${PLAYER}`, other)
+        assert.equal(seen.sections[0]!.items.length, 1, 'only the accepted one for anyone else')
+        const fresh = await get<Details>(`/sonolus/users/${OTHER}`)
+        assert.equal(fresh.description.split('\n')[0], `#LEVEL:#SEPARATOR_COLON:0 / ${LEVELS}`)
+        // The played song no longer served: neither its level nor its best counts.
+        const next = structuredClone(catalog)
+        const gone = next.songs.find((x) => x.charts.some((c) => c.name === target.name))!
+        gone.status = 'missing'
+        await s.serveCatalog(next)
+        try {
+            const after = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
+            assert.deepEqual(after.description.split('\n').slice(0, 2), [
+                `#LEVEL:#SEPARATOR_COLON:0 / ${toEntries(next.songs).length}`,
+                'SSS+ 0 | SSS 0 | SS+ 0 | SS 0 | S+ 0 | S 0',
+            ])
+        } finally {
+            await s.serveCatalog(catalog)
+        }
+        assert.equal((await fetch(new URL(`/sonolus/users/${'e'.repeat(64)}`, s.base()))).status, 404)
+    })
+    it("lists a player's replays from their profile, without offering that search in the replay list", async () => {
+        const list = (session?: string) => get<{ items: { name: string }[] }>(`/sonolus/replays/list?type=player&player=${PLAYER}`, session)
+        assert.equal((await list(s.session)).items.length, 2)
+        assert.equal((await list()).items.length, 1)
+        assert.equal((await get<{ items: unknown[] }>(`/sonolus/replays/list?type=player&player=${OTHER}`)).items.length, 0)
+    })
+    it('offers the Advanced replay search: keywords, level, author and sort', async () => {
+        type Form = { type: string; title: string; icon?: string; options: { query: string; name: string; values?: { name: string }[] }[] }
+        const forms = (await get<{ searches: Form[] }>('/sonolus/replays/info')).searches
+        assert.deepEqual(forms.map((f) => [f.type, f.title, f.icon]), [['advanced', '#ADVANCED', 'advanced']])
+        assert.deepEqual(forms[0]!.options.map((o) => [o.query, o.name]), [['keywords', '#KEYWORDS'], ['level', '#LEVEL'], ['author', '#AUTHOR'], ['sort', '#SORT']])
+        assert.deepEqual(forms[0]!.options[3]!.values!.map((v) => v.name), [
+            'newest', 'oldest', 'ratingHigh', 'ratingLow', 'rankHigh', 'rankLow', 'dxHigh', 'dxLow', 'gradeHigh', 'gradeLow',
+        ])
+    })
+    it('finds accepted replays by keywords, level and author, and sorts them', async () => {
+        assert.deepEqual(await s.play(() => J.GOOD!, { session: other }), [200, 200])
+        await s.db.query(`update players set name = 'Rival' where id = $1`, [OTHER])
+        const accepted = await s.db.query<{ id: string; player_id: string }>('select id, player_id from replays where accepted order by id')
+        const mine = replayItemName(Number(accepted.find((r) => r.player_id === PLAYER)!.id))
+        const theirs = replayItemName(Number(accepted.find((r) => r.player_id === OTHER)!.id))
+        // Theirs on another level, of another rating, whose texts don't hold the target song's title.
+        const song = catalog.songs.find((x) => x.charts.includes(target))!
+        const elsewhere = toEntries(catalog.songs).find(
+            (e) => e.song !== song && ratingOf(e.chart) !== ratingOf(target) && !levelText(e).includes(normalizeText(song.title)),
+        )!
+        const [moved] = await s.db.query<{ id: string }>(
+            'insert into leaderboards (level_name, notes_hash, score_rules, notes) select $1, notes_hash, score_rules, notes from leaderboards where level_name = $2 returning id',
+            [elsewhere.chart.name, target.name],
+        )
+        await s.db.query('update replays set leaderboard_id = $1 where player_id = $2', [moved!.id, OTHER])
+        const find = async (query: Record<string, string>) =>
+            (await get<{ items: { name: string }[] }>(`/sonolus/replays/list?${new URLSearchParams(query).toString()}`)).items.map((i) => i.name)
+        const advanced = (o: Record<string, string>) => find({ type: 'advanced', ...o })
+        assert.deepEqual(await advanced({}), [theirs, mine], 'newest first, accepted only')
+        // Level: its song's title (case ignored), or its name.
+        assert.deepEqual(await advanced({ level: song.title.toUpperCase() }), [mine])
+        assert.deepEqual(await advanced({ level: target.name }), [mine])
+        assert.deepEqual(await advanced({ level: 'no such level' }), [])
+        // Author: the name, the handle, or both.
+        for (const author of ['rival', 'OTHER', 'Rival#other']) assert.deepEqual(await advanced({ author }), [theirs], author)
+        assert.deepEqual(await advanced({ author: 'Rival#nope' }), [])
+        // Keywords: each word in the level's texts or the player's name or handle.
+        assert.deepEqual(await find({ type: 'quick', keywords: 'rival' }), [theirs])
+        assert.deepEqual(await advanced({ keywords: target.name }), [mine])
+        assert.deepEqual(await advanced({ keywords: `rival ${target.name}` }), [])
+        // Sorts. Mine is the critical perfect play, played first.
+        const higher = ratingOf(elsewhere.chart) > ratingOf(target) ? [theirs, mine] : [mine, theirs]
+        const sorts: [string, string[]][] = [
+            ['newest', [theirs, mine]], ['oldest', [mine, theirs]], ['ratingHigh', higher], ['ratingLow', [...higher].reverse()],
+            ['rankHigh', [mine, theirs]], ['rankLow', [theirs, mine]], ['dxHigh', [mine, theirs]], ['dxLow', [theirs, mine]],
+            ['gradeHigh', [mine, theirs]], ['gradeLow', [theirs, mine]],
+        ]
+        for (const [sort, order] of sorts) assert.deepEqual(await advanced({ sort }), order, sort)
+    })
+    describe('bans', () => {
+        let mod: string
+        const MOD = 'd'.repeat(64)
+        const DEV = 'c'.repeat(64)
+        type Form = { type: string }
+        type Details = { description: string; actions: Form[]; sections: Section[] }
+        const at = (path: string, session?: string, init: RequestInit = {}) =>
+            fetch(new URL(path, s.base()), { ...init, headers: { ...(session ? { 'sonolus-session': session } : {}), ...(init.headers as Record<string, string>) } })
+        const act = (player: string, values: string, session?: string) =>
+            at(`/sonolus/users/${player}/submit`, session, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ values }) })
+        const signIn = (id: string, handle: string) =>
+            s.sonolus.authenticateHandler!({ userProfile: profile(id, handle) } as never) as Promise<unknown>
+        before(async () => {
+            mod = (await s.sessions.create(profile(MOD, 'mod'))).session
+            await s.db.query(`update players set roles = array['moderator'] where id = $1`, [MOD])
+            await s.db.query(`update players set roles = array['admin'] where id = $1`, [DEV])
+        })
+        after(() => s.db.query(`update players set roles = '{}'`))
+
+        it('offers Ban to moderators only, never on a player with a role or on yourself', async () => {
+            const actions = async (player: string, session?: string) => (await get<Details>(`/sonolus/users/${player}`, session)).actions.map((a) => a.type)
+            assert.deepEqual(await actions(OTHER, mod), ['ban'])
+            assert.deepEqual(await actions(OTHER, s.session), [])
+            assert.deepEqual(await actions(OTHER), [])
+            assert.deepEqual(await actions(DEV, mod), [], 'a role')
+            assert.deepEqual(await actions(MOD, mod), [], 'yourself')
+            assert.equal((await act(OTHER, 'type=ban&duration=week')).status, 401, 'signed out')
+            assert.equal((await act(OTHER, 'type=ban&duration=week', s.session)).status, 404, 'no permission')
+            assert.equal((await act(DEV, 'type=ban&duration=week', mod)).status, 400)
+            assert.equal((await act(MOD, 'type=ban&duration=week', mod)).status, 400)
+            assert.deepEqual((await get<Info>('/sonolus/users/info', mod)).searches.map((x) => x.type), ['joined', 'banned'])
+        })
+        it("bans a player: no sign-in, no submits, gone from records, lists and others' screens; shown to moderators", async () => {
+            const board = await openBoard(s.db, target.name)
+            const records = async () => (await boardRecords(s.db, board!.id, { limit: 10 })).map((r) => r.playerId)
+            const top = async () => (await get<{ topRecords: { player: string }[] }>(`/sonolus/levels/${target.name}/leaderboards/ranking`)).topRecords.length
+            assert.ok((await records()).includes(OTHER))
+            const shown = await top()
+            assert.equal((await act(OTHER, 'type=ban&reason=cheating&duration=week', mod)).status, 200)
+            assert.ok(!(await records()).includes(OTHER))
+            assert.equal(await top(), shown - 1, 'the cached top records are cleared')
+            assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { session: other }), [401], 'their session is gone')
+            const refused = await signIn(OTHER, 'other')
+            assert.ok(Array.isArray(refused) && refused[0] === 401)
+            const lines = String(refused[1]).split('\n')
+            assert.equal(lines.length, 3)
+            assert.match(lines[0]!, /^##LOCALIZE:\{"en":"You are banned from submitting replays until \d{4}-\d\d-\d\d \d\d:\d\d UTC\."/)
+            assert.equal(lines[1], '#REASON:#SEPARATOR_COLON:cheating')
+            assert.match(lines[2]!, /You can still play while signed out/)
+            // Others don't see them; moderators do, in #BANNED and with the tag.
+            const names = (info: Info) => info.sections.flatMap((x) => x.items.map((i) => i.name))
+            assert.ok(!names(await get<Info>('/sonolus/users/info')).includes(OTHER))
+            const modInfo = await get<Info>('/sonolus/users/info', mod)
+            assert.deepEqual(outline(modInfo).find(([title]) => title === '#BANNED'), ['#BANNED', [OTHER]])
+            assert.equal(modInfo.sections.find((x) => x.title === '#BANNED')!.searchValues, 'type=banned')
+            const banned = (await get<{ items: User[] }>('/sonolus/users/list?type=banned', mod)).items
+            assert.deepEqual(banned.map((u) => [u.name, u.tags]), [[OTHER, [{ title: '#BANNED', icon: 'lock' }]]])
+            assert.deepEqual((await get<{ items: User[] }>('/sonolus/users/list?type=banned')).items, [])
+            assert.ok(!(await get<{ items: User[] }>('/sonolus/users/list?type=quick&keywords=other')).items.length)
+            assert.equal((await at(`/sonolus/users/${OTHER}`)).status, 404)
+            const profileSeen = await get<Details>(`/sonolus/users/${OTHER}`, mod)
+            assert.deepEqual(profileSeen.actions.map((a) => a.type), ['unban'])
+            assert.match(profileSeen.description, /\n##LOCALIZE:\{"en":"Banned until \d{4}-[^"]* UTC"[^\n]*\n#REASON:#SEPARATOR_COLON:cheating$/)
+            assert.equal(profileSeen.sections[0]!.items.length, 1, 'their replays, for moderators')
+            // Their replays leave the lists.
+            const replays = async (query: string, session?: string) => (await get<{ items: unknown[] }>(`/sonolus/replays/list?${query}`, session)).items.length
+            assert.equal(await replays('type=advanced&author=other'), 0)
+            assert.equal(await replays(`type=player&player=${OTHER}`, mod), 1)
+        })
+        it('unbans: everything shows again, and they can sign in', async () => {
+            assert.equal((await act(OTHER, 'type=unban', mod)).status, 200)
+            const board = await openBoard(s.db, target.name)
+            assert.ok((await boardRecords(s.db, board!.id, { limit: 10 })).some((r) => r.playerId === OTHER))
+            const signedIn = (await signIn(OTHER, 'other')) as { session: string }
+            assert.equal(typeof signedIn.session, 'string')
+            other = signedIn.session
+            assert.equal((await get<{ items: unknown[] }>('/sonolus/replays/list?type=advanced&author=other')).items.length, 1)
+            assert.ok(!(await get<Info>('/sonolus/users/info', mod)).sections.some((x) => x.title === '#BANNED'))
+        })
+        it('bans for good without a reason: the message says so, and leaves the reason line out', async () => {
+            assert.equal((await act(OTHER, 'type=ban&duration=permanent', mod)).status, 200)
+            const refused = (await signIn(OTHER, 'other')) as [number, string]
+            assert.deepEqual(refused[1].split('\n').map((l) => /"en":"([^"]*)"/.exec(l)?.[1]), [
+                'You are banned from submitting replays.',
+                'You can still play while signed out.',
+            ])
+            assert.equal((await act(OTHER, 'type=unban', mod)).status, 200)
+            other = ((await signIn(OTHER, 'other')) as { session: string }).session
+        })
+    })
+    describe('replay moderation', () => {
+        let mod: string
+        const MOD = 'd'.repeat(64)
+        type Form = { type: string; options: { query: string; values?: { name: string; title: string }[] }[] }
+        type ReplayDetails = { item: { tags: { title: string; icon?: string }[] }; description: string; actions: Form[] }
+        const at = (path: string, session?: string, init: RequestInit = {}) =>
+            fetch(new URL(path, s.base()), { ...init, headers: { ...(session ? { 'sonolus-session': session } : {}), ...(init.headers as Record<string, string>) } })
+        const post = (path: string, values: string, session?: string) =>
+            at(`${path}/submit`, session, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ values }) })
+        const accepted = async (player: string) =>
+            replayItemName(Number((await s.db.query<{ id: string }>('select id from replays where player_id = $1 and accepted order by id limit 1', [player]))[0]!.id))
+        const recordHolders = async () => {
+            const board = await openBoard(s.db, target.name)
+            return (await boardRecords(s.db, board!.id, { limit: 10 })).map((r) => r.playerId)
+        }
+        const deleted = async (session?: string) => (await get<{ items: { name: string }[] }>('/sonolus/replays/list?type=deleted', session)).items.map((i) => i.name)
+        before(async () => {
+            mod = (await s.sessions.create(profile(MOD, 'mod'))).session
+            await s.db.query(`update players set roles = array['moderator'] where id = $1`, [MOD])
+        })
+        after(() => s.db.query(`update players set roles = '{}'`))
+
+        it('offers Delete on a replay and the Deleted search to moderators only', async () => {
+            const mine = await accepted(PLAYER)
+            const actions = async (session?: string) => (await get<ReplayDetails>(`/sonolus/replays/${mine}`, session)).actions.map((a) => a.type)
+            assert.deepEqual(await actions(mod), ['delete'])
+            assert.deepEqual(await actions(s.session), [])
+            assert.deepEqual(await actions(), [])
+            assert.deepEqual((await get<Info>('/sonolus/replays/info', mod)).searches.map((x) => x.type), ['advanced', 'deleted'])
+            assert.deepEqual((await get<Info>('/sonolus/replays/info')).searches.map((x) => x.type), ['advanced'])
+            assert.equal((await post(`/sonolus/replays/${mine}`, 'type=delete')).status, 401)
+            assert.equal((await post(`/sonolus/replays/${mine}`, 'type=delete', s.session)).status, 404)
+        })
+        it('deletes a replay: gone from every list and from the board; moderators find it in Deleted and restore it', async () => {
+            const mine = await accepted(PLAYER)
+            assert.ok((await recordHolders()).includes(PLAYER))
+            assert.equal((await post(`/sonolus/replays/${mine}`, 'type=delete&reason=cheating', mod)).status, 200)
+            assert.ok(!(await recordHolders()).includes(PLAYER), 'its record, its only accepted replay')
+            const names = async (query: string, session?: string) => (await get<{ items: { name: string }[] }>(`/sonolus/replays/list?${query}`, session)).items.map((i) => i.name)
+            assert.ok(!(await names('type=advanced')).includes(mine))
+            assert.ok(!(await names(`type=player&player=${PLAYER}`, s.session)).includes(mine), 'not even for its player')
+            assert.equal((await at(`/sonolus/replays/${mine}`)).status, 404)
+            assert.deepEqual(await deleted(mod), [mine])
+            assert.deepEqual(await deleted(), [])
+            const byAuthor = async (author: string) =>
+                (await get<{ items: { name: string }[] }>(`/sonolus/replays/list?type=deleted&author=${author}`, mod)).items.map((i) => i.name)
+            assert.deepEqual(await byAuthor('player'), [mine])
+            assert.deepEqual(await byAuthor('other'), [])
+            const form = (await get<{ searches: Form[] }>('/sonolus/replays/info', mod)).searches.find((x) => x.type === 'deleted')!
+            assert.deepEqual(form.options.map((o) => o.query), ['author'])
+            const seen = await get<ReplayDetails>(`/sonolus/replays/${mine}`, mod)
+            assert.deepEqual(seen.actions.map((a) => a.type), ['restore'])
+            assert.deepEqual(seen.item.tags[0], { title: '#DELETED', icon: 'delete' })
+            assert.match(seen.description, /^#DELETED:#SEPARATOR_COLON:##TIME_FULL:\d+\n#REASON:#SEPARATOR_COLON:cheating\n/)
+            assert.equal((await post(`/sonolus/replays/${mine}`, 'type=restore', mod)).status, 200)
+            assert.ok((await recordHolders()).includes(PLAYER))
+            assert.ok((await names('type=advanced')).includes(mine))
+            assert.deepEqual(await deleted(mod), [])
+            assert.equal((await post(`/sonolus/replays/${mine}`, 'type=restore', mod)).status, 400, 'not deleted')
+        })
+        it('bans with Delete Replay: their replays are deleted, and stay so after the unban until restored', async () => {
+            const theirs = await accepted(OTHER)
+            assert.equal((await post(`/sonolus/users/${OTHER}`, 'type=ban&duration=day&deleteReplays=1', mod)).status, 200)
+            assert.deepEqual(await deleted(mod), [theirs])
+            assert.equal((await post(`/sonolus/users/${OTHER}`, 'type=unban', mod)).status, 200)
+            assert.deepEqual(await deleted(mod), [theirs])
+            assert.equal((await post(`/sonolus/replays/${theirs}`, 'type=restore', mod)).status, 200)
+            // Again, unbanning with Restore Replay: the ban's deletions come back with it.
+            assert.equal((await post(`/sonolus/users/${OTHER}`, 'type=ban&duration=day&deleteReplays=1', mod)).status, 200)
+            assert.deepEqual(await deleted(mod), [theirs])
+            const unban = (await get<{ actions: Form[] }>(`/sonolus/users/${OTHER}`, mod)).actions.find((a) => a.type === 'unban')!
+            assert.deepEqual(unban.options.map((o) => o.query), ['restoreReplays'])
+            assert.equal((await post(`/sonolus/users/${OTHER}`, 'type=unban&restoreReplays=1', mod)).status, 200)
+            assert.deepEqual(await deleted(mod), [])
+            assert.ok((await get<{ items: { name: string }[] }>('/sonolus/replays/list?type=advanced')).items.some((i) => i.name === theirs))
+            other = ((await s.sonolus.authenticateHandler!({ userProfile: profile(OTHER, 'other') } as never)) as { session: string }).session
+        })
+        it('removes a record whose replay is gone, from the profile, for moderators only', async () => {
+            const board = (await openBoard(s.db, target.name))!
+            await s.db.query('update best_scores set replay_id = null where player_id = $1 and leaderboard_id = $2', [PLAYER, board.id])
+            const form = (await get<{ actions: Form[] }>(`/sonolus/users/${PLAYER}`, mod)).actions.find((a) => a.type === 'removeRecord')!
+            const song = catalog.songs.find((x) => x.charts.includes(target))!
+            const option = form.options.find((o) => o.query === 'record')! as Form['options'][number] & { required: boolean; def: string }
+            const values = option.values!
+            // None first and chosen: the app sends the form only once a record is picked, and None removes nothing.
+            assert.deepEqual([option.required, option.def], [false, 'none'])
+            assert.deepEqual(values.map((v) => [v.name, v.title]).slice(0, 1), [['none', '#NONE']])
+            assert.deepEqual(values.map((v) => v.name).slice(1), [`b${board.id}`])
+            assert.ok(values[1]!.title.includes(song.title))
+            assert.equal((await post(`/sonolus/users/${PLAYER}`, 'type=removeRecord&record=none', mod)).status, 400)
+            assert.ok(!(await get<{ actions: Form[] }>(`/sonolus/users/${PLAYER}`, s.session)).actions.some((a) => a.type === 'removeRecord'))
+            assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, s.session)).status, 404)
+            assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, mod)).status, 200)
+            assert.ok(!(await recordHolders()).includes(PLAYER))
+            assert.ok(!(await get<{ actions: Form[] }>(`/sonolus/users/${PLAYER}`, mod)).actions.some((a) => a.type === 'removeRecord'))
+            assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, mod)).status, 400)
+        })
     })
 })
 

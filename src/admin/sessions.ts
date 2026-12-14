@@ -4,7 +4,10 @@ import { randomBytes } from 'node:crypto'
 
 import type { ServiceUserProfile } from '@sonolus/core'
 
-export type SessionUser = { id: string; handle: string; name: string }
+import type { Role } from './permissions.js'
+
+/** A signed-in player. `roles` are read with each lookup, so a role given or taken away counts at once. */
+export type SessionUser = { id: string; handle: string; name: string; roles: readonly Role[] }
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
 
@@ -23,7 +26,7 @@ export class MemorySessions implements SessionStore {
     async create(profile: ServiceUserProfile) {
         const session = newSessionToken()
         const expiration = this.now() + SESSION_LIFETIME_MS
-        this.sessions.set(session, { user: { id: profile.id, handle: profile.handle, name: profile.name }, expiration })
+        this.sessions.set(session, { user: { id: profile.id, handle: profile.handle, name: profile.name, roles: [] }, expiration })
         return { session, expiration }
     }
 

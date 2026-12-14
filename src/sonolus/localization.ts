@@ -39,6 +39,35 @@ export const notInRegion = (name: Localized): Localized => ({ en: `Not in ${name
 export const BPM_FROM: Localized = { en: 'Minimum BPM', ja: '最小BPM' }
 export const BPM_TO: Localized = { en: 'Maximum BPM', ja: '最大BPM' }
 
+/** The replay search's DX score sorts: Sonolus has no key for DX score. */
+export const DX_SCORE_HIGH: Localized = { en: 'DX Score (Descending)', ja: 'でらっくスコア (降順)' }
+export const DX_SCORE_LOW: Localized = { en: 'DX Score (Ascending)', ja: 'でらっくスコア (昇順)' }
+
+/** Banning a player: the action, its form, and what a banned player and a moderator are shown. */
+export const BAN: Localized = { en: 'Ban', ja: '禁止' }
+export const UNBAN: Localized = { en: 'Unban', ja: '禁止を解除' }
+export const BAN_DURATION: Localized = { en: 'Duration', ja: '期間' }
+export const BAN_DURATIONS = {
+    day: { en: '1 day', ja: '1日' },
+    week: { en: '7 days', ja: '7日' },
+    month: { en: '30 days', ja: '30日' },
+    permanent: { en: 'Permanent', ja: '無期限' },
+} as const satisfies Record<string, Localized>
+export const bannedUntil = (date: string): Localized => ({
+    en: `You are banned from submitting replays until ${date}.`,
+    ja: `${date}までリプレイの送信を禁止されています。`,
+})
+export const BANNED_FOR_GOOD: Localized = { en: 'You are banned from submitting replays.', ja: 'リプレイの送信を禁止されています。' }
+export const PLAY_SIGNED_OUT: Localized = { en: 'You can still play while signed out.', ja: 'サインアウトしたままプレイできます。' }
+export const bannedUntilLine = (date: string): Localized => ({ en: `Banned until ${date}`, ja: `${date}まで禁止` })
+export const BANNED_PERMANENTLY: Localized = { en: 'Banned until unbanned', ja: '解除まで禁止' }
+/** The ban form's toggle that also deletes the player's replays. */
+export const DELETE_REPLAY: Localized = { en: 'Delete Replay', ja: 'リプレイを削除' }
+/** The unban form's toggle that restores the replays the ban deleted. */
+export const RESTORE_REPLAY: Localized = { en: 'Restore Replay', ja: 'リプレイを復元' }
+/** A profile's action for a record whose replay is gone. */
+export const REMOVE_RECORD: Localized = { en: 'Remove Record', ja: '記録を削除' }
+
 /** The utage chart type: 宴 for Japanese players. */
 export const UTAGE_TYPE: Localized = { en: 'Utage', ja: '宴' }
 

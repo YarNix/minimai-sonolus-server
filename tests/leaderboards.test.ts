@@ -21,8 +21,8 @@ const setUp = async (records: [string, number, number][]) => {
     for (const [player, units, dx] of records) {
         await db.query(`insert into players (id, handle, name) values ($1, $2, $3)`, [player, `h${player}`, `Name ${player}`])
         await db.query(
-            `insert into best_scores (player_id, leaderboard_id, achievement_units, dx_score, max_combo, grade, updated_at)
-             values ($1, $2, $3, $4, 0, 'NONE', timestamptz '2026-01-01' + $5 * interval '1 second')`,
+            `insert into best_scores (player_id, leaderboard_id, achievement_units, dx_score, max_combo, grade, updated_at, top_grade, top_dx_score)
+             values ($1, $2, $3, $4, 0, 'NONE', timestamptz '2026-01-01' + $5 * interval '1 second', 'NONE', $4)`,
             [player, board, units, dx, t++],
         )
     }
@@ -52,6 +52,16 @@ describe('board records', () => {
         assert.deepEqual(rows(await boardRecords(db, board, { limit: 2 })), ['1 a', '2 b'])
         assert.deepEqual(rows(await boardRecords(db, board, { limit: 2, offset: 2 })), ['2 c', '4 d'])
         assert.equal(await countBoardRecords(db, board), 4)
+    })
+    it('leave out banned players while the ban lasts', async () => {
+        const { db, board } = await setUp([['a', 100, 0], ['b', 90, 0], ['c', 80, 0]])
+        await db.query(`update players set banned_at = now() where id = 'b'`)
+        assert.deepEqual(rows(await boardRecords(db, board, { limit: 10 })), ['1 a', '2 c'])
+        assert.equal(await countBoardRecords(db, board), 2)
+        assert.equal(await boardRecord(db, board, 'b'), undefined)
+        assert.deepEqual(rows(await recordsAround(db, board, 'c', 3)), ['1 a', '2 c'])
+        await db.query(`update players set banned_until = now() - interval '1 minute' where id = 'b'`)
+        assert.deepEqual(rows(await boardRecords(db, board, { limit: 10 })), ['1 a', '2 b', '3 c'], 'an ended ban hides nothing')
     })
     it("give one player's record with its rank, or none", async () => {
         const { db, board } = await setUp([['a', 100, 0], ['b', 100, 0], ['c', 90, 0]])

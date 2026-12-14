@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -8,9 +8,10 @@ import type { Catalog, Chart } from '../src/catalog/schema.js'
 import { loadConfig } from '../src/config.js'
 import { type Database, openDatabase } from '../src/db/database.js'
 import { boardsOf, knownSongs, openBoard, recordLevels } from '../src/db/levels.js'
-import { loadMigrations, migrate, splitStatements } from '../src/db/migrations.js'
+import { MIGRATIONS_DIR, loadMigrations, migrate, splitStatements } from '../src/db/migrations.js'
 import { dataKeysBySha1, loadResources, saveResource, saveResources, setRescObject } from '../src/db/resources.js'
-import { boardForPlay } from '../src/db/results.js'
+import { bestScore, boardForPlay, dropBestFrom, insertReplay, raiseBest } from '../src/db/results.js'
+import { activeBan, banPlayer, profileBests, unbanPlayer } from '../src/db/players.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { KINDS, backgroundKey, bgmKey, coverKey, dataKey, previewKey } from '../src/files/keys.js'
 import { ResourceIndex } from '../src/files/route.js'
@@ -384,16 +385,150 @@ describe('Drive downloads', () => {
     })
 })
 
+describe('best scores', () => {
+    const PLAYER = 'p'.repeat(64)
+    const chart = built[0]!
+    /** A database with a player and a board on `chart`, and files for replays. */
+    const setup = async (db: Database) => {
+        await recordLevels(db, catalog)
+        await db.query(`insert into players (id, handle, name) values ($1, '1', 'player')`, [PLAYER])
+        await saveResources(db, [
+            { kind: 'level_data', key: 'ld', size: 1, sha1: 'a'.repeat(40) },
+            { kind: 'replay_data', key: 'rd', size: 1, sha1: 'b'.repeat(40) },
+            { kind: 'replay_configuration', key: 'rc', size: 1, sha1: 'c'.repeat(40) },
+        ])
+        return play(db, chart)
+    }
+    type Play = { achievementUnits: number; dxScore: number; grade: string }
+    const best = (board: number, p: Play, replayId?: number) => ({ playerId: PLAYER, leaderboardId: board, maxCombo: 1, ...p, ...(replayId ? { replayId } : {}) })
+    const replay = (db: Database, board: number, p: Play) =>
+        insertReplay(db, {
+            playerId: PLAYER, leaderboardId: board, levelDataKey: 'ld', dataKey: 'rd', configurationKey: 'rc',
+            accepted: true, score: { ...p, maxCombo: 1, judgments: {}, endedByChallenge: false },
+        })
+    const tops = async (db: Database, board: number) => {
+        const b = await bestScore(db, PLAYER, board)
+        return b && { achievementUnits: b.achievementUnits, grade: b.grade, topGrade: b.topGrade, topDxScore: b.topDxScore }
+    }
+
+    it('keeps the best grade and the best DX score apart from the best achievement', async () => {
+        const db = await fresh()
+        const board = await setup(db)
+        assert.equal(await raiseBest(db, best(board, { achievementUnits: 998_000, dxScore: 1000, grade: 'FC' })), true)
+        assert.equal(await raiseBest(db, best(board, { achievementUnits: 1_002_000, dxScore: 900, grade: 'NONE' })), true)
+        assert.deepEqual(await tops(db, board), { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'FC', topDxScore: 1000 }, 'the FC and its DX score stay')
+        assert.equal(await raiseBest(db, best(board, { achievementUnits: 990_000, dxScore: 1100, grade: 'AP' })), false, 'not a new best')
+        assert.deepEqual(await tops(db, board), { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1100 }, 'but a better grade and DX score')
+        await raiseBest(db, best(board, { achievementUnits: 999_000, dxScore: 1050, grade: 'FC_PLUS' }))
+        assert.deepEqual(await tops(db, board), { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1100 }, 'never lowered')
+        await db.close()
+    })
+    it("recomputes them when the best's replay is rejected, keeping what another play set", async () => {
+        const db = await fresh()
+        const board = await setup(db)
+        const fc = { achievementUnits: 998_000, dxScore: 1000, grade: 'FC' }
+        const ap = { achievementUnits: 1_003_000, dxScore: 1200, grade: 'AP' }
+        const plain = { achievementUnits: 990_000, dxScore: 800, grade: 'NONE' }
+        const fcId = await replay(db, board, fc)
+        await raiseBest(db, best(board, fc, fcId))
+        // An FC+ whose replay has since expired: only the best row remembers it.
+        await raiseBest(db, best(board, { achievementUnits: 997_000, dxScore: 1150, grade: 'FC_PLUS' }))
+        const apId = await replay(db, board, ap)
+        await raiseBest(db, best(board, ap, apId))
+        await replay(db, board, plain)
+        await db.query('update replays set accepted = false where id = $1', [apId])
+        assert.equal(await dropBestFrom(db, apId, PLAYER, board), true)
+        assert.deepEqual(await tops(db, board), { achievementUnits: 998_000, grade: 'FC', topGrade: 'FC', topDxScore: 1000 }, "the AP's grade and DX score go with it")
+        // An AP from a play that was never the best, its replay expired: rejecting the FC best leaves it.
+        await raiseBest(db, best(board, { achievementUnits: 900_000, dxScore: 1250, grade: 'AP' }))
+        await db.query('update replays set accepted = false where id = $1', [fcId])
+        assert.equal(await dropBestFrom(db, fcId, PLAYER, board), true)
+        assert.deepEqual(await tops(db, board), { achievementUnits: 990_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1250 }, 'set by another play: kept')
+        await db.close()
+    })
+    it("are what a profile counts, on open boards only, with each board's note counts", async () => {
+        const db = await fresh()
+        const board = await setup(db)
+        await raiseBest(db, best(board, { achievementUnits: 1_000_000, dxScore: 900, grade: 'FC' }))
+        const other = built[1]!
+        const archived = await play(db, other)
+        await raiseBest(db, best(archived, { achievementUnits: 990_000, dxScore: 10, grade: 'NONE' }))
+        await db.query('update leaderboards set archived = true where id = $1', [archived])
+        assert.deepEqual(await profileBests(db, PLAYER), [{ levelName: chart.name, achievementUnits: 1_000_000, topGrade: 'FC', topDxScore: 900, notes: chart.notes }])
+        assert.deepEqual(await profileBests(db, 'q'.repeat(64)), [])
+        await db.close()
+    })
+    it('are backfilled by the migration from the best and the accepted replays', async () => {
+        const db = await empty()
+        const all = await loadMigrations()
+        const at = all.findIndex((m) => m.name === 'best_score_tops')
+        const backfill = all[at]!
+        const earlier = await mkdtemp(join(tmpdir(), 'migrations-'))
+        for (const m of all.slice(0, at)) await copyFile(join(MIGRATIONS_DIR, `${m.version}_${m.name}.sql`), join(earlier, `${m.version}_${m.name}.sql`))
+        await migrate(db, earlier)
+        const board = await setup(db)
+        await replay(db, board, { achievementUnits: 990_000, dxScore: 1300, grade: 'NONE' })
+        await replay(db, board, { achievementUnits: 995_000, dxScore: 900, grade: 'FC_PLUS' })
+        await db.query(
+            `insert into best_scores (player_id, leaderboard_id, achievement_units, dx_score, max_combo, grade) values ($1, $2, 1001000, 1000, 1, 'FC')`,
+            [PLAYER, board],
+        )
+        assert.equal((await migrate(db))[0], backfill.version)
+        assert.deepEqual(await tops(db, board), { achievementUnits: 1_001_000, grade: 'FC', topGrade: 'FC_PLUS', topDxScore: 1300 })
+        await assert.rejects(db.query('update best_scores set top_grade = null'), /null/)
+        await rm(earlier, { recursive: true })
+        await db.close()
+    })
+})
+
 describe('sessions in the database', () => {
     const profile = (id: string, handle: string) => ({ id, handle, name: `name-${handle}`, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as never
 
+    it('reads roles given by hand with each session lookup, kept across sign-ins; only known roles', async () => {
+        const db = await fresh()
+        const sessions = new DbSessions(db)
+        const { session } = await sessions.create(profile('a'.repeat(64), 'admin'))
+        await sessions.create(profile('b'.repeat(64), 'player'))
+        assert.deepEqual((await sessions.user(session))?.roles, [], 'nobody by default')
+        await db.query(`update players set roles = array['admin'] where id = $1`, ['a'.repeat(64)])
+        assert.deepEqual((await sessions.user(session))?.roles, ['admin'], 'the next lookup sees it, without signing in again')
+        const again = (await sessions.create(profile('a'.repeat(64), 'renamed'))).session
+        assert.deepEqual((await sessions.user(again))?.roles, ['admin'], 'a sign-in keeps the role')
+        await db.query(`update players set roles = array['moderator'] where id = $1`, ['b'.repeat(64)])
+        await assert.rejects(db.query(`update players set roles = array['owner'] where id = $1`, ['b'.repeat(64)]), /players_roles_known/)
+        await db.close()
+    })
+    it('bans a player: their sessions end, sign-ins find no player while it lasts, and an unban or its end clears it', async () => {
+        const db = await fresh()
+        let clock = Date.parse('2026-12-14T00:00:00Z')
+        const sessions = new DbSessions(db, () => clock)
+        const [mod, cheat] = ['a'.repeat(64), 'b'.repeat(64)]
+        await sessions.create(profile(mod, 'mod'))
+        const { session } = await sessions.create(profile(cheat, 'cheat'))
+        const until = new Date(clock + 7 * 24 * 3600 * 1000)
+        await banPlayer(db, { playerId: cheat, by: mod, reason: 'cheating', until, at: new Date(clock) })
+        assert.equal(await sessions.user(session), undefined, 'their session is gone')
+        assert.deepEqual(await activeBan(db, cheat, new Date(clock)), { at: new Date(clock), until, reason: 'cheating', by: mod })
+        const later = (await sessions.create(profile(cheat, 'cheat'))).session
+        assert.equal(await sessions.user(later), undefined, 'a lookup ignores a banned player')
+        clock = until.getTime() + 1
+        assert.equal(await activeBan(db, cheat, new Date(clock)), undefined, 'ended')
+        const after = (await sessions.create(profile(cheat, 'cheat'))).session
+        assert.equal((await sessions.user(after))?.id, cheat, 'a lookup finds them once it ends')
+        clock = Date.parse('2026-12-14T00:00:00Z')
+        await banPlayer(db, { playerId: cheat, by: mod, at: new Date(clock) })
+        assert.deepEqual(await activeBan(db, cheat, new Date(clock)), { at: new Date(clock), by: mod }, 'permanent, no reason')
+        await unbanPlayer(db, cheat)
+        assert.equal(await activeBan(db, cheat, new Date(clock)), undefined)
+        await db.close()
+    })
     it('signs a player in across a restart, refreshes the name, and expires', async () => {
         const db = await fresh()
         let clock = Date.parse('2026-11-20T00:00:00Z')
         const sessions = new DbSessions(db, () => clock)
         const { session, expiration } = await sessions.create(profile('a'.repeat(64), 'one'))
         assert.equal(expiration - clock, 30 * 24 * 3600 * 1000)
-        assert.deepEqual(await new DbSessions(db, () => clock).user(session), { id: 'a'.repeat(64), handle: 'one', name: 'name-one' })
+        assert.deepEqual(await new DbSessions(db, () => clock).user(session), { id: 'a'.repeat(64), handle: 'one', name: 'name-one', roles: [] })
         assert.equal(await sessions.user('nope'), undefined)
         assert.equal(await sessions.user(undefined), undefined)
 

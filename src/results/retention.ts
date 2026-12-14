@@ -3,7 +3,15 @@
 // the bucket, and the Drive downloads nothing will build from.
 import type { Database } from '../db/database.js'
 import { resourceObject } from '../db/resources.js'
-import { type Retention, deleteExpiredSessions, deleteReplays, deleteStalePending, deleteUnusedReplayFiles, replaysToEvict } from '../db/retention.js'
+import {
+    type Retention,
+    deleteExpiredSessions,
+    deleteReplays,
+    deleteStalePending,
+    deleteUnusedReplayFiles,
+    purgeDeletedReplays,
+    replaysToEvict,
+} from '../db/retention.js'
 import type { Catalog } from '../catalog/schema.js'
 import { dropLocalCopies, dropSources } from '../files/localCopies.js'
 import { FILE_GRACE_DAYS, bucketOf, sweepFiles } from '../files/sweep.js'
@@ -37,8 +45,12 @@ export const evictReplays = async (deps: RetentionDeps, playerId?: string) => {
     return evicted.length
 }
 
-/** Replays past the age or the cap, expired sessions, stale pending uploads, unreferenced files, local copies, downloads. */
+/**
+ * Replays deleted by a moderator past the same age (a replay's files go with the evicted ones), replays past the age or
+ * the cap, expired sessions, stale pending uploads, unreferenced files, local copies, downloads.
+ */
 export const runCleanup = async (deps: RetentionDeps) => {
+    const purged = await purgeDeletedReplays(deps.db, deps.retention.maxAgeDays)
     const replays = await evictReplays(deps)
     const sessions = Number(await deleteExpiredSessions(deps.db))
     const pending = Number(await deleteStalePending(deps.db))
@@ -47,12 +59,12 @@ export const runCleanup = async (deps: RetentionDeps) => {
     const local = deps.bucket && (await dropLocalCopies({ db: deps.db, store: deps.store, bucket: deps.bucket }))
     const sources = deps.bucket && deps.catalog && (await dropSources({ db: deps.db, store: deps.store, catalog: deps.catalog() }))
     deps.log?.(
-        `cleanup: ${replays} replays, ${sessions} expired sessions, ${pending} stale pending uploads deleted; ` +
+        `cleanup: ${replays} replays, ${purged} deleted replays, ${sessions} expired sessions, ${pending} stale pending uploads deleted; ` +
             `${files.stamped} files no longer referenced, ${files.deleted} deleted after ${FILE_GRACE_DAYS} days` +
             (local ? `; ${local.deleted} local copies of bucket files deleted${local.unconfirmed ? `, ${local.unconfirmed} kept (not in the bucket as stored)` : ''}` : '') +
             (sources ? `; Drive downloads deleted: ${sources.tracks} tracks, ${sources.covers} covers, ${sources.unused} unused` : ''),
     )
-    return { replays, sessions, pending, files, ...(local ? { local } : {}), ...(sources ? { sources } : {}) }
+    return { replays, purged, sessions, pending, files, ...(local ? { local } : {}), ...(sources ? { sources } : {}) }
 }
 
 const DAY = 24 * 60 * 60_000

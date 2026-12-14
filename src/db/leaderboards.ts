@@ -1,6 +1,7 @@
 // Leaderboard records: each player's best on a board, ranked.
 import type { NoteCounts } from '../catalog/schema.js'
 import type { Queryable } from './database.js'
+import { bannedSql } from './players.js'
 
 /**
  * How a board ranks: by achievement, the DX score only breaking ties. Records equal on both share a rank, and the
@@ -38,12 +39,12 @@ type RecordRow = {
     replay_id: string | number | null
 }
 
-/** A board's records with their rank and place, as a subquery on board `$1`. */
+/** A board's records with their rank and place, as a subquery on board `$1`. Banned players' are left out. */
 const RANKED = `select s.leaderboard_id, s.player_id, p.name as player_name, p.handle as player_handle,
         s.achievement_units, s.dx_score, s.grade, s.replay_id,
         rank() over (order by ${RANK_ORDER}) as rank, row_number() over (order by ${LIST_ORDER}) as position
    from best_scores s join players p on p.id = s.player_id
-  where s.leaderboard_id = $1`
+  where s.leaderboard_id = $1 and not ${bannedSql('p')}`
 
 const toRecord = (r: RecordRow): BoardRecord => ({
     rank: Number(r.rank),
@@ -63,7 +64,14 @@ export const boardRecords = async (db: Queryable, boardId: number, page: { limit
     (await db.query<RecordRow>(`select * from (${RANKED}) r order by position limit $2 offset $3`, [boardId, page.limit, page.offset ?? 0])).map(toRecord)
 
 export const countBoardRecords = async (db: Queryable, boardId: number) =>
-    Number((await db.query<{ n: string | number }>('select count(*) as n from best_scores where leaderboard_id = $1', [boardId]))[0]!.n)
+    Number(
+        (
+            await db.query<{ n: string | number }>(
+                `select count(*) as n from best_scores s join players p on p.id = s.player_id where s.leaderboard_id = $1 and not ${bannedSql('p')}`,
+                [boardId],
+            )
+        )[0]!.n,
+    )
 
 /** One player's record on a board, with its rank; undefined without one. */
 export const boardRecord = async (db: Queryable, boardId: number, playerId: string) => {

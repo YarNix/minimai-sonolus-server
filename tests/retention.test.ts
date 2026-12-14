@@ -107,6 +107,18 @@ describe('replay retention', () => {
         await evictReplays({ db, store, retention: RULES })
         assert.deepEqual(await ids(), [first, ...tied])
     })
+    it("gives a banned player's record no place in the top N, and keeps its own replay protected for an unban", async () => {
+        const { db, store, replay, ids } = await setUp()
+        // Board a: p1 first but banned, p2 and p3 then first and second among the rest: all within the top 2.
+        const all = [
+            await replay('p1', 60, { level: 'a', units: 1_000_000 }),
+            await replay('p2', 60, { level: 'a', units: 990_000 }),
+            await replay('p3', 60, { level: 'a', units: 980_000 }),
+        ]
+        await db.query(`update players set banned_at = now() where id = 'p1'`)
+        await evictReplays({ db, store, retention: RULES })
+        assert.deepEqual(await ids(), all)
+    })
     it('lets a record pushed out of the top N lose its replay', async () => {
         const { db, store, replay, ids } = await setUp()
         const pushed = await replay('p1', 60, { level: 'b', units: 900_000 })
@@ -128,9 +140,9 @@ describe('replay retention', () => {
              values ('stale', 'p1', 'a', 'level', 'h', 'h', now() - interval '2 hours'), ('fresh', 'p1', 'a', 'level', 'h', 'h', now())`,
         )
         const lines: string[] = []
-        assert.deepEqual(await runCleanup({ db, store, retention: RULES, log: (l) => lines.push(l) }), { replays: 1, sessions: 1, pending: 1, files: { stamped: 0, deleted: 0 } })
+        assert.deepEqual(await runCleanup({ db, store, retention: RULES, log: (l) => lines.push(l) }), { replays: 1, purged: 0, sessions: 1, pending: 1, files: { stamped: 0, deleted: 0 } })
         assert.deepEqual((await db.query<{ token_hash: string }>('select token_hash from sessions')).map((r) => r.token_hash), ['live'])
         assert.deepEqual((await db.query<{ key: string }>('select key from pending_uploads')).map((r) => r.key), ['fresh'])
-        assert.match(lines[0]!, /1 replays, 1 expired sessions, 1 stale pending uploads deleted; 0 files no longer referenced, 0 deleted after 7 days$/)
+        assert.match(lines[0]!, /1 replays, 0 deleted replays, 1 expired sessions, 1 stale pending uploads deleted; 0 files no longer referenced, 0 deleted after 7 days$/)
     })
 })

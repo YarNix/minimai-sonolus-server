@@ -192,7 +192,8 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.deepEqual(values('difficulty'), ['basic', 'advanced', 'expert', 'master', '【協】', '【宴】'])
         type Form = { type: string; title: string; options: { name: string }[] }
         const forms = (await json<{ searches: Form[] }>('/sonolus/levels/info')).searches
-        assert.deepEqual(forms.map((s) => [s.type, s.title]), [['search', '#SEARCH'], ['newest', '#NEWEST']], 'in Sonolus text keys')
+        assert.deepEqual(forms.map((s) => [s.type, s.title]), [['search', '#ADVANCED'], ['newest', '#NEWEST']], 'in Sonolus text keys')
+        assert.equal((forms[0] as Form & { icon?: string }).icon, 'advanced')
         assert.deepEqual(forms[0]!.options.slice(0, 3).map((o) => o.name), ['#KEYWORDS', '#RANDOM', '#SORT'])
         const playlistInfo = await json<{ searches: { options: Option[] }[] }>('/sonolus/playlists/info')
         assert.equal(playlistInfo.searches[0]!.options.length, options.length)

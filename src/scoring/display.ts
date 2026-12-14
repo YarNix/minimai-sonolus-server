@@ -2,7 +2,7 @@
 import { SCORE_CONSTANTS } from 'sonolus-minimai-engine'
 
 /** Lowest achievement for each rank, in 0.0001% units, highest first. */
-const RANKS: [number, string][] = [
+export const RANKS: [number, string][] = [
     [1_005_000, 'SSS+'],
     [1_000_000, 'SSS'],
     [995_000, 'SS+'],

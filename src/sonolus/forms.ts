@@ -17,7 +17,8 @@ import {
     difficultyKey,
     toEntries,
 } from '../catalog/search.js'
-import { BPM_FROM, BPM_TO, REGION_NAMES, UTAGE_TYPE, categoryName, inRegion, notInRegion } from './localization.js'
+import { REPLAY_SORTS, type ReplaySort } from '../db/results.js'
+import { BPM_FROM, BPM_TO, DX_SCORE_HIGH, DX_SCORE_LOW, REGION_NAMES, UTAGE_TYPE, categoryName, inRegion, notInRegion } from './localization.js'
 import { localized, withNote } from './text.js'
 
 // Texts are Sonolus keys where Sonolus has one, so the app shows them in the player's language
@@ -82,8 +83,8 @@ export const createSearches = (catalog: Catalog) => {
 
     return {
         search: {
-            title: '#SEARCH',
-            icon: 'search',
+            title: '#ADVANCED',
+            icon: 'advanced',
             requireConfirmation: false,
             options: {
                 keywords: text('#KEYWORDS', '#KEYWORDS_PLACEHOLDER'),
@@ -145,6 +146,53 @@ export const createSearches = (catalog: Catalog) => {
 }
 
 export type Searches = ReturnType<typeof createSearches>
+
+const REPLAY_SORT_TITLES: Record<ReplaySort, string> = {
+    newest: '#NEWEST',
+    oldest: '#OLDEST',
+    ratingHigh: withNote('#RATING', '#DESCENDING'),
+    ratingLow: withNote('#RATING', '#ASCENDING'),
+    // The achievement: what a leaderboard ranks by.
+    rankHigh: withNote('#RANKING', '#DESCENDING'),
+    rankLow: withNote('#RANKING', '#ASCENDING'),
+    dxHigh: localized(DX_SCORE_HIGH),
+    dxLow: localized(DX_SCORE_LOW),
+    gradeHigh: withNote('#GRADE', '#DESCENDING'),
+    gradeLow: withNote('#GRADE', '#ASCENDING'),
+}
+
+/** The replay list's Advanced search (the app adds the keyword search, `quick`). */
+export const REPLAY_ADVANCED = {
+    title: '#ADVANCED',
+    icon: 'advanced' as const,
+    requireConfirmation: false,
+    options: {
+        keywords: text('#KEYWORDS', '#KEYWORDS_PLACEHOLDER'),
+        level: text('#LEVEL', '#LEVEL_PLACEHOLDER'),
+        author: text('#AUTHOR', '#AUTHOR_PLACEHOLDER'),
+        sort: {
+            name: '#SORT',
+            required: false,
+            type: 'select' as const,
+            def: 'newest',
+            values: Object.fromEntries(REPLAY_SORTS.map((sort) => [sort, REPLAY_SORT_TITLES[sort]])),
+        },
+    },
+}
+
+export type ReplaySearch = { keywords: string; level: string; author: string; sort: ReplaySort }
+
+/** Reads the replay list's keyword or Advanced search; undefined for any other. */
+export const toReplaySearch = (search: { type: string; options: unknown }): ReplaySearch | undefined => {
+    if (search.type !== 'quick' && search.type !== 'advanced') return undefined
+    const o = (search.options ?? {}) as Record<string, unknown>
+    return {
+        keywords: string(o.keywords).trim(),
+        level: string(o.level).trim(),
+        author: string(o.author).trim(),
+        sort: oneOf<ReplaySort>(REPLAY_SORTS, o.sort, 'newest'),
+    }
+}
 
 const oneOf = <T extends string>(allowed: readonly T[], value: unknown, fallback: T): T =>
     allowed.includes(value as T) ? (value as T) : fallback

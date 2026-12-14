@@ -5,13 +5,28 @@ import { validateCatalog } from '../catalog/load.js'
 import { type Playlist, groupPlaylists } from '../catalog/playlists.js'
 import { createRelations } from '../catalog/related.js'
 import type { Catalog, Song } from '../catalog/schema.js'
-import { type Entry, type Query, paginate, runQuery, servedSongs, toEntries } from '../catalog/search.js'
-import type { SessionStore } from '../admin/sessions.js'
+import { type Entry, type Query, levelText, normalizeText, paginate, ratingOf, runQuery, servedSongs, toEntries } from '../catalog/search.js'
+import { type Permission, can } from '../admin/permissions.js'
+import type { SessionStore, SessionUser } from '../admin/sessions.js'
 import type { Database } from '../db/database.js'
 import { type Board, type BoardRecord, archivedBoardsOf, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround } from '../db/leaderboards.js'
+import { deleteReplay, restoreReplay } from '../db/moderation.js'
+import { activeBan } from '../db/players.js'
 import { databaseEngineItem, totalNotes } from 'sonolus-minimai-engine'
 import { installItems } from './engine.js'
-import { type ListedReplay, bestsOnCurrentBoards, countRecentReplays, recentReplays, watchableReplay, watchableReplayFile } from '../db/results.js'
+import {
+    type ListedReplay,
+    type ReplayFilter,
+    type ReplayOrder,
+    bestsOnCurrentBoards,
+    countDeletedReplays,
+    countRecentReplays,
+    deletedReplays,
+    recentReplays,
+    storedReplay,
+    watchableReplay,
+    watchableReplayFile,
+} from '../db/results.js'
 import { levelDataFrom } from '../results/levelData.js'
 import { type ResultMode, type ServedLevel, createResults, replayObject } from '../results/results.js'
 import { type Config, DEFAULT_ENGINE, type ShareConfig } from '../config.js'
@@ -21,11 +36,12 @@ import { BACKGROUND_CONSTANTS } from '../files/background.js'
 import { ResourceIndex, createFiles, redirectTo } from '../files/route.js'
 import type { Publisher } from '../files/publish.js'
 import type { ObjectStore } from '../storage/objectStore.js'
-import { type Searches, createSearches, toQuery } from './forms.js'
+import { type ReplaySearch, type Searches, createSearches, toQuery, toReplaySearch } from './forms.js'
 import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
 import { withNote } from './text.js'
+import { REPLAY_ACTIONS, REPLAY_SEARCHES, USER_ACTIONS, USER_SEARCHES, type UserGroup, banMessage, installUsers, reasonOf, replayFilterFor } from './users.js'
 import type { Retention } from '../db/retention.js'
 
 /** What a section's link fills into the search form. */
@@ -83,6 +99,9 @@ export const createApp = (deps: AppDeps) => {
         fallbackLocale: 'en',
         level: { searches },
         playlist: { searches },
+        replay: { searches: REPLAY_SEARCHES, actions: REPLAY_ACTIONS },
+        // Its types leave out `user`, though sonolus-express reads it as it does the other groups.
+        ...({ user: { searches: USER_SEARCHES, actions: USER_ACTIONS } } as {}),
         levelResult: { submits: deps.results ? RESULT_SUBMITS : {} },
         // A level result uploads two files: the replay data and its configuration.
         upload: { options: { limits: { fileSize: MAX_UPLOAD_BYTES, files: 2 } }, maxCount: 2 },
@@ -111,6 +130,8 @@ export const createApp = (deps: AppDeps) => {
             /** Each served song by its background's name (`background-<songKey>`). */
             songsByBackground: new Map(served.map((s) => [backgroundName(s), s])),
             texts: new WeakMap<Song, string>(),
+            /** Each level's texts for the replay search, as found. */
+            levelTexts: new WeakMap<Entry, string>(),
             index,
             files: createFiles({
                 store: deps.store,
@@ -185,6 +206,8 @@ export const createApp = (deps: AppDeps) => {
     const songsOf = (matched: Entry[]) => [...new Set(matched.map((e) => e.song))]
 
     const sessions = deps.sessions
+    /** Whether a signed-in player may do this; nobody signed out may. */
+    const may = (user: SessionUser | undefined, permission: Permission) => !!user && can(user.roles, permission)
     const db = deps.results?.db
     /** The signed-in player's bests, for the tag in front of each level they have played (none signed out). */
     const bestsFor = async (session: string | undefined): Promise<Bests | undefined> => {
@@ -294,13 +317,19 @@ export const createApp = (deps: AppDeps) => {
             { type: 'level' },
             { type: 'replay' },
             ...packTypes.map((type) => ({ type })),
+            ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
             { type: 'configuration' },
         ],
         configuration: { options: sonolus.configuration.options },
         banner: sonolus.banner,
     })
 
-    if (sessions) sonolus.authenticateHandler = ({ userProfile }) => sessions.create(userProfile)
+    // Sign-in; a banned player is refused, told why and until when.
+    if (sessions)
+        sonolus.authenticateHandler = async ({ userProfile }) => {
+            const ban = db && (await activeBan(db, userProfile.id))
+            return ban ? [401, banMessage(ban)] : sessions.create(userProfile)
+        }
 
     if (deps.results) {
         if (!sessions) throw new Error('submitting results needs sign-in: pass sessions')
@@ -333,13 +362,15 @@ export const createApp = (deps: AppDeps) => {
                 const entry = view.byName.get(r.levelName)
                 return entry ? [toReplayModel(r, entry, itemDeps, bests)] : []
             })
+        /** The replay list's searches: Deleted only for moderators (not `player`: a profile opens it). */
+        const replaySearches = (user: SessionUser | undefined) => ({ advanced: true, ...(may(user, 'replays.moderate') ? { deleted: true } : {}) })
         sonolus.replay.infoHandler = async ({ session }) => {
             const user = session ? await sessions.user(session) : undefined
             const bests = await bestsFor(session)
             const yours = user ? replayModels(await recentReplays(resultsDb, { playerId: user.id, limit: RECENT_REPLAYS }), bests) : []
             const everyone = replayModels(await recentReplays(resultsDb, { limit: RECENT_REPLAYS }), bests)
             return {
-                searches: sonolus.replay.searches,
+                searches: replaySearches(user),
                 // Yours only when signed in with replays of your own; everyone's always.
                 sections: [
                     ...(yours.length > 0 ? [{ title: withNote('#NEWEST', '#USER'), itemType: 'replay' as const, items: yours }] : []),
@@ -348,19 +379,88 @@ export const createApp = (deps: AppDeps) => {
                 banner: sonolus.banner,
             }
         }
-        sonolus.replay.listHandler = async ({ session, page }) => {
-            const pageCount = Math.max(1, Math.ceil((await countRecentReplays(resultsDb)) / REPLAYS_PER_PAGE))
-            const items = replayModels(await recentReplays(resultsDb, { limit: REPLAYS_PER_PAGE, offset: page * REPLAYS_PER_PAGE }), await bestsFor(session))
-            return { searches: sonolus.replay.searches, pageCount, items }
+        /** The served levels whose texts hold `text` (case ignored), by name. */
+        const levelsMatching = (text: string) => {
+            const wanted = normalizeText(text)
+            return view.entries.flatMap((entry) => {
+                let t = view.levelTexts.get(entry)
+                if (t === undefined) view.levelTexts.set(entry, (t = levelText(entry)))
+                return t.includes(wanted) ? [entry.chart.name] : []
+            })
         }
+        /** A keyword or Advanced search as a filter on everyone's accepted replays, and its order. */
+        const searchFilter = (q: ReplaySearch): ReplayFilter & ReplayOrder => ({
+            words: q.keywords.split(/\s+/).filter(Boolean).map((text) => ({ text, levels: levelsMatching(text) })),
+            ...(q.level ? { levels: levelsMatching(q.level) } : {}),
+            ...(q.author ? { author: q.author } : {}),
+            sort: q.sort,
+            ...(q.sort.startsWith('rating') ? { ratings: new Map(view.entries.map((e) => [e.chart.name, ratingOf(e.chart)])) } : {}),
+        })
+        // Everyone's accepted replays, found by a search, or one player's (from their profile); for moderators, the deleted ones.
+        sonolus.replay.listHandler = async ({ session, search, page }) => {
+            const user = session ? await sessions.user(session) : undefined
+            const searches = replaySearches(user)
+            const offset = page * REPLAYS_PER_PAGE
+            if (search.type === 'deleted') {
+                if (!may(user, 'replays.moderate')) return { searches, pageCount: 1, items: [] }
+                const raw = search.options.author
+                const author = (typeof raw === 'string' ? raw.trim() : '') || undefined
+                const pageCount = Math.max(1, Math.ceil((await countDeletedReplays(resultsDb, author)) / REPLAYS_PER_PAGE))
+                const items = replayModels(await deletedReplays(resultsDb, { limit: REPLAYS_PER_PAGE, offset, author }), await bestsFor(session))
+                return { searches, pageCount, items }
+            }
+            const playerId = search.type === 'player' ? search.options.player : undefined
+            const query = toReplaySearch(search)
+            const filter = playerId ? { ...replayFilterFor(playerId, user?.id), withBanned: may(user, 'players.ban') } : query ? searchFilter(query) : {}
+            const pageCount = Math.max(1, Math.ceil((await countRecentReplays(resultsDb, filter)) / REPLAYS_PER_PAGE))
+            const items = replayModels(await recentReplays(resultsDb, { ...filter, limit: REPLAYS_PER_PAGE, offset }), await bestsFor(session))
+            return { searches, pageCount, items }
+        }
+        // A watchable replay, with Delete for moderators; a deleted one only for moderators, with Restore.
         sonolus.replay.detailsHandler = async ({ session, itemName }) => {
             const id = replayIdOf(itemName)
-            const r = id === undefined ? undefined : await watchableReplay(resultsDb, id)
+            const user = session ? await sessions.user(session) : undefined
+            const moderator = may(user, 'replays.moderate')
+            const r = id === undefined ? undefined : await (moderator ? storedReplay : watchableReplay)(resultsDb, id)
             const entry = r && view.byName.get(r.levelName)
             if (!r || !entry) return 404
             const item = toReplayModel(r, entry, itemDeps, await bestsFor(session))
-            return { item, description: item.description, actions: sonolus.replay.actions, hasCommunity: false, leaderboards: [], sections: [] }
+            const actions = moderator ? (r.deleted ? { restore: true } : { delete: true }) : {}
+            return { item, description: item.description, actions, hasCommunity: false, leaderboards: [], sections: [] }
         }
+        /** Logs what a moderator did, and drops the boards' cached top records it may change. */
+        const moderated = (line: string, boardId?: number) => {
+            if (boardId === undefined) topRecords.clear()
+            else topRecords.delete(boardId)
+            ;(deps.results!.log ?? ((l: string) => console.log(`moderation: ${l}`)))(line)
+        }
+        // Delete and restore. Anyone can call the route, so the permission is checked here again.
+        sonolus.replay.submitActionHandler = async ({ session, itemName, value }) => {
+            const user = session ? await sessions.user(session) : undefined
+            if (!user) return 401
+            const id = replayIdOf(itemName)
+            if (!may(user, 'replays.moderate') || id === undefined) return 404
+            const reason = value.type === 'delete' ? reasonOf(value.options.reason) : undefined
+            const done =
+                value.type === 'delete'
+                    ? await deleteReplay(resultsDb, { id, by: user.id, ...(reason ? { reason } : {}) })
+                    : value.type === 'restore'
+                      ? await restoreReplay(resultsDb, id)
+                      : undefined
+            if (!done) return 400
+            const verb = value.type === 'delete' ? 'deleted' : 'restored'
+            moderated(`${user.name}#${user.handle} ${verb} replay ${id} of ${done.playerId}${reason ? `: ${reason}` : ''}`, done.leaderboardId)
+            return { key: '', hashes: [], shouldUpdateItem: true }
+        }
+
+        installUsers(sonolus.user as unknown as UserGroup, {
+            db: resultsDb,
+            sessions,
+            may: (user, permission) => may(user, permission),
+            onModerated: (line) => moderated(line),
+            levels: () => view.byName,
+            replays: async (filter, page, session) => replayModels(await recentReplays(resultsDb, { ...filter, ...page }), await bestsFor(session)),
+        })
 
         // Leaderboards: the open board, the player's place on it, the archived boards.
         const userOf = async (session: string | undefined) => (session ? sessions.user(session) : undefined)
