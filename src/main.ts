@@ -11,6 +11,7 @@ import { createPublicBucket, createDrive, createStore, loadConfig } from './conf
 import { simaiConverter } from './converter/index.js'
 import { openConfiguredDatabase } from './db/index.js'
 import { recordLevels } from './db/levels.js'
+import { loadPosts } from './db/posts.js'
 import { loadResources, saveResource, setRescObject } from './db/resources.js'
 import { DbSessions } from './db/sessions.js'
 import { createBuilders } from './files/builders.js'
@@ -107,6 +108,7 @@ const { app, catalog: served, counts: servedCounts } = createApp({
     onErrorResponse: (line) => (counters.response(Number.parseInt(line, 10)), console.error(new Date().toISOString(), line)),
     sessions: db ? new DbSessions(db) : undefined,
     results: db && { db, mode: config.resultValidation, retention: RETENTION },
+    posts: db ? await loadPosts(db) : undefined,
     share: built ? share : undefined,
     activity,
     status,

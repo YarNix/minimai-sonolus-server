@@ -8,6 +8,8 @@ export const PERMISSIONS = {
     'players.ban': ['admin', 'moderator'],
     /** Deleting and restoring replays (the Deleted search too), and removing a record whose replay is gone. */
     'replays.moderate': ['admin', 'moderator'],
+    /** Writing, editing, pinning and deleting announcements (posts). */
+    'posts.write': ['admin'],
     /** The #LOG button and the moderation kinds of the activity log (replays, records, bans, boards). */
     'activity.moderation': ['admin', 'moderator'],
     /** Every kind of the activity log. */

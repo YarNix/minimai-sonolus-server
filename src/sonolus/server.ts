@@ -43,7 +43,8 @@ import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRec
 import { withNote } from './text.js'
 import type { Activity, ActivityEvent } from '../admin/activity.js'
 import { STATUS_ACTIONS, STATUS_POST, type Status, healthName, statusLines } from '../admin/status.js'
-import { POST_SEARCHES, type PostGroup, installPosts } from './posts.js'
+import type { Post } from '../db/posts.js'
+import { POST_ACTIONS, POST_CREATES, POST_SEARCHES, type PostGroup, installPosts } from './posts.js'
 import { REPLAY_ACTIONS, REPLAY_SEARCHES, USER_ACTIONS, USER_SEARCHES, type UserGroup, banMessage, installUsers, reasonOf, replayFilterFor } from './users.js'
 import type { Retention } from '../db/retention.js'
 
@@ -74,6 +75,8 @@ export type AppDeps = {
     sessions?: SessionStore
     /** Submitting results (replays), validated and kept in the database; needs sign-in. */
     results?: { db: Database; mode: ResultMode; retention?: Retention; log?: (line: string) => void }
+    /** The posts at startup (`loadPosts`); posts need the results' database. */
+    posts?: Post[]
     /** The activity log: every admin's and moderator's action writes a row. */
     activity?: Activity
     /** The server's status and health: the status post, and /healthz. */
@@ -107,7 +110,7 @@ export const createApp = (deps: AppDeps) => {
         level: { searches },
         playlist: { searches },
         replay: { searches: REPLAY_SEARCHES, actions: REPLAY_ACTIONS },
-        post: { searches: POST_SEARCHES, actions: STATUS_ACTIONS },
+        post: { creates: POST_CREATES, searches: POST_SEARCHES, actions: { ...POST_ACTIONS, ...STATUS_ACTIONS } },
         // Its types leave out `user`, though sonolus-express reads it as it does the other groups.
         ...({ user: { searches: USER_SEARCHES, actions: USER_ACTIONS } } as {}),
         levelResult: { submits: deps.results ? RESULT_SUBMITS : {} },
@@ -334,12 +337,14 @@ export const createApp = (deps: AppDeps) => {
         },
     })
 
-    // The server's own posts, for admins and moderators: the status, and the activity log.
+    // Posts: announcements for everyone (with a database); the status and the activity log for admins and moderators.
     const postsScreen = installPosts(sonolus.post as unknown as PostGroup, {
         ...(db ? { db } : {}),
         ...(sessions ? { sessions } : {}),
         may,
+        posts: deps.posts ?? [],
         banner: sonolus.banner,
+        record,
         specials: deps.status ? [statusPost(deps.status)] : [],
     })
 
@@ -349,6 +354,7 @@ export const createApp = (deps: AppDeps) => {
         description: sonolus.description,
         buttons: [
             ...(sessions ? [{ type: 'authentication' as const }] : []),
+            ...[postsScreen.button(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),
             { type: 'playlist' },
             { type: 'level' },
             { type: 'replay' },
