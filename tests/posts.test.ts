@@ -112,8 +112,8 @@ describe('posts in the app', () => {
     const names: Record<string, string> = {}
     let reader: string
 
-    it('shows no Posts button while there are no posts', async () => {
-        assert.equal(await postsButton(admin), undefined)
+    it('shows the Posts button with no posts only to those who may write one', async () => {
+        assert.deepEqual([(await postsButton(admin))?.title, (await postsButton(admin))?.badgeCount], ['#POST', undefined])
         assert.equal(await postsButton(), undefined)
     })
     it('lets an admin create a post, opening it, and the author gets no badge for it', async () => {

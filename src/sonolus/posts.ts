@@ -345,9 +345,9 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
     }
 
     return {
-        /** The Posts button, while there are posts; signed in, with a badge of the player's unread ones. */
+        /** The Posts button, while there are posts or for those who may write one; signed in, with a badge of the player's unread ones. */
         button: (user: SessionUser | undefined) => {
-            if (posts.length === 0) return undefined
+            if (posts.length === 0 && !(db && deps.may(user, 'posts.write'))) return undefined
             const unread = unreadFor(user).length
             return { type: 'post' as const, title: '#POST', icon: 'post' as const, ...(unread ? { badgeCount: unread } : {}) }
         },

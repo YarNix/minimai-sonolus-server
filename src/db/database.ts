@@ -32,6 +32,9 @@ export const openDatabase = async (url: string, options: DatabaseOptions = {}): 
     if (url.startsWith('pglite:')) return openPglite(url.slice('pglite:'.length))
     const ssl = /[?&]sslmode=disable\b/.test(url) ? false : options.caFile ? { ca: readFileSync(options.caFile, 'utf8') } : undefined
     const pool = new Pool({ connectionString: url, max: options.max ?? 5, ...(ssl === undefined ? {} : { ssl }) })
+    // An idle connection the server drops (the pooler does) errors on the pool, which removes it; unhandled, the error
+    // would end the process.
+    pool.on('error', (error) => console.error(`database: idle connection lost: ${error.message}`))
     const query = async <T extends Row>(text: string, params?: unknown[]) => (await pool.query(text, params)).rows as T[]
     return {
         query,
