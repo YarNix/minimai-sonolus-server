@@ -15,11 +15,16 @@ export type Queryable = {
     query: <T extends Row = Row>(text: string, params?: unknown[]) => Promise<T[]>
 }
 
+/** A transaction's connection: queries, and several statements without parameters (a migration file). */
+export type Transaction = Queryable & {
+    exec: (sql: string) => Promise<void>
+}
+
 export type Database = Queryable & {
     /** Runs several statements without parameters (migrations). */
     exec: (sql: string) => Promise<void>
     /** Runs `fn` in one transaction: committed when it resolves, rolled back when it throws. */
-    transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>
+    transaction: <T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>
     close: () => Promise<void>
 }
 
@@ -46,6 +51,8 @@ export const openDatabase = async (url: string, options: DatabaseOptions = {}): 
                 await client.query('begin')
                 const result = await fn({
                     query: async <T extends Row>(text: string, params?: unknown[]) => (await client.query(text, params)).rows as T[],
+                    // Without parameters, pg sends the text as one simple query, which may hold several statements.
+                    exec: async (sql: string) => void (await client.query(sql)),
                 })
                 await client.query('commit')
                 return result
@@ -69,7 +76,10 @@ const openPglite = async (where: string): Promise<Database> => {
         exec: async (sql) => void (await db.exec(sql)),
         transaction: (fn) =>
             db.transaction((tx) =>
-                fn({ query: async <T extends Row>(text: string, params?: unknown[]) => (await tx.query<T>(text, params)).rows }),
+                fn({
+                    query: async <T extends Row>(text: string, params?: unknown[]) => (await tx.query<T>(text, params)).rows,
+                    exec: async (sql: string) => void (await tx.exec(sql)),
+                }),
             ),
         close: () => db.close(),
     }

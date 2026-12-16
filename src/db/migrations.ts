@@ -39,19 +39,12 @@ export const migrate = async (db: Database, dir = MIGRATIONS_DIR) => {
         const done = new Set((await tx.query<{ version: string }>(`select version from ${HISTORY}`)).map((r) => r.version))
         const applied: string[] = []
         for (const m of migrations.filter((pending) => !done.has(pending.version))) {
-            const statements = splitStatements(m.sql)
-            for (const statement of statements) await tx.query(statement)
-            await tx.query(`insert into ${HISTORY} (version, name, statements) values ($1, $2, $3)`, [m.version, m.name, statements])
+            // The file whole, so function bodies and strings holding `;` or `--` stay intact; the CLI's record
+            // keeps it as its one statement.
+            await tx.exec(m.sql)
+            await tx.query(`insert into ${HISTORY} (version, name, statements) values ($1, $2, $3)`, [m.version, m.name, [m.sql]])
             applied.push(m.version)
         }
         return applied
     })
 }
-
-/** One statement at a time, so a migration runs in the transaction through either driver. No `;` inside strings. */
-export const splitStatements = (sql: string) =>
-    sql
-        .replace(/--.*$/gm, '')
-        .split(';')
-        .map((s) => s.trim())
-        .filter(Boolean)

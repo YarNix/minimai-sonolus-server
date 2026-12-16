@@ -8,7 +8,7 @@ import type { Catalog, Chart } from '../src/catalog/schema.js'
 import { loadConfig } from '../src/config.js'
 import { type Database, openDatabase } from '../src/db/database.js'
 import { boardsOf, knownSongs, openBoard, recordLevels } from '../src/db/levels.js'
-import { MIGRATIONS_DIR, loadMigrations, migrate, splitStatements } from '../src/db/migrations.js'
+import { MIGRATIONS_DIR, loadMigrations, migrate } from '../src/db/migrations.js'
 import { dataKeysBySha1, loadResources, saveResource, saveResources, setRescObject } from '../src/db/resources.js'
 import { bestScore, boardForPlay, dropBestFrom, insertReplay, raiseBest } from '../src/db/results.js'
 import { activeBan, banPlayer, profileBests, unbanPlayer } from '../src/db/players.js'
@@ -92,7 +92,7 @@ describe('migrations', () => {
         const db = await empty()
         const [first, ...rest] = await loadMigrations()
         // As `supabase db push` does: the file's statements, then its row in the record.
-        for (const statement of splitStatements(first!.sql)) await db.query(statement)
+        await db.exec(first!.sql)
         await db.exec(
             `create schema supabase_migrations; create table supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text)`,
         )
@@ -101,6 +101,36 @@ describe('migrations', () => {
             await migrate(db),
             rest.map((m) => m.version),
         )
+        await db.close()
+    })
+    it('apply a file whole: a function body, and strings holding ; and --', async () => {
+        const db = await empty()
+        const dir = await mkdtemp(join(tmpdir(), 'migrations-'))
+        await writeFile(
+            join(dir, '20990101000000_whole.sql'),
+            [
+                '-- a comment; with a semicolon',
+                'create table whole_note (note text);',
+                "insert into whole_note values ('a; b -- not a comment');",
+                'create function whole_one() returns int language plpgsql as $$ begin return 1; end; $$;',
+            ].join('\n'),
+        )
+        assert.deepEqual(await migrate(db, dir), ['20990101000000'])
+        assert.deepEqual(await db.query('select note from whole_note'), [{ note: 'a; b -- not a comment' }])
+        assert.deepEqual(await db.query('select whole_one() as one'), [{ one: 1 }])
+        await db.exec('drop function whole_one(); drop table whole_note')
+        await db.close()
+    })
+    it('roll a file back whole when one of its statements fails', async () => {
+        const db = await empty()
+        const dir = await mkdtemp(join(tmpdir(), 'migrations-'))
+        await writeFile(
+            join(dir, '20990101000000_broken.sql'),
+            'create table broken_first (x int);\ninsert into broken_missing values (1);\n',
+        )
+        await assert.rejects(migrate(db, dir))
+        assert.deepEqual(await db.query(`select to_regclass('broken_first') as t`), [{ t: null }])
+        assert.deepEqual(await db.query(`select to_regclass('supabase_migrations.schema_migrations') as t`), [{ t: null }])
         await db.close()
     })
     it('refuse a file not named <version>_<name>.sql', async () => {
