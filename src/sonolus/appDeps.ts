@@ -33,6 +33,8 @@ export type AppDeps = {
      * `/sonolus/`), or a redirect to open.sonolus.com. Mounted last: the web UI answers any other path (as a 404).
      */
     share?: ShareConfig
+    /** The git commit the server runs: `/healthz` answers it, so a deploy can tell the new version came up. */
+    commit?: string
     /** Seeds random order. Defaults to a new seed per request: every request is a fresh shuffle (pages are independent draws). */
     shuffleSeed?: () => number
     /** Sonolus sign-in; also given by `admin`. Without either the server has no sign-in. */

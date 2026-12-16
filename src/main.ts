@@ -32,6 +32,7 @@ import { objectName } from './files/keys.js'
 import { RETENTION } from './db/retention.js'
 import { scheduleCleanup } from './results/retention.js'
 import { createApp } from './sonolus/server.js'
+import { stopGracefully } from './stop.js'
 import { refreshSongData } from './songdb/refresh.js'
 
 const config = loadConfig()
@@ -84,14 +85,15 @@ if (bucket)
 // The activity log (nothing without a database), and the day's counts for its daily report.
 const activity = createActivity(db)
 const counters = createCounters()
-/** The git commit the server runs, for the status post. */
-const version = (() => {
+/** The git commit the server runs: whole for `/healthz` (a deploy compares it), short for the status post and logs. */
+const commit = (() => {
     try {
-        return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+        return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     } catch {
         return undefined
     }
 })()
+const version = commit?.slice(0, 7)
 
 const reloadCatalog = async () => {
     const next = JSON.parse(await readFile(config.catalogPath, 'utf8')) as Catalog
@@ -202,6 +204,7 @@ const {
     share: built ? share : undefined,
     activity,
     status,
+    ...(commit ? { commit } : {}),
 })
 counts = servedCounts
 app.use(createAdminRouter(config.adminToken, { maintenance, reloadCatalog, status }))
@@ -223,5 +226,18 @@ const listening = () => {
         detail: { songs: catalog.songs.length },
     })
 }
-if (config.host) app.listen(config.port, config.host, listening)
-else app.listen(config.port, listening)
+const server = config.host ? app.listen(config.port, config.host, listening) : app.listen(config.port, listening)
+
+// A restart or deploy (systemd's SIGTERM, or Ctrl-C): requests in flight finish, up to 20 s, then the process ends.
+let stopping = false
+const stop = (signal: string) => {
+    if (stopping) return
+    stopping = true
+    console.log(`${signal}: stopping, letting requests in flight finish`)
+    void stopGracefully(server).then(() => {
+        console.log('stopped')
+        process.exit(0)
+    })
+}
+process.on('SIGTERM', () => stop('SIGTERM'))
+process.on('SIGINT', () => stop('SIGINT'))

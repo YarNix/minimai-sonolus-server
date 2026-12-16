@@ -19,7 +19,7 @@ export type HttpParts = {
     sonolus: SonolusApp
     catalogState: CatalogState
     db?: Database
-    deps: Pick<AppDeps, 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store'>
+    deps: Pick<AppDeps, 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store' | 'commit'>
 }
 
 export const createHttp = (parts: HttpParts) => {
@@ -36,10 +36,11 @@ export const createHttp = (parts: HttpParts) => {
             })
             next()
         })
-    // For an outside uptime monitor: 200 unless the status is Down, and no details.
+    // For an outside uptime monitor and the deploy: 200 unless the status is Down, and only the running commit beside it.
     app.get('/healthz', (_req, res, next) => {
-        if (!deps.status) return void res.json({ ok: true })
-        deps.status.report().then((r) => res.status(r.state === 'down' ? 503 : 200).json({ ok: r.state !== 'down' }), next)
+        const commit = deps.commit ? { commit: deps.commit } : {}
+        if (!deps.status) return void res.json({ ok: true, ...commit })
+        deps.status.report().then((r) => res.status(r.state === 'down' ? 503 : 200).json({ ok: r.state !== 'down', ...commit }), next)
     })
     app.get('/robots.txt', (_req, res) => {
         res.type('text/plain').set('Cache-Control', 'public, max-age=86400').send(ROBOTS_TXT)

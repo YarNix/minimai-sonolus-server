@@ -126,6 +126,9 @@ const profile = (id: string, handle: string) =>
         favorites: [],
     }) as unknown as ServiceUserProfile
 
+/** The commit the server says it runs: what a deploy waits for in /healthz. */
+const COMMIT = '0123456789abcdef0123456789abcdef01234567'
+
 describe('the status post and /healthz', () => {
     let db: Database
     let base: () => string
@@ -162,6 +165,7 @@ describe('the status post and /healthz', () => {
             store: sample.store,
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
+            commit: COMMIT,
             results: { db, mode: 'log', log: () => undefined },
             admin: {
                 sessions,
@@ -205,14 +209,15 @@ describe('the status post and /healthz', () => {
         const info = (await (await request('/sonolus/posts/info', mod)).json()) as { sections: { items: { name: string }[] }[] }
         assert.ok(info.sections.some((s) => s.items.some((i) => i.name === STATUS_POST)))
     })
-    it('answers /healthz 200 while up, and 503 when down, with no details', async () => {
+    it('answers /healthz 200 while up, and 503 when down, with the running commit and no other details', async () => {
         const up = await request('/healthz')
         assert.equal(up.status, 200)
+        assert.deepEqual(await up.json(), { ok: true, commit: COMMIT })
         healthy = false
         await request(`/sonolus/posts/${STATUS_POST}/submit`, admin, JSON.stringify({ values: 'type=refresh' }))
         const down = await request('/healthz')
         assert.equal(down.status, 503)
-        assert.deepEqual(await down.json(), { ok: false })
+        assert.deepEqual(await down.json(), { ok: false, commit: COMMIT })
         healthy = true
     })
 })
