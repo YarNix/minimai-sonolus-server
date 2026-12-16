@@ -1,0 +1,38 @@
+name: CI
+
+# Pull requests run with no secrets and read-only access; outside contributors' runs wait for approval
+# (Settings → Actions → "Require approval for all outside collaborators"). Never use pull_request_target here.
+on:
+    push:
+        branches: [master]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                node: [22, 26]
+        name: check (Node ${{ matrix.node }})
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: ${{ matrix.node }}
+                  cache: npm
+            # The music and preview tests skip without ffmpeg; Docker is already there, so the S3 tests run too.
+            - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+            - run: npm ci
+            - run: npm run format:check
+            - run: npm run typecheck
+            - run: npm run lint
+            - run: npm test
