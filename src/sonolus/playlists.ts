@@ -2,12 +2,23 @@
 
 import { paginate } from '../catalog/search.js'
 import { BACKGROUND_PREFIX, toBackgroundModel } from './levelItem.js'
-import { type ServerContext } from './context.js'
+import type { Auth } from './parts/auth.js'
+import type { CatalogState } from './parts/catalog.js'
+import type { Items } from './parts/items.js'
+import type { SonolusApp } from './parts/sonolus.js'
 
-export const installPlaylists = (shared: ServerContext) => {
+/** What this screen uses. */
+export type PlaylistsParts = {
+    sonolus: SonolusApp
+    catalogState: CatalogState
+    items: Items
+    auth: Auth
+}
+
+export const installPlaylists = (parts: PlaylistsParts) => {
+    const { sonolus, catalogState, auth } = parts
+    const { seed, newest, oldest, listed } = catalogState
     const {
-        seed,
-        sonolus,
         itemDeps,
         playlistModel,
         playlistsOf,
@@ -15,22 +26,18 @@ export const installPlaylists = (shared: ServerContext) => {
         RANDOM,
         NEWEST,
         OLDEST,
-        newest,
-        oldest,
-        listed,
         songOf,
         songsOf,
-        bestsFor,
-        seesProblems,
         playlistSearchesFor,
         staffOnlyPlaylistModel,
-    } = shared
+    } = parts.items
+    const { bestsFor, seesProblems } = auth
     sonolus.playlist.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
             searches: playlistSearchesFor(await seesProblems(session)),
             sections: [
-                playlistSection('#RANDOM', shared.view.relations.randomSongs(seed()).map(songOf), RANDOM, bests),
+                playlistSection('#RANDOM', catalogState.current().relations.randomSongs(seed()).map(songOf), RANDOM, bests),
                 playlistSection('#NEWEST', newest().map(songOf), NEWEST, bests),
                 playlistSection('#OLDEST', oldest().map(songOf), OLDEST, bests),
             ].filter((section) => section.items.length > 0),
@@ -43,7 +50,7 @@ export const installPlaylists = (shared: ServerContext) => {
         const bests = await bestsFor(session)
         const forms = playlistSearchesFor(sees)
         if (search.type === 'hidden') {
-            const { pageCount, items } = paginate(sees ? shared.view.staffOnlyPlaylists : [], page)
+            const { pageCount, items } = paginate(sees ? catalogState.current().staffOnlyPlaylists : [], page)
             return { searches: forms, pageCount, items: items.map((playlist) => staffOnlyPlaylistModel(playlist, bests)) }
         }
         const { pageCount, items } = paginate(playlistsOf(songsOf(listed(search))), page)
@@ -51,11 +58,11 @@ export const installPlaylists = (shared: ServerContext) => {
     }
 
     sonolus.playlist.detailsHandler = async ({ itemName, session }) => {
-        const visible = shared.view.playlistsByName.get(itemName)
+        const visible = catalogState.current().playlistsByName.get(itemName)
         const staffOnly = visible
             ? undefined
             : (await seesProblems(session))
-              ? shared.view.staffOnlyPlaylistsByName.get(itemName)
+              ? catalogState.current().staffOnlyPlaylistsByName.get(itemName)
               : undefined
         const playlist = visible ?? staffOnly
         if (!playlist) return 404
@@ -65,8 +72,9 @@ export const installPlaylists = (shared: ServerContext) => {
             return { item, description: item.description, actions: {}, hasCommunity: false, leaderboards: [], sections: [] }
         }
         const item = playlistModel(playlist, bests)
-        const others = shared.view.relations
-            .randomSongs(seed(), playlist.songs[0])
+        const others = catalogState
+            .current()
+            .relations.randomSongs(seed(), playlist.songs[0])
             .map(songOf)
             .filter((song) => !playlist.songs.includes(song))
         return {
@@ -83,7 +91,7 @@ export const installPlaylists = (shared: ServerContext) => {
     const packBackground = sonolus.background.detailsHandler
     sonolus.background.detailsHandler = async (ctx) => {
         if (!ctx.itemName.startsWith(BACKGROUND_PREFIX)) return packBackground(ctx)
-        const song = shared.view.songsByBackground.get(ctx.itemName)
+        const song = catalogState.current().songsByBackground.get(ctx.itemName)
         const item = song && toBackgroundModel(song, itemDeps)
         if (!item) return 404
         return { item, actions: sonolus.background.actions, hasCommunity: false, leaderboards: [], sections: [] }

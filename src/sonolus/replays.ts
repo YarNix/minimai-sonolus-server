@@ -37,14 +37,42 @@ import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRec
 import { withNote } from './text.js'
 import { ratingText } from '../scoring/display.js'
 import { type UserGroup, installUsers, reasonOf, replayFilterFor } from './users.js'
-import { RECENT_REPLAYS, REPLAYS_PER_PAGE, type AppDeps, type LeaderboardsFor, type ServerContext } from './context.js'
+import type { ServerItemLeaderboardModel } from '@sonolus/express'
+import type { Entry } from '../catalog/search.js'
+import type { AppDeps } from './appDeps.js'
+import type { Admin } from './parts/admin.js'
+import type { Auth } from './parts/auth.js'
+import type { CatalogState } from './parts/catalog.js'
+import type { Items } from './parts/items.js'
+import type { SonolusApp } from './parts/sonolus.js'
 
-export const installResults = (shared: ServerContext, resultsDeps: NonNullable<AppDeps['results']>) => {
-    const { deps, sonolus, servedNewVersions, ratings, itemDeps, levelModel, sessions, record, may, bestsFor } = shared
+/** How many replays each section of the replay screen shows, and a replay list page. */
+export const RECENT_REPLAYS = 5
+export const REPLAYS_PER_PAGE = 20
+
+/** A level's leaderboards on its details. */
+export type LeaderboardsFor = (entry: Entry, session: string | undefined) => Promise<ServerItemLeaderboardModel[]>
+
+/** What this screen uses. */
+export type ResultsParts = {
+    sonolus: SonolusApp
+    catalogState: CatalogState
+    items: Items
+    auth: Auth
+    adminTools: Admin
+    deps: Pick<AppDeps, 'builders' | 'publisher' | 'store'>
+}
+
+export const installResults = (parts: ResultsParts, resultsDeps: NonNullable<AppDeps['results']>) => {
+    const { sonolus, catalogState, auth, adminTools, deps } = parts
+    const { newVersions: servedNewVersions, ratings } = catalogState
+    const { itemDeps, levelModel } = parts.items
+    const { sessions, may, bestsFor } = auth
+    const { record } = adminTools
     if (!sessions) throw new Error('submitting results needs sign-in: pass sessions')
-    const levelData = levelDataFrom(deps.store, () => shared.view.index, deps.builders)
+    const levelData = levelDataFrom(deps.store, () => catalogState.current().index, deps.builders)
     const servedLevel = (levelName: string): ServedLevel | undefined => {
-        const entry = shared.view.byName.get(levelName)
+        const entry = catalogState.current().byName.get(levelName)
         return entry?.chart.notesHash
             ? { dataKey: levelDataKey(entry.song, entry.chart, itemDeps), notesHash: entry.chart.notesHash }
             : undefined
@@ -73,7 +101,7 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
     const resultsDb = resultsDeps.db
     const replayModels = (replays: ListedReplay[], bests: Bests | undefined) =>
         replays.flatMap((r) => {
-            const entry = shared.view.byName.get(r.levelName)
+            const entry = catalogState.current().byName.get(r.levelName)
             return entry ? [toReplayModel(r, entry, itemDeps, bests)] : []
         })
     /** The replay list's searches: Deleted only for moderators (not `player`: a profile opens it). */
@@ -99,9 +127,9 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
     /** The served levels whose texts hold `text` (case ignored), by name. */
     const levelsMatching = (text: string) => {
         const wanted = normalizeText(text)
-        return shared.view.entries.flatMap((entry) => {
-            let t = shared.view.levelTexts.get(entry)
-            if (t === undefined) shared.view.levelTexts.set(entry, (t = levelText(entry)))
+        return catalogState.current().entries.flatMap((entry) => {
+            let t = catalogState.current().levelTexts.get(entry)
+            if (t === undefined) catalogState.current().levelTexts.set(entry, (t = levelText(entry)))
             return t.includes(wanted) ? [entry.chart.name] : []
         })
     }
@@ -114,7 +142,9 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
         ...(q.level ? { levels: levelsMatching(q.level) } : {}),
         ...(q.author ? { author: q.author } : {}),
         sort: q.sort,
-        ...(q.sort.startsWith('rating') ? { ratings: new Map(shared.view.entries.map((e) => [e.chart.name, ratingOf(e.chart)])) } : {}),
+        ...(q.sort.startsWith('rating')
+            ? { ratings: new Map(catalogState.current().entries.map((e) => [e.chart.name, ratingOf(e.chart)])) }
+            : {}),
     })
     // Everyone's accepted replays, found by a search, or one player's (from their profile); for moderators, the deleted ones.
     sonolus.replay.listHandler = async ({ session, search, page }) => {
@@ -149,7 +179,7 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
         const user = session ? await sessions.user(session) : undefined
         const moderator = may(user, 'replays.moderate')
         const r = id === undefined ? undefined : await (moderator ? storedReplay : watchableReplay)(resultsDb, id)
-        const entry = r && shared.view.byName.get(r.levelName)
+        const entry = r && catalogState.current().byName.get(r.levelName)
         if (!r || !entry) return 404
         const item = toReplayModel(r, entry, itemDeps, await bestsFor(session))
         const actions = moderator ? (r.deleted ? { restore: true } : { delete: true }) : {}
@@ -198,7 +228,7 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
         sessions,
         may: (user, permission) => may(user, permission),
         onModerated: (line, event) => moderated(line, event),
-        levels: () => shared.view.byName,
+        levels: () => catalogState.current().byName,
         newVersions: servedNewVersions,
         onRating: (playerId, rating) => void ratings?.store(playerId, rating),
         levelItem: (entry, best, rating) => {
@@ -222,7 +252,7 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
     /** The board a level's leaderboard names (none for an open board nobody has played yet), or 404. */
     const boardNamed = async (itemName: string, leaderboardName: string) => {
         const ref = parseBoardName(leaderboardName)
-        if (!shared.view.byName.has(itemName) || !ref) return 404
+        if (!catalogState.current().byName.has(itemName) || !ref) return 404
         if (ref.type !== 'archived') return { ref, board: await openBoardOf(resultsDb, itemName) }
         const board = await boardById(resultsDb, ref.id)
         return board?.archived && board.levelName === itemName ? { ref, board } : 404
@@ -264,7 +294,7 @@ export const installResults = (shared: ServerContext, resultsDeps: NonNullable<A
         const found = await boardRecord(resultsDb, parsed.boardId, parsed.playerId)
         if (!found) return 404
         const replay = found.replayId === undefined ? undefined : await watchableReplay(resultsDb, found.replayId)
-        const entry = shared.view.byName.get(itemName)!
+        const entry = catalogState.current().byName.get(itemName)!
         return { replays: replay ? [toReplayModel(replay, entry, itemDeps, await bestsFor(session))] : [] }
     }
     return { leaderboardsFor }

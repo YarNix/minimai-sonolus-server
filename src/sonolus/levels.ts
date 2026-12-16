@@ -2,52 +2,41 @@
 
 import { paginate } from '../catalog/search.js'
 import { editForm } from '../admin/edit.js'
-import { allowed } from '../admin/sonolus.js'
 import { setSongHidden } from '../db/levels.js'
 import { archiveBoard, boardActions, reopenBoard } from '../db/leaderboards.js'
 import { toProblems } from './forms.js'
 import { reasonOf } from './users.js'
-import { type LeaderboardsFor, type ServerContext } from './context.js'
+import type { LeaderboardsFor } from './replays.js'
+import type { Admin } from './parts/admin.js'
+import type { Auth } from './parts/auth.js'
+import type { CatalogState } from './parts/catalog.js'
+import type { Database } from '../db/database.js'
+import type { Items } from './parts/items.js'
+import type { SonolusApp } from './parts/sonolus.js'
 
-export const installLevels = (shared: ServerContext, leaderboardsFor: LeaderboardsFor) => {
-    const {
-        hidden,
-        overrides,
-        levelOverrides,
-        seed,
-        sonolus,
-        ratings,
-        levelModel,
-        levelSection,
-        RANDOM,
-        NEWEST,
-        OLDEST,
-        newest,
-        oldest,
-        listed,
-        searchFor,
-        textOption,
-        admin,
-        sessions,
-        record,
-        may,
-        db,
-        bestsFor,
-        isAdminRequest,
-        seesProblems,
-        canHide,
-        edits,
-        editLevel,
-        levelSearchesFor,
-        problemLines,
-        problemLevelModel,
-    } = shared
+/** What this screen uses. */
+export type LevelsParts = {
+    sonolus: SonolusApp
+    catalogState: CatalogState
+    items: Items
+    auth: Auth
+    adminTools: Admin
+    db?: Database
+}
+
+export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsFor) => {
+    const { sonolus, catalogState, auth, adminTools, db } = parts
+    const { overrides, levelOverrides, seed, ratings, newest, oldest, listed } = catalogState
+    const { levelModel, levelSection, levelSearchesFor, problemLines, problemLevelModel } = parts.items
+    const { RANDOM, NEWEST, OLDEST, searchFor, textOption } = parts.items
+    const { sessions, may, bestsFor, isAdminRequest, seesProblems } = auth
+    const { admin, record, canHide, edits, editLevel } = adminTools
     sonolus.level.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
             searches: levelSearchesFor(await seesProblems(session)),
             sections: [
-                levelSection('#RANDOM', shared.view.relations.randomSongs(seed()), RANDOM, bests),
+                levelSection('#RANDOM', catalogState.current().relations.randomSongs(seed()), RANDOM, bests),
                 levelSection('#NEWEST', newest(), NEWEST, bests),
                 levelSection('#OLDEST', oldest(), OLDEST, bests),
             ].filter((section) => section.items.length > 0),
@@ -62,7 +51,7 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
         if (search.type === 'problems') {
             // Anyone can ask for it by hand; only admins and moderators get anything.
             const kinds = toProblems(search.options)
-            const found = sees ? shared.view.problems.filter((entry) => kinds.some((kind) => entry.problems[kind])) : []
+            const found = sees ? catalogState.current().problems.filter((entry) => kinds.some((kind) => entry.problems[kind])) : []
             const { pageCount, items } = paginate(found, page)
             return { searches: forms, pageCount, items: items.map((entry) => problemLevelModel(entry, entry.problems, bests)) }
         }
@@ -73,9 +62,9 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
     sonolus.level.detailsHandler = async ({ itemName, session }) => {
         const asAdmin = await isAdminRequest(session)
         const sees = await seesProblems(session)
-        const visible = shared.view.byName.get(itemName)
+        const visible = catalogState.current().byName.get(itemName)
         // A hidden or unbuildable level opens for admins (to show it again or fix it) and moderators (to look).
-        const staffOnly = visible ? undefined : sees ? shared.view.staffOnlyByName.get(itemName) : undefined
+        const staffOnly = visible ? undefined : sees ? catalogState.current().staffOnlyByName.get(itemName) : undefined
         const entry = visible ?? staffOnly
         if (!entry) return 404
         const bests = await bestsFor(session)
@@ -98,13 +87,15 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
         const viewer = sessions && session ? await sessions.user(session) : undefined
         const boards = visible && db && may(viewer, 'boards.archive') ? await boardActions(db, itemName) : {}
         const actions = {
-            ...(asAdmin && canHide ? { ...(hidden.has(songKey) ? { show: true } : { hide: true }), edit: editForm(current) } : {}),
+            ...(asAdmin && canHide
+                ? { ...(catalogState.isHidden(songKey) ? { show: true } : { hide: true }), edit: editForm(current) }
+                : {}),
             ...(visible && admin && may(viewer, 'catalog') ? { reingest: true } : {}),
             ...(boards.archive ? { archiveBoard: true } : {}),
             ...(boards.reopen ? { reopenBoard: true } : {}),
         }
         if (staffOnly) return { item, description, actions, hasCommunity: false, leaderboards: [], sections: [] }
-        const related = shared.view.relations.related(entry, seed())
+        const related = catalogState.current().relations.related(entry, seed())
         const designer = entry.chart.designer
         return {
             item,
@@ -128,7 +119,7 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
         if (value.type === 'reingest') {
             const user = sessions && session ? await sessions.user(session) : undefined
             if (!user) return 401
-            const entry = shared.view.byName.get(itemName)
+            const entry = catalogState.current().byName.get(itemName)
             if (!admin || !entry || !may(user, 'catalog')) return 404
             const { folderId, songKey } = entry.song
             return admin.maintenance.start(`admin ${user.handle}`, user, { kind: 'reingest', folderId, songKey })
@@ -138,7 +129,7 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
         if (value.type === 'archiveBoard' || value.type === 'reopenBoard') {
             const user = sessions && session ? await sessions.user(session) : undefined
             if (!user) return 401
-            if (!db || !may(user, 'boards.archive') || !shared.view.byName.has(itemName)) return 404
+            if (!db || !may(user, 'boards.archive') || !catalogState.current().byName.has(itemName)) return 404
             const archiving = value.type === 'archiveBoard'
             const reason = archiving ? reasonOf(value.options.reason) : undefined
             const board = archiving
@@ -157,19 +148,18 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
             ratings?.recompute()
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
-        const entry = shared.view.byName.get(itemName) ?? shared.view.staffOnlyByName.get(itemName)
+        const entry = catalogState.current().byName.get(itemName) ?? catalogState.current().staffOnlyByName.get(itemName)
         if (!admin || !db || !entry) return 404
-        if (!(await admin.sessions.user(session))) return 401
-        const user = await allowed(admin, session, 'songs.edit')
+        const signedIn = session ? await sessions?.user(session) : undefined
+        if (!signedIn) return 401
+        const user = may(signedIn, 'songs.edit') ? signedIn : undefined
         if (!user) return 404
         if (value.type === 'edit') return edits!.submit(entry.song, editLevel(itemName), user, value.rawOptions)
         if (value.type !== 'hide' && value.type !== 'show') return 400
         const hide = value.type === 'hide'
         const { songKey } = entry.song
         if (!(await setSongHidden(db, songKey, hide))) return 400
-        if (hide) hidden.add(songKey)
-        else hidden.delete(songKey)
-        shared.rebuildView()
+        catalogState.setHidden(songKey, hide)
         const line = `${user.name}#${user.handle} ${hide ? 'hid' : 'showed'} ${songKey}`
         admin.log?.(line)
         record({ actor: user, kind: hide ? 'song.hide' : 'song.show', target: songKey, title: line })
@@ -177,9 +167,11 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
     }
     // The files of an Edit: only the admin who submitted it may upload them.
     const editingAdmin = async (session: string | undefined, itemName: string) => {
-        if (!admin || !edits || !(shared.view.byName.has(itemName) || shared.view.staffOnlyByName.has(itemName))) return 404
-        if (!(await admin.sessions.user(session))) return 401
-        return (await allowed(admin, session, 'songs.edit')) ?? 404
+        if (!admin || !edits || !(catalogState.current().byName.has(itemName) || catalogState.current().staffOnlyByName.has(itemName)))
+            return 404
+        const signedIn = session ? await sessions?.user(session) : undefined
+        if (!signedIn) return 401
+        return may(signedIn, 'songs.edit') ? signedIn : 404
     }
     sonolus.level.preUploadActionHandler = async ({ session, itemName, key }) => {
         const user = await editingAdmin(session, itemName)

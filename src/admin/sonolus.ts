@@ -8,7 +8,6 @@ import { NOTES_DIFF, UNBUILDABLE } from '../sonolus/localization.js'
 import { type CatalogDiff, type Guard, describeCatalogDiff } from './catalogUpdate.js'
 import { editForm } from './edit.js'
 import type { Maintenance, MaintenanceStatus } from './maintenance.js'
-import { type Permission, can, rolesOf } from './permissions.js'
 import type { SessionStore } from './sessions.js'
 
 /** The catalog update's state for the server post: the staged build, the applied catalogs to roll back to. */
@@ -163,13 +162,6 @@ export const staffTags = (w: StaffOnly & { notesDiff?: boolean }): DatabaseTag[]
     ...(w.unbuildable ? [{ title: UNBUILDABLE, icon: 'xMark' as const }] : []),
     ...(w.notesDiff ? [{ title: NOTES_DIFF, icon: 'warning' as const }] : []),
 ]
-
-/** The signed-in player, if they may do this. */
-export const allowed = async (deps: SonolusAdminDeps, session: string | undefined, permission: Permission) => {
-    const user = await deps.sessions.user(session)
-    if (!user) return undefined
-    return can(rolesOf(user, deps.adminIds), permission) ? user : undefined
-}
 
 export const describeMaintenance = (s: MaintenanceStatus) =>
     [

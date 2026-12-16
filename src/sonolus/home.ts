@@ -1,16 +1,31 @@
 // The home screen (server info and its buttons), the posts with the server's own (status, catalog), and sign-in.
 
-import { ADMIN_POST, adminPost, allowed, catalogLines, describeMaintenance, rollbackForm } from '../admin/sonolus.js'
+import { ADMIN_POST, adminPost, catalogLines, describeMaintenance, rollbackForm } from '../admin/sonolus.js'
 import type { MaintenanceJob } from '../admin/maintenance.js'
 import type { SessionUser } from '../admin/sessions.js'
 import { activeBan } from '../db/players.js'
 import { STATUS_POST, type Status, healthName, statusLines } from '../admin/status.js'
 import { type PostGroup, installPosts } from './posts.js'
 import { banMessage, reasonOf } from './users.js'
-import { type ServerContext } from './context.js'
+import type { AppDeps } from './appDeps.js'
+import type { Admin } from './parts/admin.js'
+import type { Auth } from './parts/auth.js'
+import type { Database } from '../db/database.js'
+import type { SonolusApp } from './parts/sonolus.js'
 
-export const installHome = (shared: ServerContext) => {
-    const { deps, sonolus, admin, sessions, record, may, db } = shared
+/** What this screen uses. */
+export type HomeParts = {
+    sonolus: SonolusApp
+    auth: Auth
+    adminTools: Admin
+    db?: Database
+    deps: Pick<AppDeps, 'posts' | 'results' | 'status'>
+}
+
+export const installHome = (parts: HomeParts) => {
+    const { sonolus, auth, adminTools, db, deps } = parts
+    const { sessions, may } = auth
+    const { admin, record } = adminTools
     /** The status post: the report as its description, its health as its tag; Check now for `status.run`. */
     const statusPost = (status: Status) => ({
         name: STATUS_POST,
@@ -121,7 +136,7 @@ export const installHome = (shared: ServerContext) => {
             { type: 'replay' },
             ...packTypes.map((type) => ({ type })),
             ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
-            ...(admin && (await allowed(admin, session, 'catalog'))
+            ...(admin && may(session && sessions ? await sessions.user(session) : undefined, 'catalog')
                 ? [{ type: 'post' as const, title: '#SERVER', icon: 'customServer' as const, itemName: ADMIN_POST }]
                 : []),
             ...[postsScreen.logButton(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),

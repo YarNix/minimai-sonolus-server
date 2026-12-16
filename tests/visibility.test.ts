@@ -235,6 +235,9 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
         assert.equal((await json<List>(`/sonolus/levels/list?type=search&keywords=Plain`, player)).items.length, 0, 'not searchable')
         assert.equal(await status(`/sonolus/levels/${level}`, player), 404)
         assert.equal(await status(`/sonolus/playlists/${plain.songKey}`, player), 404)
+        // The levels screen hid it; the playlists screen must see the same state.
+        const playlists = await json<List>(`/sonolus/playlists/list?type=search&keywords=Plain`, player)
+        assert.deepEqual(names(playlists), [], 'gone from the playlists list too')
         assert.equal(await submitPlay(item, player), 400, 'a play is refused')
 
         const hiddenLevels = await problems(['hidden'], admin)

@@ -1,15 +1,29 @@
 // The HTTP app: request middleware, /healthz, /robots.txt, replay and built files, the Sonolus routes, the web UI.
 import { SonolusRedirectShare, SonolusSpaShare } from '@sonolus/express'
 import express from 'express'
+import type { CatalogState } from './parts/catalog.js'
+import type { Database } from '../db/database.js'
+import type { SonolusApp } from './parts/sonolus.js'
 
 import { sessionsPerRequest } from './requestSessions.js'
 import { watchableReplayFile } from '../db/results.js'
 import { replayObject } from '../results/results.js'
 import { redirectTo } from '../files/route.js'
-import { ROBOTS_TXT, type ServerContext } from './context.js'
+import type { AppDeps } from './appDeps.js'
 
-export const createHttp = (shared: ServerContext) => {
-    const { deps, sonolus, db } = shared
+/** Block anything beside the base /. No AI training */
+export const ROBOTS_TXT = ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /', ''].join('\n')
+
+/** What this screen uses. */
+export type HttpParts = {
+    sonolus: SonolusApp
+    catalogState: CatalogState
+    db?: Database
+    deps: Pick<AppDeps, 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store'>
+}
+
+export const createHttp = (parts: HttpParts) => {
+    const { sonolus, catalogState, db, deps } = parts
     const app = express()
     app.use(sessionsPerRequest)
     const onErrorResponse = deps.onErrorResponse
@@ -55,7 +69,7 @@ export const createHttp = (shared: ServerContext) => {
             serveReplayFile(item === 'data' ? 'replay_data' : 'replay_configuration', key, res).catch(next)
         })
     }
-    app.get('/files/:type/:item/:key', (req, res) => shared.view.files.handler(req, res))
+    app.get('/files/:type/:item/:key', (req, res) => catalogState.current().files.handler(req, res))
     app.use(sonolus.router)
     // An upload over the limits (ADMIN_UPLOAD_BYTES, four files) is refused before it is read whole.
     app.use((error: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
