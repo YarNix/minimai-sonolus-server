@@ -93,7 +93,7 @@ describe('deleting and restoring replays', () => {
         assert.deepEqual(await best(), { units: 990_000, replay: top, grade: 'NONE', topGrade: 'FC', topDx: 90 })
         await db.close()
     })
-    it('leaves deleted replays out of a re-check that drops a best', async () => {
+    it('leaves deleted replays out when a best is set again from the others', async () => {
         const { db, boards, play, best } = await setUp()
         const top = await play('p1', 990_000)
         const deleted = await play('p1', 980_000)

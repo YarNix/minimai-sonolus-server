@@ -21,7 +21,7 @@ export type CatalogAdmin = {
 export type SonolusAdminDeps = {
     sessions: SessionStore
     catalog?: CatalogAdmin
-    /** Sonolus user ids (64 hex characters, ADMIN_USER_IDS) who count as `admin` on top of their roles. */
+    /** Sonolus user ids (64 hex characters, `admin.userIds`) who count as `admin` on top of their roles. */
     adminIds: ReadonlySet<string>
     maintenance: Maintenance
     reloadCatalog: () => Promise<number>

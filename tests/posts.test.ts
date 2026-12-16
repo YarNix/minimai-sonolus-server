@@ -126,7 +126,7 @@ describe('posts in the app', () => {
         for (const title of ['Two', 'Three']) names[title] = (await create({ title, body: `Post ${title}.` })).body!.shouldNavigateToItem!
         const button = await postsButton(admin)
         assert.deepEqual([button?.title, button?.icon, button?.badgeCount], ['#POST', 'post', undefined])
-        const welcome = await open(names.welcome!)
+        const welcome = await open(names.welcome)
         assert.deepEqual([welcome.item.title, welcome.item.author, welcome.item.tags, welcome.description], ['Welcome', 'admin', [{ title: '#PINNED' }], 'What this server is.'])
         assert.equal((await create({ title: '', body: 'no title' })).status, 400)
         assert.equal((await create({ title: 'x'.repeat(101) })).status, 400)
@@ -151,7 +151,7 @@ describe('posts in the app', () => {
         names.Four = (await create({ title: 'Four' })).body!.shouldNavigateToItem!
         assert.equal(await badge(reader), 2)
         assert.deepEqual((await outline(reader))[1], ['#NOTIFICATION', ['Four', 'Welcome']])
-        await open(names.Four!, reader)
+        await open(names.Four, reader)
         assert.equal(await badge(reader), undefined, 'read up to Four: the pinned post too')
         names.Five = (await create({ title: 'Five' })).body!.shouldNavigateToItem!
         await open(names.welcome!, reader)

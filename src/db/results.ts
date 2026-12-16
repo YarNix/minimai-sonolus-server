@@ -81,16 +81,6 @@ export const insertReplay = async (db: Queryable, r: ReplayRow) => {
     return Number(rows[0]!.id)
 }
 
-/** Replaces a stored replay's verdict (after a re-check). */
-export const updateReplayVerdict = async (db: Queryable, id: number, v: Verdict) => {
-    await db.query(
-        `update replays set accepted = $2, reason = $3, detail = $4, achievement_units = $5, dx_score = $6, max_combo = $7, grade = $8,
-             judgments = $9, ended_by_challenge = $10
-         where id = $1`,
-        [id, ...verdictParams(v)],
-    )
-}
-
 export type Best = { playerId: string; leaderboardId: number; achievementUnits: number; dxScore: number; maxCombo: number; grade: string; replayId?: number }
 
 /** Where a grade ranks: lower is better (AP_PLUS first, NONE last). */
@@ -127,8 +117,8 @@ export const raiseBest = async (db: Queryable, b: Best) => {
 
 /**
  * When the player's best on a board comes from replay `replayId`, sets it again from their other accepted live replays
- * there (the best of them, dated by when it was played), or removes it when none is left. For a replay a re-check
- * rejects. The best grade and DX score come from those replays too, but one the dropped play didn't reach was set by
+ * there (the best of them, dated by when it was played), or removes it when none is left. For a replay a moderator
+ * deletes. The best grade and DX score come from those replays too, but one the dropped play didn't reach was set by
  * another play, whose replay may have expired: it is kept. Returns whether the best changed.
  */
 export const dropBestFrom = async (db: Queryable, replayId: number, playerId: string, leaderboardId: number) => {
@@ -182,47 +172,6 @@ export const bestScore = async (db: Queryable, playerId: string, leaderboardId: 
         }
     )
 }
-
-export type StoredReplay = {
-    id: number
-    playerId: string
-    leaderboardId: number
-    levelName: string
-    boardOpen: boolean
-    levelDataKey: string
-    dataKey: string
-    configurationKey: string
-    accepted: boolean
-}
-
-export const storedReplays = async (db: Queryable, all: boolean): Promise<StoredReplay[]> =>
-    (
-        await db.query<{
-            id: string | number
-            player_id: string
-            leaderboard_id: string | number
-            level_name: string
-            archived: boolean
-            level_data_key: string
-            data_key: string
-            configuration_key: string
-            accepted: boolean
-        }>(
-            `select r.id, r.player_id, r.leaderboard_id, b.level_name, b.archived, r.level_data_key, r.data_key, r.configuration_key, r.accepted
-             from replays r join leaderboards b on b.id = r.leaderboard_id
-             where r.deleted_at is null ${all ? '' : 'and not r.accepted'} order by r.id`,
-        )
-    ).map((r) => ({
-        id: Number(r.id),
-        playerId: r.player_id,
-        leaderboardId: Number(r.leaderboard_id),
-        levelName: r.level_name,
-        boardOpen: !r.archived,
-        levelDataKey: r.level_data_key,
-        dataKey: r.data_key,
-        configurationKey: r.configuration_key,
-        accepted: r.accepted,
-    }))
 
 /** The player's best on each level's open board, by level name: the best achievement, grade and DX score, each from any play. */
 export const bestsOnCurrentBoards = async (db: Queryable, playerId: string) =>

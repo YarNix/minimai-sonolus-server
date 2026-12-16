@@ -15,16 +15,14 @@ import { type Database, openDatabase } from '../src/db/database.js'
 import { boardRecords } from '../src/db/leaderboards.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
 import { migrate } from '../src/db/migrations.js'
-import { bestScore, dropBestFrom } from '../src/db/results.js'
+import { bestScore } from '../src/db/results.js'
 import { saveResources, setRescObject } from '../src/db/resources.js'
 import { DbSessions } from '../src/db/sessions.js'
-import { dropLocalCopies } from '../src/files/localCopies.js'
 import { createPublisher } from '../src/files/publish.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 import { createBuilders } from '../src/files/builders.js'
-import { type ResultMode, createResults } from '../src/results/results.js'
-import { levelDataFrom, servedLevelIn } from '../src/results/levelData.js'
-import { buildKeyIndex, dataKey, objectName } from '../src/files/keys.js'
+import type { ResultMode } from '../src/results/results.js'
+import { dataKey, objectName } from '../src/files/keys.js'
 import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 import type { Retention } from '../src/db/retention.js'
 import { ratingText } from '../src/scoring/display.js'
@@ -134,19 +132,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
     const replays = () => db.query<{ accepted: boolean; reason: string | null; achievement_units: number | null }>('select accepted, reason, achievement_units from replays order by id')
     /** A replay whose score stream was raised without its judgments. */
     const playTampered = () => play(() => J.MISS!, { forge: stream(REPLAY_LAYOUT.scoreStreams.baseEarned) })
-    /** The re-check, as `npm run results:recheck` runs it. */
-    const recheck = (all = false) =>
-        createResults({
-            db,
-            store,
-            bucket,
-            sessions,
-            mode,
-            levelData: levelDataFrom(store, () => buildKeyIndex(catalog), createBuilders(sources, simaiConverter)),
-            servedLevel: servedLevelIn(() => catalog),
-            log: () => undefined,
-        }).recheck(all)
-    return { db, server, sonolus, ratingsIdle, base, session, sessions, lines, play, playTampered, best, replays, level, levelItem, entities, recheck, serveCatalog }
+    return { db, server, sonolus, ratingsIdle, base, session, sessions, lines, play, playTampered, best, replays, level, levelItem, entities, serveCatalog }
 }
 
 const stream = (id: number) => (files: Buffer[]) => {
@@ -184,7 +170,7 @@ describe('submitting results, validation logged', () => {
         const last = (await s.replays()).at(-1)!
         assert.deepEqual([last.accepted, last.reason, last.achievement_units], [false, 'stream-mismatch', null])
         assert.equal((await s.best())?.achievementUnits, MAX)
-        assert.match(s.lines.at(-1)!, /would be rejected, stream-mismatch .* kept because RESULT_VALIDATION=log$/)
+        assert.match(s.lines.at(-1)!, /would be rejected, stream-mismatch .* kept because resultValidation is "log"$/)
     })
     it('finds the level data by the hash the app submits', async () => {
         // Fetched after its data was served: the item carries the data's hash.
@@ -245,47 +231,6 @@ describe('submitting results, validation logged', () => {
         await s.serveCatalog(catalog)
         assert.equal((await s.replays()).length, stored)
         assert.match(s.lines.at(-1)!, /upload refused, the level serves other notes now/)
-    })
-    it('re-checks stored replays: a wrongly rejected one is accepted, a tampered one stays rejected', async () => {
-        const board = (await openBoard(s.db, target.name))!
-        await s.db.query(`update replays set accepted = false, reason = 'bug' where achievement_units = $1`, [MAX])
-        await s.db.query('delete from best_scores')
-        const lines = await s.recheck()
-        assert.ok(lines.some((l) => new RegExp(`board #${board.id}: \\d+\\.\\d{4}% .* new best$`).test(l)), lines.join('\n'))
-        assert.ok(lines.some((l) => /rejected, stream-mismatch/.test(l)), 'a tampered one stays rejected')
-        assert.equal((await s.best())?.achievementUnits, MAX)
-    })
-    it('re-checks a best that is now rejected: the best goes to the next accepted replay, or goes with none left', async () => {
-        const board = (await openBoard(s.db, target.name))!
-        // A 200% play, stored as accepted and made the best, as before level speed was checked.
-        await s.play(() => J.CRITICAL_PERFECT!, { options: { speed: 2 } })
-        const { id } = (await s.db.query<{ id: string }>('select max(id) as id from replays'))[0]!
-        await s.db.query(
-            `update replays set accepted = true, reason = null, detail = null, achievement_units = $2, dx_score = 1000000, max_combo = 1, grade = 'AP+' where id = $1`,
-            [id, MAX],
-        )
-        await s.db.query('update best_scores set dx_score = 1000000, replay_id = $1 where leaderboard_id = $2', [id, board.id])
-        const lines = await s.recheck(true)
-        assert.ok(lines.some((l) => l.startsWith(`#${id} `) && /rejected, level-speed .*best set again/.test(l)), lines.join('\n'))
-        const best = (await s.best())!
-        assert.notEqual(best.replayId, Number(id))
-        assert.equal(best.achievementUnits, MAX, 'from the 100% perfect play')
-
-        await s.db.query('update replays set accepted = false where id <> $1', [best.replayId])
-        assert.equal(await dropBestFrom(s.db, best.replayId!, 'a'.repeat(64), board.id), true)
-        assert.equal(await s.best(), undefined)
-        await s.recheck(true)
-        assert.equal((await s.best())?.achievementUnits, MAX, 'back after a full re-check')
-    })
-    it('re-checks a replay on an archived board as not current, and keeps the board its records', async () => {
-        const bests = () => s.db.query('select * from best_scores order by player_id, leaderboard_id')
-        const kept = await bests()
-        assert.ok(kept.length > 0)
-        await s.serveCatalog(onOtherNotes())
-        const lines = await s.recheck(true)
-        assert.ok(lines.every((l) => /rejected, board-not-current/.test(l)), lines.join('\n'))
-        assert.deepEqual(await bests(), kept)
-        await s.serveCatalog(catalog)
     })
 })
 
@@ -481,8 +426,8 @@ describe('the Players screen and profiles', () => {
         gone.status = 'missing'
         await s.serveCatalog(next)
         try {
-            const after = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
-            assert.deepEqual(after.description.split('\n').slice(0, 3), [
+            const afterwards = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
+            assert.deepEqual(afterwards.description.split('\n').slice(0, 3), [
                 '#RATING:#SEPARATOR_COLON:0',
                 `#LEVEL:#SEPARATOR_COLON:0 / ${toEntries(next.songs).length}`,
                 'SSS+ 0 | SSS 0 | SS+ 0 | SS 0 | S+ 0 | S 0',
@@ -541,7 +486,7 @@ describe('the Players screen and profiles', () => {
         // Sorts. Mine is the critical perfect play, played first.
         const higher = ratingOf(elsewhere.chart) > ratingOf(target) ? [theirs, mine] : [mine, theirs]
         const sorts: [string, string[]][] = [
-            ['newest', [theirs, mine]], ['oldest', [mine, theirs]], ['ratingHigh', higher], ['ratingLow', [...higher].reverse()],
+            ['newest', [theirs, mine]], ['oldest', [mine, theirs]], ['ratingHigh', higher], ['ratingLow', higher.toReversed()],
             ['rankHigh', [mine, theirs]], ['rankLow', [theirs, mine]], ['dxHigh', [mine, theirs]], ['dxLow', [theirs, mine]],
             ['gradeHigh', [mine, theirs]], ['gradeLow', [theirs, mine]],
         ]
@@ -802,8 +747,8 @@ describe('player rating, stored', () => {
     })
     it("tags the profile's player with their rating", async () => {
         const rating = await stored()
-        const profile = await get<{ item: Item }>(`/sonolus/users/${PLAYER}`)
-        assert.ok(profile.item.tags.some((t) => t.title === ratingText(rating)))
+        const page = await get<{ item: Item }>(`/sonolus/users/${PLAYER}`)
+        assert.ok(page.item.tags.some((t) => t.title === ratingText(rating)))
     })
     it('corrects a stored rating that went wrong when the profile is opened', async () => {
         const rating = await stored()
@@ -956,15 +901,6 @@ describe('replay files in the bucket', () => {
         const { item } = (await (await fetch(new URL(`/sonolus/replays/${replayItemName(Number(id))}`, s.base()))).json()) as { item: ReplayItem }
         assert.equal(item.data.url, `https://files.example/replay/data/${key}`)
         await until(async () => (await s.db.query('select 1 from resources where kind = $1 and resc_object is not null', ['replay_configuration'])).length === 1)
-    })
-    it('checks a play again from the bucket once its local copies are gone', async () => {
-        const [key] = await dataKeys()
-        const { deleted } = await dropLocalCopies({ db: s.db, store, bucket })
-        assert.ok(deleted >= 2, `${deleted} local copies deleted`)
-        assert.equal(await store.head(`replay/data/${key}`), null)
-        const lines = await s.recheck(true)
-        assert.ok(lines.some((l) => /\d+\.\d{4}% DX/.test(l)) && !lines.some((l) => /skipped/.test(l)), lines.join('\n'))
-        assert.equal((await file(key!)).status, 302, 'still watchable')
     })
     it('answers 404 for a deleted replay, and deletes its copy with it', async () => {
         const [key] = await dataKeys()

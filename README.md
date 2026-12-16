@@ -65,11 +65,10 @@ builds Sonolus's web UI into `sonolusShare.publicPath`, which the server serves 
 
 ### Try it on the fixtures
 
-    npm run pack:build -- <your minimai checkout>
     CONFIG=fixtures/config.json npm run ingest
     CONFIG=fixtures/config.json npm start
 
-runs a small server from the songs in `fixtures/`, with no Drive, database or bucket.
+runs a small server from the songs in `fixtures/`, writing only to `fixtures/.out/` (PowerShell: `$env:CONFIG='fixtures/config.json'` first). Levels open but don't play without the real pack (above).
 
 ## Maintenance
 

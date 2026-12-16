@@ -99,9 +99,7 @@ describe('maintenance in the activity log', () => {
                 { name: 'one', run: async (log) => (log('working'), 'done one') },
                 { name: 'two', run: async () => 'done two' },
             ],
-            () => new Date(),
-            () => undefined,
-            activity,
+            { onLog: () => undefined, activity },
         )
         assert.equal(m.start('admin 1234', ADMIN), true)
         await m.running
@@ -109,7 +107,7 @@ describe('maintenance in the activity log', () => {
         assert.deepEqual([row?.kind, row?.actorName, row?.ok, row?.summary], ['maintenance', 'Admin', true, 'one: done one\ntwo: done two'])
         assert.ok((row!.detail.log as string[]).includes('working'))
         assert.ok(row?.finishedAt)
-        const failing = new Maintenance(() => [{ name: 'bad', run: async () => Promise.reject(new Error('Drive down')) }], () => new Date(), () => undefined, activity)
+        const failing = new Maintenance(() => [{ name: 'bad', run: async () => Promise.reject(new Error('Drive down')) }], { onLog: () => undefined, activity })
         failing.start('schedule')
         await failing.running
         const [failed] = await listActivity(db, { limit: 1 })

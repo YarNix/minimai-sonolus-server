@@ -1,4 +1,4 @@
-// Admin routes for scripts and cron: `Authorization: Bearer <ADMIN_TOKEN>`. Without a token they do not exist.
+// Admin routes for scripts and cron: `Authorization: Bearer <admin.token>`. Without `admin.token` they do not exist.
 import { createHash, timingSafeEqual } from 'node:crypto'
 
 import express, { type NextFunction, type Request, type Response, type Router } from 'express'
@@ -23,7 +23,7 @@ export const createAdminRouter = (token: string | undefined, actions: AdminActio
     const authorize = (req: Request, res: Response, next: NextFunction) => {
         const given = /^Bearer (.+)$/.exec(req.get('authorization') ?? '')?.[1]
         if (given !== undefined && timingSafeEqual(digest(given), expected)) return next()
-        res.status(401).json({ error: 'needs Authorization: Bearer <ADMIN_TOKEN>' })
+        res.status(401).json({ error: 'needs Authorization: Bearer <admin.token>' })
     }
     router.use('/admin', authorize)
     router.get('/admin/status', (_req, res, next) => {

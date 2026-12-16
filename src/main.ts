@@ -92,7 +92,6 @@ const reloadCatalog = async () => {
     return next.songs.length
 }
 
-// Bulk work goes through the keyless folder view (createDrive's 'ingest' use), as `npm run ingest` does.
 // Maintenance: the catalog update's runs (song data, build, review, apply; staged, rolled back, one song again).
 // Bulk work goes through the keyless folder view (createDrive's 'ingest' use), as `npm run ingest` does.
 const catalogs = catalogsDir(config)
@@ -105,15 +104,13 @@ const maintenance = new Maintenance(
         served: () => served(),
         reload: (next) => reload(next),
         songData: async (log) => {
-            if (!config.driveRoot) return 'skipped: drive.root is not set, ingesting the songs.json there is'
+            if (config.driveRoot === undefined) return 'skipped: drive.root is not set, ingesting the songs.json there is'
             const report = await refreshSongData(config, createDrive(config), log)
             return `${report.rows} songs from ${report.folders} folders, ${report.unmatchedFolders.length} folders without a song, ${report.staleOverrides.length} stale overrides`
         },
         activity,
     }),
-    undefined,
-    undefined,
-    activity,
+    { activity },
 )
 
 // One ffmpeg for building files and processing admins' uploads, so they share its job limit.

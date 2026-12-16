@@ -6,3 +6,4 @@ fixtures/replays
 .env
 
 /config.json
+fixtures/.out

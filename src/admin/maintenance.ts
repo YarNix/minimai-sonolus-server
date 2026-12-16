@@ -45,12 +45,18 @@ export class Maintenance {
     private state: MaintenanceStatus = { running: false, summary: [], log: [] }
     private current: Promise<void> | undefined
 
+    private now: () => Date
+    private onLog: (line: string) => void
+    private activity?: Activity
+
     constructor(
         private steps: (job: MaintenanceJob, actor: Actor) => MaintenanceStep[],
-        private now: () => Date = () => new Date(),
-        private onLog: (line: string) => void = (line) => console.log(`maintenance: ${line}`),
-        private activity?: Activity,
-    ) {}
+        options: { now?: () => Date; onLog?: (line: string) => void; activity?: Activity } = {},
+    ) {
+        this.now = options.now ?? (() => new Date())
+        this.onLog = options.onLog ?? ((line) => console.log(`maintenance: ${line}`))
+        if (options.activity) this.activity = options.activity
+    }
 
     status(): MaintenanceStatus {
         return { ...this.state, summary: [...this.state.summary], log: [...this.state.log] }

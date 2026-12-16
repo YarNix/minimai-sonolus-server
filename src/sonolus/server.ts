@@ -278,7 +278,7 @@ export const createApp = (deps: AppDeps) => {
 
     const admin = deps.admin
     const sessions = deps.sessions ?? admin?.sessions
-    /** The roles a player holds here: theirs, and `admin` when ADMIN_USER_IDS names them. */
+    /** The roles a player holds here: theirs, and `admin` when `admin.userIds` names them. */
     const rolesOf = (user: SessionUser): readonly Role[] => (admin?.adminIds.has(user.id) ? [...user.roles, 'admin'] : user.roles)
     /** Writes an action to the activity log (nothing without one). */
     const record = (e: ActivityEvent) => void deps.activity?.write(e)
@@ -327,7 +327,7 @@ export const createApp = (deps: AppDeps) => {
     /** Why a level is listed in the #MISCELLANEOUS search, for those who may see it: its problems, as lines. */
     const problemLines = (chart: Chart) => [
         ...(chart.unbuildable !== undefined ? [`Unbuildable: ${chart.unbuildable}`] : []),
-        ...(chart.notesDiff ? [`Notes diff: ${Object.entries(chart.notesDiff).map(([type, n]) => `${type} ${n! > 0 ? '+' : ''}${n}`).join(', ')}`] : []),
+        ...(chart.notesDiff ? [`Notes diff: ${Object.entries(chart.notesDiff as Record<string, number>).map(([type, n]) => `${type} ${n > 0 ? '+' : ''}${n}`).join(', ')}`] : []),
     ]
     /** Why a withheld playlist's songs aren't served: hidden, a level that doesn't build, or both. */
     const withheldOf = (songs: Song[]): Withheld => ({

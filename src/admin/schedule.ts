@@ -10,7 +10,7 @@ export const parseWeekly = (spec: string): Weekly => {
     const day = m ? DAYS.indexOf(m[1]!.toLowerCase()) : -1
     const hour = Number(m?.[2])
     const minute = Number(m?.[3])
-    if (!m || day < 0 || hour > 23 || minute > 59) throw new Error(`MAINTENANCE_SCHEDULE must look like "sun 04:00" (UTC), not "${spec}"`)
+    if (!m || day < 0 || hour > 23 || minute > 59) throw new Error(`admin.maintenanceSchedule must look like "sun 04:00" (UTC), not "${spec}"`)
     return { day, hour, minute }
 }
 

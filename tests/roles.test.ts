@@ -39,7 +39,7 @@ describe('roles given in the database', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            // Nobody in ADMIN_USER_IDS: every role here comes from the database.
+            // Nobody in `admin.userIds`: every role here comes from the database.
             admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
             hiddenSongs: new Set(),
         })

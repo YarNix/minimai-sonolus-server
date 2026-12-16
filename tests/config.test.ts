@@ -23,14 +23,18 @@ describe('config.json', () => {
         assert.equal(config.googleApiKey, undefined)
         assert.equal(config.databaseUrl, undefined)
     })
-    it('takes fixtures/config.json', () => {
-        assert.equal(loadConfig(JSON.parse(readFileSync('fixtures/config.json', 'utf8'))).drive, 'folder:./fixtures/drive')
+    it('takes fixtures/config.json, which writes nothing outside fixtures/', () => {
+        const config = loadConfig(JSON.parse(readFileSync('fixtures/config.json', 'utf8')))
+        assert.equal(config.drive, 'folder:./fixtures/drive')
+        const fixtures = resolve('fixtures')
+        assert.ok(config.storage.kind === 'disk')
+        for (const path of [config.catalogPath, config.storage.dir, config.packDir]) assert.ok(path.startsWith(fixtures), path)
     })
     it('reads songs from a local folder, that folder itself by default', async () => {
         for (const source of ['folder:./fixtures/drive', 'fixture:./fixtures/drive']) {
             const config = loadConfig({ drive: { source } })
             assert.equal(config.driveRoot, '', source)
-            assert.ok((await createDrive(config).listSubfolders(config.driveRoot!)).some((f) => f.name === 'f-plain'), source)
+            assert.ok((await createDrive(config).listSubfolders(config.driveRoot)).some((f) => f.name === 'f-plain'), source)
         }
         assert.equal(loadConfig({ drive: { source: 'folder:./fixtures', root: 'drive' } }).driveRoot, 'drive')
         assert.equal(loadConfig({}).driveRoot, undefined, 'Drive has no default folder')

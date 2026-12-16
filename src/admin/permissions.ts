@@ -1,5 +1,5 @@
-// What each role may do. Roles are given by hand in the database (`players.roles`); ADMIN_USER_IDS also counts
-// as `admin`. Every check asks `can`, never a role.
+// What each role may do. Roles are given by hand in the database (`players.roles`); `admin.userIds` in config.json
+// also count as `admin`. Every check asks `can`, never a role.
 
 export type Role = 'admin' | 'moderator'
 

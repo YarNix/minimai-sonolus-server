@@ -67,6 +67,8 @@ export const createRatings = (deps: RatingsDeps) => {
         store: (playerId: string, rating: number) => setRatings(deps.db, [{ playerId, rating }]).catch((error: unknown) => (deps.onError ?? console.error)(error)),
         /** Resolves once nothing is waiting or running (for tests). */
         idle: async () => {
+            // `loop()` sets `running` back to undefined when it finishes, which lint can't see.
+            // oxlint-disable-next-line no-unmodified-loop-condition
             while (running) await running
         },
     }

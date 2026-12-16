@@ -1,9 +1,10 @@
 // Postgres access: `pg` for a real server (Supabase through its transaction pooler), PGlite (Postgres compiled to
 // WebAssembly) in memory for tests or in a folder for local use without a server.
 //
-//   DATABASE_URL=postgres://user:pass@host:6543/postgres   pg; `?sslmode=disable` for a local server without SSL
-//   DATABASE_URL=pglite:memory                             PGlite, gone when the process ends
-//   DATABASE_URL=pglite:./data/pg                          PGlite, kept in that folder
+// `database.url` in config.json:
+//   postgres://user:pass@host:6543/postgres   pg; `?sslmode=disable` for a local server without SSL
+//   pglite:memory                             PGlite, gone when the process ends
+//   pglite:./data/pg                          PGlite, kept in that folder
 import { readFileSync } from 'node:fs'
 
 import { Pool } from 'pg'

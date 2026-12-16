@@ -526,8 +526,8 @@ describe('sessions in the database', () => {
         assert.equal(await sessions.user(later), undefined, 'a lookup ignores a banned player')
         clock = until.getTime() + 1
         assert.equal(await activeBan(db, cheat, new Date(clock)), undefined, 'ended')
-        const after = (await sessions.create(profile(cheat, 'cheat'))).session
-        assert.equal((await sessions.user(after))?.id, cheat, 'a lookup finds them once it ends')
+        const again = (await sessions.create(profile(cheat, 'cheat'))).session
+        assert.equal((await sessions.user(again))?.id, cheat, 'a lookup finds them once it ends')
         clock = Date.parse('2026-12-14T00:00:00Z')
         await banPlayer(db, { playerId: cheat, by: mod, at: new Date(clock) })
         assert.deepEqual(await activeBan(db, cheat, new Date(clock)), { at: new Date(clock), by: mod }, 'permanent, no reason')

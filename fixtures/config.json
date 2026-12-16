@@ -1,10 +1,18 @@
 {
     "address": "http://localhost:3000",
+    "sonolus": {
+        "packPath": "./fixtures/pack"
+    },
     "data": {
+        "catalog": "./fixtures/.out/catalog.json",
         "songs": "./fixtures/songs.sample.json",
         "zetaraku": "./fixtures/zetaraku.sample.json"
     },
     "drive": {
         "source": "folder:./fixtures/drive"
+    },
+    "storage": {
+        "kind": "disk",
+        "dir": "./fixtures/.out/store"
     }
 }

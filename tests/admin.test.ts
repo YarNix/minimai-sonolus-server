@@ -73,8 +73,7 @@ describe('maintenance', () => {
                 step('one', async (log) => (order.push('one'), log('working'), 'done one')),
                 step('two', async () => (order.push('two'), 'done two')),
             ],
-            () => new Date('2026-11-19T00:00:00Z'),
-            quiet,
+            { now: () => new Date('2026-11-19T00:00:00Z'), onLog: quiet },
         )
         assert.equal(m.start('test'), true)
         await m.running
@@ -89,8 +88,7 @@ describe('maintenance', () => {
         let reached = false
         const m = new Maintenance(
             () => [step('fetch', async () => { throw new Error('Drive said no') }), step('later', async () => ((reached = true), ''))],
-            undefined,
-            quiet,
+            { onLog: quiet },
         )
         m.start('test')
         await m.running
@@ -101,7 +99,7 @@ describe('maintenance', () => {
     })
     it('runs one at a time', async () => {
         let release!: () => void
-        const m = new Maintenance(() => [step('slow', () => new Promise((r) => (release = () => r('ok'))))], undefined, quiet)
+        const m = new Maintenance(() => [step('slow', () => new Promise((r) => (release = () => r('ok'))))], { onLog: quiet })
         assert.equal(m.start('first'), true)
         assert.equal(m.start('second'), false)
         await new Promise((r) => setImmediate(r))
@@ -119,7 +117,7 @@ describe('admin HTTP routes', () => {
     let reloads = 0
     let failReload = false
     let release: (() => void) | undefined
-    const maintenance = new Maintenance(() => [step('wait', () => new Promise((r) => (release = () => r('ok'))))], undefined, quiet)
+    const maintenance = new Maintenance(() => [step('wait', () => new Promise((r) => (release = () => r('ok'))))], { onLog: quiet })
     const app = express()
     app.use(
         createAdminRouter('secret', {
@@ -135,8 +133,10 @@ describe('admin HTTP routes', () => {
     const call = (path: string, method = 'GET', token = 'secret') =>
         fetch(`${base()}${path}`, { method, headers: token ? { authorization: `Bearer ${token}` } : {} })
 
-    it('needs the token', async () => {
-        assert.equal((await call('/admin/status', 'GET', '')).status, 401)
+    it('needs the token, and names its setting', async () => {
+        const refused = await call('/admin/status', 'GET', '')
+        assert.equal(refused.status, 401)
+        assert.deepEqual(await refused.json(), { error: 'needs Authorization: Bearer <admin.token>' })
         assert.equal((await call('/admin/status', 'GET', 'wrong')).status, 401)
         assert.equal((await call('/admin/status')).status, 200)
     })
@@ -170,7 +170,7 @@ describe('server reload and the admin post', async () => {
     const admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
     const player = (await sessions.create(profile('b'.repeat(64), 'player'))).session
     let ran = 0
-    const maintenance = new Maintenance(() => [step('noop', async () => (ran++, 'ok'))], undefined, quiet)
+    const maintenance = new Maintenance(() => [step('noop', async () => (ran++, 'ok'))], { onLog: quiet })
     let reloaded = 0
     const { app, reload } = createApp({
         config: { address: 'http://localhost', packDir: await copyPack() },

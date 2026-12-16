@@ -71,7 +71,7 @@ describe('the catalog update', () => {
         await writeStaged(target.dir, { runId: 'r1', builtAt: '2026-12-14T00:00:00Z', catalog: built.catalog, levelData: built.levelData, notesCheck: built.notesCheck, diff, guards: [] })
         const staged = await readStaged(target.dir)
         assert.equal(staged?.runId, 'r1')
-        await applyCatalog(target, staged!)
+        await applyCatalog(target, staged)
         await discardStaged(target.dir)
         assert.equal(await readStaged(target.dir), undefined)
         assert.ok(existsSync(config.catalogPath))
@@ -146,9 +146,7 @@ describe('catalog update runs', () => {
                 },
                 activity,
             }),
-            () => new Date(),
-            () => undefined,
-            activity,
+            { onLog: () => undefined, activity },
         )
         const run = async (job: Parameters<Maintenance['start']>[2]) => {
             assert.equal(m.start('test', 'script', job), true)
@@ -226,7 +224,7 @@ describe('the server post: the catalog update', () => {
         sample.songs = ingested.catalog.songs
         const sessions = new MemorySessions()
         session = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
-        const maintenance = new Maintenance((job) => (jobs.push(job), []), () => new Date(), () => undefined)
+        const maintenance = new Maintenance((job) => (jobs.push(job), []), { onLog: () => undefined })
         const { app } = createApp({
             config: { address: 'http://localhost', packDir: await copyPack() },
             catalog: ingested.catalog,
