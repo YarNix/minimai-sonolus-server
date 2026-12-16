@@ -304,6 +304,21 @@ describe('submitting results, validation logged', () => {
 })
 
 describe('the replay file lock', () => {
+    it('is not taken alone after an upload that evicts nothing (the nightly cleanup sweeps the rest)', async () => {
+        const queries: string[] = []
+        const s = await serve('log', { cap: 100, maxAgeDays: 365, protectTop: 10 }, { queries })
+        try {
+            assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+            // The eviction runs after the upload answers.
+            await new Promise((r) => setTimeout(r, 500))
+            const locks = queries.filter((q) => q.includes(`(${REPLAY_FILES_LOCK})`))
+            assert.deepEqual(locks, [`select pg_advisory_xact_lock_shared(${REPLAY_FILES_LOCK})`])
+        } finally {
+            s.server.close()
+            await s.ratingsIdle()
+            await s.db.close()
+        }
+    })
     it('is shared by uploads, which never conflict with each other; only cleanup takes it alone', async () => {
         const queries: string[] = []
         const s = await serve('log', undefined, { queries })

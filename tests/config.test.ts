@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { DEFAULT_ENGINE, createDrive, loadConfig } from '../src/config.js'
@@ -8,6 +8,17 @@ import { DEFAULT_ENGINE, createDrive, loadConfig } from '../src/config.js'
 const example = JSON.parse(readFileSync('config.example.json', 'utf8')) as unknown
 
 describe('config.json', () => {
+    it('is what messages and comments name, never the environment variables it replaced', () => {
+        const OLD =
+            /\b(DATABASE_URL|DATABASE_CA_FILE|RESULT_VALIDATION|ADMIN_TOKEN|ADMIN_USER_IDS|MAINTENANCE_SCHEDULE|PUBLIC_BUCKET_\w*|GOOGLE_API_KEY|DRIVE_ROOT)\b/
+        const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))
+        const found = files.flatMap((f) =>
+            readFileSync(join('src', f), 'utf8')
+                .split('\n')
+                .flatMap((line, i) => (OLD.test(line) ? [`src/${f.replaceAll('\\', '/')}:${i + 1}`] : [])),
+        )
+        assert.deepEqual(found, [])
+    })
     it('defaults everything it leaves out', () => {
         const config = loadConfig({})
         assert.equal(config.address, 'http://localhost:3000')

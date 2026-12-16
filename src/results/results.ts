@@ -192,8 +192,8 @@ export const createResults = (deps: ResultDeps) => {
             { kind: 'replay_configuration' as const, key: pending.configurationHash, body: configuration },
         ]
         const { board, raised } = await db.transaction(async (tx) => {
-            // Stored under the replay file lock, shared: uploads don't wait for each other, but cleanup (which takes it
-            // alone) can't delete a file this upload reuses in between.
+            // Stored under the replay file lock, shared: uploads' file writes don't wait for each other (their board
+            // rows still take turns), but cleanup, which takes it alone, can't delete a file this upload reuses in between.
             await tx.query(`select pg_advisory_xact_lock_shared(${REPLAY_FILES_LOCK})`)
             for (const f of replayFiles) await store.put(replayObject(f.kind, f.key), f.body, { contentType: 'application/octet-stream' })
             await saveReplayFiles(

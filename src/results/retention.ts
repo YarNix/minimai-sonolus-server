@@ -40,12 +40,14 @@ const deleteObjects = (deps: RetentionDeps) => async (rows: { kind: string; key:
 
 /**
  * Deletes the replays the rules evict, of one player or everyone, then the replay files no replay refers to any
- * more (a file left by an earlier failure goes too).
+ * more (a file left by an earlier failure goes too). For one player (after an upload), the files are swept only when
+ * a replay went: the sweep takes the replay file lock alone, which would make every upload wait on the others; the
+ * nightly cleanup (everyone) always sweeps.
  */
 export const evictReplays = async (deps: RetentionDeps, playerId?: string) => {
     const evicted = await replaysToEvict(deps.db, deps.retention, playerId)
     await deleteReplays(deps.db, evicted)
-    await deleteUnusedReplayFiles(deps.db, deleteObjects(deps))
+    if (playerId === undefined || evicted.length > 0) await deleteUnusedReplayFiles(deps.db, deleteObjects(deps))
     return evicted.length
 }
 

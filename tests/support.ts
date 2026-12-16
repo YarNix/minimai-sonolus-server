@@ -43,23 +43,32 @@ export const copyPack = async () => {
 
 export type { Catalog }
 
-/**
- * The migrated database's files, built once and kept in the temp folder for every test process: its name holds a hash
- * of the migrations and the PGlite version, so a changed migration builds a new one. Written whole, then renamed in,
- * so a process never reads one half written.
- */
-const migratedSnapshot = async (): Promise<Blob> => {
-    const migrations = await loadMigrations()
-    const pglite = JSON.parse(
-        await readFile(resolve(import.meta.dirname, '../node_modules/@electric-sql/pglite/package.json'), 'utf8'),
-    ) as {
-        version: string
-    }
-    const hash = createHash('sha1')
-        .update(pglite.version)
-        .update(migrations.map((m) => `${m.version}\n${m.sql}`).join('\n'))
+/** The snapshot's name part: it changes with the migrations, the runner that applies them, or PGlite. */
+export const snapshotKey = (parts: { migrations: { version: string; sql: string }[]; runner: string; pglite: string }) =>
+    createHash('sha1')
+        .update(parts.pglite)
+        .update('\n')
+        .update(parts.runner)
+        .update('\n')
+        .update(parts.migrations.map((m) => `${m.version}\n${m.sql}`).join('\n'))
         .digest('hex')
         .slice(0, 12)
+
+/**
+ * The migrated database's files, built once and kept in the temp folder for every test process: its name holds a hash
+ * of the migrations, their runner and the PGlite version (`snapshotKey`), so changing any builds a new one. Written
+ * whole, then renamed in, so a process never reads one half written.
+ */
+const PGLITE_PACKAGE = resolve(import.meta.dirname, '../node_modules/@electric-sql/pglite/package.json')
+const MIGRATION_RUNNER = resolve(import.meta.dirname, '../src/db/migrations.ts')
+
+const migratedSnapshot = async (): Promise<Blob> => {
+    const pglite = JSON.parse(await readFile(PGLITE_PACKAGE, 'utf8')) as { version: string }
+    const hash = snapshotKey({
+        migrations: await loadMigrations(),
+        runner: await readFile(MIGRATION_RUNNER, 'utf8'),
+        pglite: pglite.version,
+    })
     const path = join(tmpdir(), `minimai-test-db-${hash}.tar`)
     const cached = await readFile(path).catch(() => undefined)
     if (cached) return new Blob([new Uint8Array(cached)])

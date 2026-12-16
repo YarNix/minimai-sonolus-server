@@ -36,6 +36,16 @@ describe('npm run ingest beside a running server', () => {
         await server.close()
         assert.equal(await serverRunning({ port: server.port }), false)
     })
+    it('counts a server that is slow to answer (a status check can take seconds) as running', async () => {
+        const server = createServer((_req, res) => void setTimeout(() => res.writeHead(200).end(), 1500))
+        await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+        try {
+            assert.equal(await serverRunning({ port: (server.address() as AddressInfo).port }, 300), true)
+        } finally {
+            server.closeAllConnections()
+            await new Promise((done) => server.close(done))
+        }
+    })
     it('refuses while one answers, writing nothing; runs with --force', async () => {
         const server = await answering(200)
         const dir = await mkdtemp(join(tmpdir(), 'ingest-guard-'))
