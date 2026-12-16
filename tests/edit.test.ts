@@ -15,7 +15,6 @@ import { Maintenance } from '../src/admin/maintenance.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { openDatabase } from '../src/db/database.js'
 import { recordLevels } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { loadOverrides } from '../src/db/overrides.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { toBackground } from '../src/files/background.js'
@@ -25,7 +24,7 @@ import { bgmKey, coverKey, derivedBackgroundKey, derivedPreviewKey, previewKey }
 import { ResourceIndex } from '../src/files/route.js'
 import { toThumbnail } from '../src/files/thumbnail.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const available = await hasFfmpeg()
 const sha1 = (body: Buffer) => createHash('sha1').update(body).digest('hex')
@@ -78,8 +77,7 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
         const { catalog, store: s, sources } = await ingestSample()
         store = s
         sample.song = catalog.songs.find((song) => song.songKey.startsWith('plain-song'))!
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, catalog)
         const sessions = new DbSessions(db)
         admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session

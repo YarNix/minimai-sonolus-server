@@ -12,7 +12,6 @@ import { simaiConverter } from '../src/converter/index.js'
 import { isScoredArchetype, notesHash, SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import { openDatabase } from '../src/db/database.js'
 import { boardsOf, openBoard, recordLevels } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { loadLevelOverrides } from '../src/db/overrides.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
@@ -20,7 +19,7 @@ import { dataKey, objectName } from '../src/files/keys.js'
 import { ResourceIndex } from '../src/files/route.js'
 import { readAll } from '../src/files/sources.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const sha1 = (body: Buffer) => createHash('sha1').update(body).digest('hex')
 const profile = (id: string, handle: string) =>
@@ -67,8 +66,7 @@ describe('admins replacing level data', () => {
     }
 
     before(async () => {
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, catalog)
         const sessions = new DbSessions(db)
         admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session

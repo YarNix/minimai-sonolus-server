@@ -7,14 +7,13 @@ import type { ServiceUserProfile } from '@sonolus/core'
 import { Maintenance } from '../src/admin/maintenance.js'
 import { ADMIN_POST } from '../src/admin/sonolus.js'
 import { simaiConverter } from '../src/converter/index.js'
-import { type Database, openDatabase } from '../src/db/database.js'
+import { type Database } from '../src/db/database.js'
 import { recordLevels } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { markRead, unreadPosts } from '../src/db/posts.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const profile = (id: string, handle: string) =>
     ({
@@ -50,8 +49,7 @@ describe('unread posts', () => {
         assert.deepEqual(ids({ firstSeen: at(-60), lastReadPostAt: at(20) }), [])
     })
     it('moves the mark up to a post read, never back', async () => {
-        const db = await openDatabase('pglite:memory')
-        await migrate(db)
+        const db = await migratedDatabase()
         await db.query(`insert into players (id, handle, name, first_seen) values ('p', 'p', 'p', $1)`, [at(5).toISOString()])
         const mark = async () =>
             (await db.query<{ last_read_post_at: Date | null }>(`select last_read_post_at from players where id = 'p'`))[0]!
@@ -76,8 +74,7 @@ describe('posts in the app', () => {
     let mod: string
 
     before(async () => {
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, sample.catalog)
         sessions = new DbSessions(db)
         admin = (await sessions.create(profile(ADMIN, 'admin'))).session

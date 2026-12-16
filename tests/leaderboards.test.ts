@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
+import { migratedDatabase } from './support.js'
 import { describe, it } from 'node:test'
 
-import { openDatabase } from '../src/db/database.js'
 import {
     type BoardRecord,
     archivedBoardsOf,
@@ -12,15 +12,13 @@ import {
     openBoardOf,
     recordsAround,
 } from '../src/db/leaderboards.js'
-import { migrate } from '../src/db/migrations.js'
 import { leaderboardsOf, parseBoardName, parseRecordName, recordName, toRecordModel } from '../src/sonolus/leaderboardItem.js'
 
 const NOTES = { tap: 1, hold: 2, slide: 3, touch: 4, break: 5 }
 
 /** A level with one board, and records given as [player, achievement units, DX score], each a second later than the last. */
 const setUp = async (records: [string, number, number][]) => {
-    const db = await openDatabase('pglite:memory')
-    await migrate(db)
+    const db = await migratedDatabase()
     await db.query(`insert into songs (song_key, folder_id) values ('s', 'f')`)
     await db.query(`insert into levels (name, song_key, slot, inote) values ('lv', 's', 4, 5)`)
     const board = Number(

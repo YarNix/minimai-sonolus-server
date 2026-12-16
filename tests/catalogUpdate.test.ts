@@ -30,12 +30,10 @@ import {
 } from '../src/admin/catalogUpdate.js'
 import type { Catalog } from '../src/catalog/schema.js'
 import { loadConfig } from '../src/config.js'
-import { openDatabase } from '../src/db/database.js'
 import { openBoard } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { boardForPlay } from '../src/db/results.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
-import { FIXTURES, copyPack, fixtureDrive, ingestSample } from './support.js'
+import { FIXTURES, copyPack, fixtureDrive, ingestSample, migratedDatabase } from './support.js'
 
 const setUp = async () => {
     const dir = await mkdtemp(join(tmpdir(), 'catalog-update-'))
@@ -46,8 +44,7 @@ const setUp = async () => {
             catalog: join(dir, 'catalog.json'),
         },
     })
-    const db = await openDatabase('pglite:memory')
-    await migrate(db)
+    const db = await migratedDatabase()
     const store = new MemoryStore()
     const build = () => buildCatalog(config, { drive: fixtureDrive(), store, db }, { all: true, log: () => undefined })
     const target = { db, catalogPath: config.catalogPath, dir: catalogsDir(config) }

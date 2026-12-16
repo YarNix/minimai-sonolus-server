@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
+import { migratedDatabase } from './support.js'
 import { describe, it } from 'node:test'
 
-import { openDatabase } from '../src/db/database.js'
-import { migrate } from '../src/db/migrations.js'
 import {
     deletePlayerReplays,
     deleteReplay,
@@ -32,8 +31,7 @@ const MOD = 'mod'
 
 /** A database with two boards (`a` open, `b` archived), players p1 and p2 and a moderator; `play` adds an accepted replay, its best raised. */
 const setUp = async () => {
-    const db = await openDatabase('pglite:memory')
-    await migrate(db)
+    const db = await migratedDatabase()
     await db.query(`insert into songs (song_key, folder_id) values ('s', 'f')`)
     await saveResources(db, [{ kind: 'level_data', key: 'level', size: 1, sha1: 'l' }])
     const boards: Record<string, number> = {}

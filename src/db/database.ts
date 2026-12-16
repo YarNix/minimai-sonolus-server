@@ -7,6 +7,7 @@
 //   pglite:./data/pg                          PGlite, kept in that folder
 import { readFileSync } from 'node:fs'
 
+import type { PGlite } from '@electric-sql/pglite'
 import { Pool } from 'pg'
 
 export type Row = Record<string, unknown>
@@ -69,7 +70,11 @@ export const openDatabase = async (url: string, options: DatabaseOptions = {}): 
 
 const openPglite = async (where: string): Promise<Database> => {
     const { PGlite } = await import('@electric-sql/pglite')
-    const db = where === 'memory' || where === '' ? new PGlite() : new PGlite(where)
+    return pgliteDatabase(where === 'memory' || where === '' ? new PGlite() : new PGlite(where))
+}
+
+/** A PGlite instance as a `Database` (tests load theirs from a migrated snapshot). */
+export const pgliteDatabase = (db: PGlite): Database => {
     const query = async <T extends Row>(text: string, params?: unknown[]) => (await db.query<T>(text, params)).rows
     return {
         query,

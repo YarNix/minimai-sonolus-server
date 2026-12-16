@@ -8,11 +8,10 @@ import { Maintenance } from '../src/admin/maintenance.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { openDatabase } from '../src/db/database.js'
 import { recordLevels } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const profile = (id: string, handle: string) =>
     ({
@@ -39,8 +38,7 @@ describe('roles given in the database', () => {
     const id = 'c'.repeat(64)
 
     before(async () => {
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, sample.catalog)
         const sessions = new DbSessions(db)
         player = (await sessions.create(profile(id, 'player'))).session

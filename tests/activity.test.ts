@@ -11,17 +11,15 @@ import { MemoryStore } from '../src/storage/memoryStore.js'
 import { Maintenance } from '../src/admin/maintenance.js'
 import { openDatabase } from '../src/db/database.js'
 import { activityById, countActivity, listActivity, trimActivity } from '../src/db/activity.js'
-import { migrate } from '../src/db/migrations.js'
 import { recordLevels } from '../src/db/levels.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const setUp = async () => {
-    const db = await openDatabase('pglite:memory')
-    await migrate(db)
+    const db = await migratedDatabase()
     await db.query(`insert into players (id, handle, name) values ('a', '1234', 'Admin'), ('m', '5678', 'Mod')`)
     return { db, activity: createActivity(db) }
 }
@@ -157,8 +155,7 @@ describe('the activity log in the app', () => {
     before(async () => {
         const ingested = await ingestSample()
         sample.catalog = ingested.catalog
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, ingested.catalog)
         sessions = new DbSessions(db)
         admin = (await sessions.create(profile(ADMIN_ID, 'admin'))).session

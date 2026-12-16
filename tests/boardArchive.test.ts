@@ -12,20 +12,18 @@ import { recordLevels } from '../src/db/levels.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 import { openDatabase } from '../src/db/database.js'
 import { archiveBoard, boardActions, reopenBoard } from '../src/db/leaderboards.js'
 import { settleBoards } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { boardForPlay } from '../src/db/results.js'
 
 const NOTES = { tap: 1, hold: 0, slide: 0, touch: 0, break: 0 }
 
 /** A level `lv` with a board on notes `n` (rules `r`), and an admin. */
 const setUp = async () => {
-    const db = await openDatabase('pglite:memory')
-    await migrate(db)
+    const db = await migratedDatabase()
     await db.query(`insert into songs (song_key, folder_id) values ('s', 'f')`)
     await db.query(`insert into levels (name, song_key, slot, inote) values ('lv', 's', 4, 5)`)
     await db.query(`insert into players (id, handle, name) values ('admin', '1', 'Admin')`)
@@ -117,8 +115,7 @@ describe('Archive Board and Reopen Board on a level', () => {
 
     before(async () => {
         const sample = await ingestSample()
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, sample.catalog)
         const sessions = new DbSessions(db)
         admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session

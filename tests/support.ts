@@ -1,8 +1,14 @@
-import { cp, mkdtemp } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { cp, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { after } from 'node:test'
+
+import { PGlite } from '@electric-sql/pglite'
 
 import type { Catalog } from '../src/catalog/schema.js'
+import { type Database, pgliteDatabase } from '../src/db/database.js'
+import { loadMigrations, migrate } from '../src/db/migrations.js'
 import { indexZetaraku, type ZetarakuData } from '../src/catalog/zetaraku.js'
 import { FolderDriveSource } from '../src/drive/source.js'
 import { SourceCache } from '../src/files/sources.js'
@@ -36,3 +42,48 @@ export const copyPack = async () => {
 }
 
 export type { Catalog }
+
+/**
+ * The migrated database's files, built once and kept in the temp folder for every test process: its name holds a hash
+ * of the migrations and the PGlite version, so a changed migration builds a new one. Written whole, then renamed in,
+ * so a process never reads one half written.
+ */
+const migratedSnapshot = async (): Promise<Blob> => {
+    const migrations = await loadMigrations()
+    const pglite = JSON.parse(
+        await readFile(resolve(import.meta.dirname, '../node_modules/@electric-sql/pglite/package.json'), 'utf8'),
+    ) as {
+        version: string
+    }
+    const hash = createHash('sha1')
+        .update(pglite.version)
+        .update(migrations.map((m) => `${m.version}\n${m.sql}`).join('\n'))
+        .digest('hex')
+        .slice(0, 12)
+    const path = join(tmpdir(), `minimai-test-db-${hash}.tar`)
+    const cached = await readFile(path).catch(() => undefined)
+    if (cached) return new Blob([new Uint8Array(cached)])
+    const pg = new PGlite()
+    await migrate(pgliteDatabase(pg))
+    const snapshot = await pg.dumpDataDir('none')
+    await pg.close()
+    const partial = `${path}.${process.pid}`
+    await writeFile(partial, new Uint8Array(await snapshot.arrayBuffer()))
+    await rename(partial, path).catch(() => undefined)
+    return snapshot
+}
+let snapshot: Promise<Blob> | undefined
+/** The databases handed out; a PGlite loaded from a snapshot keeps the process alive until it is closed. */
+const handedOut: Database[] = []
+// Closed when the test file ends, for the tests that never close theirs.
+after(async () => {
+    for (const db of handedOut) await db.close().catch(() => undefined)
+})
+
+/** A fresh in-memory database with every migration applied, loaded from the snapshot instead of migrating again. */
+export const migratedDatabase = async (): Promise<Database> => {
+    snapshot ??= migratedSnapshot()
+    const db = pgliteDatabase(new PGlite({ loadDataDir: await snapshot }))
+    handedOut.push(db)
+    return db
+}

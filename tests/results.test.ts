@@ -11,10 +11,9 @@ import { levelText, normalizeText, ratingOf, toEntries } from '../src/catalog/se
 import type express from 'express'
 
 import { simaiConverter } from '../src/converter/index.js'
-import { type Database, openDatabase } from '../src/db/database.js'
+import { type Database } from '../src/db/database.js'
 import { boardRecords } from '../src/db/leaderboards.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { bestScore } from '../src/db/results.js'
 import { saveResources, setRescObject } from '../src/db/resources.js'
 import { DbSessions } from '../src/db/sessions.js'
@@ -30,7 +29,7 @@ import { levelRating } from '../src/scoring/rating.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
 import { createApp } from '../src/sonolus/server.js'
 import { J, engineReplay, replayOptions } from './replays.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const profile = (id: string, handle: string) => ({ id, handle, name: handle }) as unknown as ServiceUserProfile
 const sha1 = (b: Buffer) => createHash('sha1').update(b).digest('hex')
@@ -73,9 +72,8 @@ const recording = (db: Database, texts: string[]): Database => ({
 
 /** A server on a fresh database with the sample catalog's songs and levels, and a signed-in player. */
 const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?: MemoryStore; queries?: string[] } = {}) => {
-    const db = await openDatabase('pglite:memory')
+    const db = await migratedDatabase()
     const queries = options.queries
-    await migrate(db)
     await recordLevels(db, catalog)
     const sessions = new DbSessions(db)
     const lines: string[] = []

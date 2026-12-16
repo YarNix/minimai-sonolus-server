@@ -9,11 +9,10 @@ import type { Catalog } from '../src/catalog/schema.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { openDatabase } from '../src/db/database.js'
 import { hiddenSongs, recordLevels } from '../src/db/levels.js'
-import { migrate } from '../src/db/migrations.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const profile = (id: string, handle: string) =>
     ({
@@ -58,8 +57,7 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
     let lookups = 0
 
     before(async () => {
-        db = await openDatabase('pglite:memory')
-        await migrate(db)
+        db = await migratedDatabase()
         await recordLevels(db, catalog)
         const stored = new DbSessions(db)
         const sessions = { create: stored.create.bind(stored), user: (session: string | undefined) => (lookups++, stored.user(session)) }
