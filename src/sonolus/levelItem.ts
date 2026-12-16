@@ -54,8 +54,12 @@ const useItem = (item: string | undefined) => (item ? { useDefault: false as con
  * which copies it and redirects to the copy after). The app caches by hash, so a file it has is not fetched again
  * when its address moves to the bucket.
  */
-export const fileUrl = (deps: Pick<ItemDeps, 'rescObject' | 'bucketUrl'>, kind: string, key: string, rescObject = deps.rescObject?.(kind, key)) =>
-    rescObject && deps.bucketUrl ? deps.bucketUrl(rescObject) : `/files/${objectName(kind, key)}`
+export const fileUrl = (
+    deps: Pick<ItemDeps, 'rescObject' | 'bucketUrl'>,
+    kind: string,
+    key: string,
+    rescObject = deps.rescObject?.(kind, key),
+) => (rescObject && deps.bucketUrl ? deps.bucketUrl(rescObject) : `/files/${objectName(kind, key)}`)
 
 /** One of our files, with its hash once it has been built (until then the app downloads it on each use). */
 const fileSrl = (kind: Kind, key: string, deps: ItemDeps): Srl => ({ url: fileUrl(deps, kind, key), hash: deps.sha1(kind, key) })
@@ -118,7 +122,6 @@ const tagsOf = (titles: (LocalizationText | undefined)[]): DatabaseTag[] => titl
 
 /** Chart type and version; the genre and BPM are in the description. */
 const songTags = (song: Song) => [song.type && TYPE_LABELS[song.type], song.version]
-
 
 /** `Version: PRiSM`, `Genre: POPS＆ANIME` (the Japanese category for Japanese players). */
 const versionLine = (version: string | undefined) => version && labelled('#VERSION', version)

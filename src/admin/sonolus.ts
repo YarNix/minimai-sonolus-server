@@ -31,18 +31,42 @@ export type SonolusAdminDeps = {
 
 export const ADMIN_POST = 'maintenance'
 
-const reason = { name: '#REASON', required: false, type: 'textArea' as const, def: '', placeholder: '#REASON', limit: 500, shortcuts: [] as string[] }
+const reason = {
+    name: '#REASON',
+    required: false,
+    type: 'textArea' as const,
+    def: '',
+    placeholder: '#REASON',
+    limit: 500,
+    shortcuts: [] as string[],
+}
 
 /** Roll back: the applied catalogs to choose from, by run id (the details give the values; parsing reads text). */
 export const rollbackForm = (applied: { runId: string; appliedAt: string; songs: number }[] = []) => ({
     title: { en: 'Roll back' },
     icon: 'restore' as const,
-    description: { en: 'Apply an earlier catalog again. Boards archived by the newer one reopen where the notes match (not boards an admin archived).' },
+    description: {
+        en: 'Apply an earlier catalog again. Boards archived by the newer one reopen where the notes match (not boards an admin archived).',
+    },
     requireConfirmation: true,
     options: {
         runId: applied.length
-            ? { name: { en: 'Catalog' }, required: true, type: 'select' as const, def: applied[0]!.runId, values: Object.fromEntries(applied.map((a) => [a.runId, { en: `${a.runId}, ${a.songs} songs` }])) }
-            : { name: { en: 'Catalog' }, required: true, type: 'text' as const, def: '', placeholder: { en: 'Run id' }, limit: 64, shortcuts: [] as string[] },
+            ? {
+                  name: { en: 'Catalog' },
+                  required: true,
+                  type: 'select' as const,
+                  def: applied[0]!.runId,
+                  values: Object.fromEntries(applied.map((a) => [a.runId, { en: `${a.runId}, ${a.songs} songs` }])),
+              }
+            : {
+                  name: { en: 'Catalog' },
+                  required: true,
+                  type: 'text' as const,
+                  def: '',
+                  placeholder: { en: 'Run id' },
+                  limit: 64,
+                  shortcuts: [] as string[],
+              },
     },
 })
 
@@ -55,7 +79,13 @@ export const ADMIN_ACTIONS = {
         },
         requireConfirmation: true,
         options: {
-            mode: { name: { en: 'Then' }, required: false, type: 'select', def: 'build', values: { build: { en: 'Build only (review)' }, apply: { en: 'Build and apply' } } },
+            mode: {
+                name: { en: 'Then' },
+                required: false,
+                type: 'select',
+                def: 'build',
+                values: { build: { en: 'Build only (review)' }, apply: { en: 'Build and apply' } },
+            },
         },
     },
     applyStaged: {
@@ -107,7 +137,9 @@ export const LEVEL_ACTIONS = {
             ja: 'このレベルのランキングを記録ごとアーカイブします。以降のプレイは新しいランキングに入ります。',
         },
         requireConfirmation: true,
-        options: { reason: { name: '#REASON', required: false, type: 'textArea', def: '', placeholder: '#REASON', limit: 500, shortcuts: [] } },
+        options: {
+            reason: { name: '#REASON', required: false, type: 'textArea', def: '', placeholder: '#REASON', limit: 500, shortcuts: [] },
+        },
     },
     reingest: {
         title: { en: 'Re-ingest song', ja: '楽曲を再取り込み' },
@@ -142,7 +174,11 @@ export const allowed = async (deps: SonolusAdminDeps, session: string | undefine
 
 export const describeMaintenance = (s: MaintenanceStatus) =>
     [
-        s.running ? `Running since ${s.startedAt} (${s.trigger}), now: ${s.step}` : s.finishedAt ? `Last run ${s.ok ? 'finished' : 'FAILED'} ${s.finishedAt} (${s.trigger})` : 'Not run since the server started',
+        s.running
+            ? `Running since ${s.startedAt} (${s.trigger}), now: ${s.step}`
+            : s.finishedAt
+              ? `Last run ${s.ok ? 'finished' : 'FAILED'} ${s.finishedAt} (${s.trigger})`
+              : 'Not run since the server started',
         s.error ? `Error: ${s.error}` : undefined,
         ...s.summary,
         s.nextRun ? `Next scheduled run: ${s.nextRun}` : 'No schedule (admin.maintenanceSchedule)',
@@ -179,5 +215,7 @@ export const catalogLines = (
               ...staged.guards.map((g) => `${g.failed ? 'FAILED' : 'passed'} ${g.name}: ${g.detail}`),
           ]
         : ['Nothing staged.']),
-    ...(applied.length ? ['', 'Applied catalogs (latest first):', ...applied.map((a) => `${a.runId}, ${a.songs} songs, applied ${a.appliedAt}`)] : []),
+    ...(applied.length
+        ? ['', 'Applied catalogs (latest first):', ...applied.map((a) => `${a.runId}, ${a.songs} songs, applied ${a.appliedAt}`)]
+        : []),
 ]

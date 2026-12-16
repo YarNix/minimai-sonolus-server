@@ -13,7 +13,13 @@ export type Moderated = { playerId: string; leaderboardId: number }
  * grade or DX score, those are worked out again from the best's own play and the other live replays.
  */
 const deleteIn = async (tx: Queryable, d: { id: number; by: string; reason?: string; at?: Date }): Promise<Moderated | undefined> => {
-    const rows = await tx.query<{ player_id: string; leaderboard_id: string | number; accepted: boolean; grade: string | null; dx_score: number | null }>(
+    const rows = await tx.query<{
+        player_id: string
+        leaderboard_id: string | number
+        accepted: boolean
+        grade: string | null
+        dx_score: number | null
+    }>(
         `update replays set deleted_at = $2, deleted_by = $3, delete_reason = $4 where id = $1 and deleted_at is null
          returning player_id, leaderboard_id, accepted, grade, dx_score`,
         [d.id, (d.at ?? new Date()).toISOString(), d.by, d.reason ?? null],
@@ -47,17 +53,25 @@ const deleteIn = async (tx: Queryable, d: { id: number; by: string; reason?: str
     const grades = [best.grade, ...others.map((o) => o.grade)]
     const topGrade = setGrade ? grades.reduce((a, g) => (gradeRank(g) < gradeRank(a) ? g : a)) : best.top_grade
     const topDx = setDx ? Math.max(best.dx_score, ...others.map((o) => o.dx_score)) : best.top_dx_score
-    await tx.query('update best_scores set top_grade = $3, top_dx_score = $4 where player_id = $1 and leaderboard_id = $2', [...params, topGrade, topDx])
+    await tx.query('update best_scores set top_grade = $3, top_dx_score = $4 where player_id = $1 and leaderboard_id = $2', [
+        ...params,
+        topGrade,
+        topDx,
+    ])
     return moderated
 }
 
 /** Deletes a replay (see `deleteIn`); undefined when there is no such replay or it is deleted already. */
-export const deleteReplay = (db: Database, d: { id: number; by: string; reason?: string; at?: Date }) => db.transaction((tx) => deleteIn(tx, d))
+export const deleteReplay = (db: Database, d: { id: number; by: string; reason?: string; at?: Date }) =>
+    db.transaction((tx) => deleteIn(tx, d))
 
 /** Deletes every live replay of a player, as a ban with Delete Replay does. Returns how many. */
 export const deletePlayerReplays = (db: Database, d: { playerId: string; by: string; reason?: string; at?: Date }) =>
     db.transaction(async (tx) => {
-        const ids = await tx.query<{ id: string | number }>('select id from replays where player_id = $1 and deleted_at is null order by id', [d.playerId])
+        const ids = await tx.query<{ id: string | number }>(
+            'select id from replays where player_id = $1 and deleted_at is null order by id',
+            [d.playerId],
+        )
         for (const { id } of ids) await deleteIn(tx, { id: Number(id), by: d.by, reason: d.reason, at: d.at })
         return ids.length
     })
@@ -131,4 +145,9 @@ export const recordsWithoutReplay = async (db: Queryable, playerId: string) =>
 
 /** Removes a player's record on a board when it has no replay (one with a replay goes by deleting the replay). No restore. */
 export const removeRecord = async (db: Queryable, playerId: string, boardId: number) =>
-    (await db.query('delete from best_scores where player_id = $1 and leaderboard_id = $2 and replay_id is null returning 1', [playerId, boardId])).length > 0
+    (
+        await db.query('delete from best_scores where player_id = $1 and leaderboard_id = $2 and replay_id is null returning 1', [
+            playerId,
+            boardId,
+        ])
+    ).length > 0

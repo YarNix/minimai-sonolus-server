@@ -18,7 +18,10 @@ describe('matchSheets on real rows', () => {
     it('tells the standard and DX versions of one songId apart', () => {
         assert.equal(match('君の知らない物語').type, 'std')
         assert.equal(match('君の知らない物語 [DX]').type, 'dx')
-        assert.deepEqual(match('君の知らない物語 [DX]').sheets.map((s) => s?.level), ['3', '6', '8', '12'])
+        assert.deepEqual(
+            match('君の知らない物語 [DX]').sheets.map((s) => s?.level),
+            ['3', '6', '8', '12'],
+        )
     })
 
     it('keeps the type when the levels were re-rated since the chart was converted', () => {
@@ -36,7 +39,9 @@ describe('matchSheets on real rows', () => {
     })
 
     it('carries internal levels', () => {
-        const values = rows.flatMap((r) => matchSheets(r.levels, r.title, zetaraku.song(r.zetarakuId)!).sheets.map((s) => s?.internalLevelValue))
+        const values = rows.flatMap((r) =>
+            matchSheets(r.levels, r.title, zetaraku.song(r.zetarakuId)!).sheets.map((s) => s?.internalLevelValue),
+        )
         assert.ok(values.some((v) => v !== undefined && !Number.isInteger(v)))
     })
 

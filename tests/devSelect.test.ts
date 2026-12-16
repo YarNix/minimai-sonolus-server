@@ -27,7 +27,10 @@ describe('dev-songs.txt', async () => {
     })
     it('selects them in file order, including both versions of a shared zetarakuId', () => {
         const selected = selectSongs(rows, wanted)
-        assert.deepEqual(selected.map((r) => r.title), wanted.map((w) => w.title))
+        assert.deepEqual(
+            selected.map((r) => r.title),
+            wanted.map((w) => w.title),
+        )
         assert.equal(selected.filter((r) => r.zetarakuId === '君の知らない物語').length, 2)
     })
     it('says which entries are missing', () => assert.throws(() => selectSongs(rows, [{ zetarakuId: 'x', title: 'y' }]), /x \/ y/))

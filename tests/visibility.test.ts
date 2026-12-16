@@ -16,7 +16,19 @@ import { createApp } from '../src/sonolus/server.js'
 import { copyPack, ingestSample } from './support.js'
 
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 const sample = await ingestSample()
 /** The sample catalog with one level that doesn't build. */
@@ -59,7 +71,13 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(['a'.repeat(64)]), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: (l) => logged.push(l) },
+            admin: {
+                sessions,
+                adminIds: new Set(['a'.repeat(64)]),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: (l) => logged.push(l),
+            },
             hiddenSongs: await hiddenSongs(db),
         })
         const server = app.listen(0)
@@ -68,9 +86,10 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
     })
     after(async () => (close(), await db.close()))
 
-    const request = (path: string, session?: string) => fetch(`${base()}${path}`, { headers: session ? { 'sonolus-session': session } : {} })
+    const request = (path: string, session?: string) =>
+        fetch(`${base()}${path}`, { headers: session ? { 'sonolus-session': session } : {} })
     const status = async (path: string, session?: string) => (await request(path, session)).status
-    const json = async <T,>(path: string, session?: string) => (await (await request(path, session)).json()) as T
+    const json = async <T>(path: string, session?: string) => (await (await request(path, session)).json()) as T
     const act = (level: string, type: string, session?: string) =>
         fetch(`${base()}/sonolus/levels/${level}/submit`, {
             method: 'POST',
@@ -80,11 +99,14 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
     const names = (list: { items: Tagged[] }) => list.items.map((i) => i.name)
     const tagsOf = (item: Tagged) => item.tags.map((t) => t.title).filter((t) => /Hidden|Unbuildable|Notes Diff/.test(t))
     /** The levels the #MISCELLANEOUS search lists for these kinds (none: every kind). */
-    const problems = (kinds: string[], session?: string) => json<List>(`/sonolus/levels/list?type=problems${kinds.length ? `&kind=${kinds.join(',')}` : ''}`, session)
+    const problems = (kinds: string[], session?: string) =>
+        json<List>(`/sonolus/levels/list?type=problems${kinds.length ? `&kind=${kinds.join(',')}` : ''}`, session)
     const allLevels = async (session?: string) => {
-        const first = (await json<List>('/sonolus/levels/list?type=search&sort=title', session))
+        const first = await json<List>('/sonolus/levels/list?type=search&sort=title', session)
         const rest = await Promise.all(
-            Array.from({ length: first.pageCount - 1 }, (_, i) => json<List>(`/sonolus/levels/list?type=search&sort=title&page=${i + 1}`, session)),
+            Array.from({ length: first.pageCount - 1 }, (_, i) =>
+                json<List>(`/sonolus/levels/list?type=search&sort=title&page=${i + 1}`, session),
+            ),
         )
         return [first, ...rest].flatMap(names)
     }
@@ -95,7 +117,17 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
                 method: 'POST',
                 headers: { 'sonolus-session': session, 'content-type': 'application/json' },
                 body: JSON.stringify({
-                    replay: { name: 'local-1', version: 1, title: '', subtitle: '', author: '', tags: [], level, data: { hash: 'a'.repeat(40), url: '' }, configuration: { hash: 'b'.repeat(40), url: '' } },
+                    replay: {
+                        name: 'local-1',
+                        version: 1,
+                        title: '',
+                        subtitle: '',
+                        author: '',
+                        tags: [],
+                        level,
+                        data: { hash: 'a'.repeat(40), url: '' },
+                        configuration: { hash: 'b'.repeat(40), url: '' },
+                    },
                     values: 'type=replay',
                 }),
             })
@@ -106,13 +138,26 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
             const levelForms = (await json<List>('/sonolus/levels/info', session)).searches
             const misc = levelForms.find((s) => s.type === 'problems')!
             assert.equal(misc.title, '#MISCELLANEOUS')
-            assert.deepEqual(misc.options.map((o) => [o.query, o.type, o.values?.map((v) => v.name)]), [['kind', 'multi', ['hidden', 'unbuildable', 'notesDiff']]])
-            assert.equal(levelForms.some((s) => s.type === 'hidden'), false, 'levels: no separate Hidden search')
+            assert.deepEqual(
+                misc.options.map((o) => [o.query, o.type, o.values?.map((v) => v.name)]),
+                [['kind', 'multi', ['hidden', 'unbuildable', 'notesDiff']]],
+            )
+            assert.equal(
+                levelForms.some((s) => s.type === 'hidden'),
+                false,
+                'levels: no separate Hidden search',
+            )
             assert.ok((await json<List>('/sonolus/playlists/info', session)).searches.some((s) => s.type === 'hidden'))
         }
         for (const session of [player, undefined]) {
-            assert.equal((await json<List>('/sonolus/levels/info', session)).searches.some((s) => s.type === 'problems'), false)
-            assert.equal((await json<List>('/sonolus/playlists/info', session)).searches.some((s) => s.type === 'hidden'), false)
+            assert.equal(
+                (await json<List>('/sonolus/levels/info', session)).searches.some((s) => s.type === 'problems'),
+                false,
+            )
+            assert.equal(
+                (await json<List>('/sonolus/playlists/info', session)).searches.some((s) => s.type === 'hidden'),
+                false,
+            )
         }
     })
     it('lists the levels with each problem, tagged, and nothing for anyone else asking by hand', async () => {
@@ -152,9 +197,12 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
         assert.equal(await act(level, 'hide'), 401, 'signed out: sign in')
         assert.equal(await act(level, 'hide', player), 404)
         assert.equal(await act(level, 'delete', admin), 400)
-        const details = (await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, player))
+        const details = await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, player)
         assert.deepEqual(details.actions, [], 'no actions for a player')
-        assert.deepEqual((await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, admin)).actions.map((a) => a.type), ['hide', 'edit', 'reingest'])
+        assert.deepEqual(
+            (await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, admin)).actions.map((a) => a.type),
+            ['hide', 'edit', 'reingest'],
+        )
     })
     it('hides every level of a song: gone from lists, search and details, plays refused; admins find it tagged', async () => {
         const level = plain.charts[0]!.name
@@ -166,19 +214,25 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
 
         const left = await allLevels(player)
         assert.equal(left.length, listed.length - plain.charts.length)
-        assert.equal(plain.charts.some((c) => left.includes(c.name)), false)
+        assert.equal(
+            plain.charts.some((c) => left.includes(c.name)),
+            false,
+        )
         assert.equal((await json<List>(`/sonolus/levels/list?type=search&keywords=Plain`, player)).items.length, 0, 'not searchable')
-        assert.equal((await status(`/sonolus/levels/${level}`, player)), 404)
-        assert.equal((await status(`/sonolus/playlists/${plain.songKey}`, player)), 404)
+        assert.equal(await status(`/sonolus/levels/${level}`, player), 404)
+        assert.equal(await status(`/sonolus/playlists/${plain.songKey}`, player), 404)
         assert.equal(await submitPlay(item, player), 400, 'a play is refused')
 
         const hiddenLevels = await problems(['hidden'], admin)
         assert.deepEqual(names(hiddenLevels).sort(), plain.charts.map((c) => c.name).sort())
         const tagged = hiddenLevels.items.find((i) => i.name === level)!
         assert.deepEqual(tagsOf(tagged), ['Hidden'])
-        const details = (await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, admin))
-        assert.deepEqual(details.actions.map((a) => a.type), ['show', 'edit'])
-        assert.equal((await status(`/sonolus/playlists/${plain.songKey}`, admin)), 200)
+        const details = await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, admin)
+        assert.deepEqual(
+            details.actions.map((a) => a.type),
+            ['show', 'edit'],
+        )
+        assert.equal(await status(`/sonolus/playlists/${plain.songKey}`, admin), 200)
         assert.deepEqual([...(await hiddenSongs(db))], [plain.songKey], 'kept in the database')
     })
     it('shows it again', async () => {
@@ -186,7 +240,7 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
         const item = (await json<{ item: LevelItem }>(`/sonolus/levels/${level}`, admin)).item
         assert.equal(await act(level, 'show', admin), 200)
         assert.ok((await allLevels(player)).includes(level))
-        assert.equal((await status(`/sonolus/levels/${level}`, player)), 200)
+        assert.equal(await status(`/sonolus/levels/${level}`, player), 200)
         assert.equal(await submitPlay(item, player), 200, 'plays are taken again')
         assert.deepEqual(names(await problems(['hidden'], admin)), [])
         assert.equal((await hiddenSongs(db)).size, 0)

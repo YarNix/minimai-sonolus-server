@@ -55,7 +55,8 @@ export const evictReplays = async (deps: RetentionDeps, playerId?: string) => {
  */
 export const runCleanup = async (deps: RetentionDeps) => {
     const purged = await purgeDeletedReplays(deps.db, deps.retention.maxAgeDays)
-    if (purged > 0) await deps.activity?.write({ actor: 'server', kind: 'replay.purge', title: `${purged} deleted replays purged`, detail: { purged } })
+    if (purged > 0)
+        await deps.activity?.write({ actor: 'server', kind: 'replay.purge', title: `${purged} deleted replays purged`, detail: { purged } })
     const replays = await evictReplays(deps)
     if (deps.activity) await trimActivity(deps.db)
     const sessions = Number(await deleteExpiredSessions(deps.db))
@@ -67,7 +68,9 @@ export const runCleanup = async (deps: RetentionDeps) => {
     deps.log?.(
         `cleanup: ${replays} replays, ${purged} deleted replays, ${sessions} expired sessions, ${pending} stale pending uploads deleted; ` +
             `${files.stamped} files no longer referenced, ${files.deleted} deleted after ${FILE_GRACE_DAYS} days` +
-            (local ? `; ${local.deleted} local copies of bucket files deleted${local.unconfirmed ? `, ${local.unconfirmed} kept (not in the bucket as stored)` : ''}` : '') +
+            (local
+                ? `; ${local.deleted} local copies of bucket files deleted${local.unconfirmed ? `, ${local.unconfirmed} kept (not in the bucket as stored)` : ''}`
+                : '') +
             (sources ? `; Drive downloads deleted: ${sources.tracks} tracks, ${sources.covers} covers, ${sources.unused} unused` : ''),
     )
     return { replays, purged, sessions, pending, files, ...(local ? { local } : {}), ...(sources ? { sources } : {}) }
@@ -78,7 +81,9 @@ const DAY = 24 * 60 * 60_000
 /** Runs the cleanup a minute after start, then daily. Returns a stop function. */
 export const scheduleCleanup = (deps: RetentionDeps, { firstMs = 60_000, everyMs = DAY } = {}) => {
     const run = () =>
-        void runCleanup(deps).catch((error: unknown) => deps.log?.(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`))
+        void runCleanup(deps).catch((error: unknown) =>
+            deps.log?.(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`),
+        )
     const first = setTimeout(run, firstMs)
     const daily = setInterval(run, everyMs)
     first.unref()

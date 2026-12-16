@@ -13,15 +13,17 @@ import { MemoryStore } from './storage/memoryStore.js'
 import type { ObjectStore } from './storage/objectStore.js'
 import { type S3Config, S3Store } from './storage/s3Store.js'
 
-export type StorageConfig =
-    | { kind: 'disk'; dir: string }
-    | { kind: 'memory' }
-    | { kind: 's3'; s3: S3Config; ensureBucket: boolean }
+export type StorageConfig = { kind: 'disk'; dir: string } | { kind: 'memory' } | { kind: 's3'; s3: S3Config; ensureBucket: boolean }
 
 /** The engine's default skin, background, effect and particle: item names from the packs. */
 export type EngineDefaults = { skin: string; background: string; effect: string; particle: string }
 
-export const DEFAULT_ENGINE: EngineDefaults = { skin: 'minimai-flat', background: 'black', effect: 'minimai-flat', particle: 'minimai-flat' }
+export const DEFAULT_ENGINE: EngineDefaults = {
+    skin: 'minimai-flat',
+    background: 'black',
+    effect: 'minimai-flat',
+    particle: 'minimai-flat',
+}
 
 /** What browsers get at `/`: our build of sonolus-server-web, or a redirect to open.sonolus.com. */
 export type ShareConfig = { mode: 'spa'; publicPath: string } | { mode: 'redirect'; root: string }
@@ -93,7 +95,12 @@ export const configSchema = Type.Object(
             Type.Object(
                 {
                     packPath: Opt(Type.String()),
-                    engine: Opt(Type.Object({ skin: Type.String(), background: Type.String(), effect: Type.String(), particle: Type.String() }, strict)),
+                    engine: Opt(
+                        Type.Object(
+                            { skin: Type.String(), background: Type.String(), effect: Type.String(), particle: Type.String() },
+                            strict,
+                        ),
+                    ),
                 },
                 strict,
             ),
@@ -140,7 +147,12 @@ export const configSchema = Type.Object(
         publicBucket: Opt(Type.Object({ ...s3Keys, publicUrl: Type.String() }, strict)),
         database: Opt(Type.Object({ url: Opt(Type.String()), caFile: Opt(Type.String()) }, strict)),
         resultValidation: Opt(Type.Union([Type.Literal('log'), Type.Literal('enforce')])),
-        limits: Opt(Type.Object({ databaseMb: Opt(Type.Number({ exclusiveMinimum: 0 })), bucketGb: Opt(Type.Number({ exclusiveMinimum: 0 })) }, strict)),
+        limits: Opt(
+            Type.Object(
+                { databaseMb: Opt(Type.Number({ exclusiveMinimum: 0 })), bucketGb: Opt(Type.Number({ exclusiveMinimum: 0 })) },
+                strict,
+            ),
+        ),
     },
     strict,
 )
@@ -170,7 +182,12 @@ export const parseConfigFile = (raw: unknown): ConfigFile => {
         // missing keys (sonolusShare) already says what is wrong without its other branches' literals.
         if (message === 'must match a schema in anyOf' || message === 'must not have additional properties') continue
         if (message === 'must be equal to constant') {
-            const others = errors.some((e) => e.message !== 'must be equal to constant' && e.message !== 'must match a schema in anyOf' && e.instancePath === parent(path))
+            const others = errors.some(
+                (e) =>
+                    e.message !== 'must be equal to constant' &&
+                    e.message !== 'must match a schema in anyOf' &&
+                    e.instancePath === parent(path),
+            )
             if (!others) problems.add(`${path} is not one of its values`)
             continue
         }
@@ -257,7 +274,7 @@ export const createPublicBucket = (config: Config): Bucket | undefined =>
     config.publicBucket && { store: new S3Store(config.publicBucket.s3), publicUrl: config.publicBucket.publicUrl }
 
 /** The folder a `folder:<dir>` source reads (`fixture:<dir>` is the same), or undefined for Drive. */
-const folderOf = (source: string) => /^(folder|fixture):/.exec(source) ? source.slice(source.indexOf(':') + 1) : undefined
+const folderOf = (source: string) => (/^(folder|fixture):/.exec(source) ? source.slice(source.indexOf(':') + 1) : undefined)
 
 /**
  * `drive.source`: `folder:<dir>` reads the songs from a folder on disk (`fixture:<dir>`, as the tests' config has, is
@@ -270,5 +287,7 @@ export const createDrive = (config: Config): DriveSource & DriveTree => {
     if (folder !== undefined) return new FolderDriveSource(resolve(folder))
     if (config.drive === 'api' && !config.googleApiKey) throw new Error('drive.source "api" needs drive.googleApiKey')
     const api = config.googleApiKey && config.drive !== 'http'
-    return new ResilientDriveSource(api ? new ApiDriveSource(config.googleApiKey!, undefined, undefined, new HttpDriveSource()) : new HttpDriveSource())
+    return new ResilientDriveSource(
+        api ? new ApiDriveSource(config.googleApiKey!, undefined, undefined, new HttpDriveSource()) : new HttpDriveSource(),
+    )
 }

@@ -40,7 +40,8 @@ export const diffVersions = (before: ReadonlyMap<string, ChartVersion | undefine
         const earlier = before.get(chart.name)
         if (!earlier) diff.noEarlierHash++
         else if (earlier.notesHash !== after.notesHash) diff.changes.push({ name: chart.name, reason: 'notes', before: earlier, after })
-        else if (earlier.rules !== undefined && earlier.rules !== after.rules) diff.changes.push({ name: chart.name, reason: 'rules', before: earlier, after })
+        else if (earlier.rules !== undefined && earlier.rules !== after.rules)
+            diff.changes.push({ name: chart.name, reason: 'rules', before: earlier, after })
         else if (earlier.contentHash !== after.contentHash) diff.contentOnly.push(chart.name)
         else diff.unchanged++
     }

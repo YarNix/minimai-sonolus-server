@@ -59,7 +59,9 @@ export const POST_SEARCHES = {
                 name: '#CATEGORY',
                 required: false,
                 type: 'multi' as const,
-                values: Object.fromEntries((Object.keys(ACTIVITY_GROUPS) as ActivityGroup[]).map((g) => [g, { title: GROUP_TITLES[g], def: false }])),
+                values: Object.fromEntries(
+                    (Object.keys(ACTIVITY_GROUPS) as ActivityGroup[]).map((g) => [g, { title: GROUP_TITLES[g], def: false }]),
+                ),
             },
             who: text('#USER', '', false, 64),
             failed: toggle(localized({ en: 'Failed only', ja: '失敗のみ' })),
@@ -71,9 +73,16 @@ export const POST_SEARCHES = {
 const editForm = (title = '', body = '') => ({
     title: '#EDIT',
     icon: 'edit' as const,
-    description: { en: 'A blank field keeps what the post has. Mark as new makes it unread for everyone again.', ja: '空欄の項目は変更されません。「新着にする」で全員の未読に戻ります。' },
+    description: {
+        en: 'A blank field keeps what the post has. Mark as new makes it unread for everyone again.',
+        ja: '空欄の項目は変更されません。「新着にする」で全員の未読に戻ります。',
+    },
     requireConfirmation: false,
-    options: { title: text('#TITLE', title), body: textArea('#CONTENT', body), markAsNew: toggle(localized({ en: 'Mark as new', ja: '新着にする' })) },
+    options: {
+        title: text('#TITLE', title),
+        body: textArea('#CONTENT', body),
+        markAsNew: toggle(localized({ en: 'Mark as new', ja: '新着にする' })),
+    },
 })
 
 /** A post's actions, for those who may write posts. */
@@ -156,7 +165,11 @@ const toActivityModel = (r: ActivityRow): PostItemModel => ({
     author: r.actorName ?? ACTOR_NAMES[r.actorKind] ?? r.actorKind,
     tags: [
         { title: literal(r.kind) },
-        ...(r.finishedAt === undefined ? [{ title: RUNNING, icon: 'clock' as const }] : r.ok === false ? [{ title: FAILED, icon: 'xMark' as const }] : []),
+        ...(r.finishedAt === undefined
+            ? [{ title: RUNNING, icon: 'clock' as const }]
+            : r.ok === false
+              ? [{ title: FAILED, icon: 'xMark' as const }]
+              : []),
     ],
 })
 
@@ -173,10 +186,13 @@ const activityDescription = (r: ActivityRow) => {
 
 /** The markers the multi option sends, chosen ones only. */
 const chosen = (value: unknown) =>
-    value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).flatMap(([name, on]) => (on === true ? [name] : [])) : []
+    value && typeof value === 'object'
+        ? Object.entries(value as Record<string, unknown>).flatMap(([name, on]) => (on === true ? [name] : []))
+        : []
 
 /** The read mark a signed-in player's session carries; none from a store without a database. */
-const markOf = (user: SessionUser | undefined) => (user?.firstSeen ? { firstSeen: user.firstSeen, ...(user.lastReadPostAt ? { lastReadPostAt: user.lastReadPostAt } : {}) } : undefined)
+const markOf = (user: SessionUser | undefined) =>
+    user?.firstSeen ? { firstSeen: user.firstSeen, ...(user.lastReadPostAt ? { lastReadPostAt: user.lastReadPostAt } : {}) } : undefined
 
 export const installPosts = (group: PostGroup, deps: PostsDeps) => {
     const { db } = deps
@@ -209,8 +225,18 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             const kinds = visibleKinds(user)
             const rows = await listActivity(db!, { ...(kinds ? { kinds } : {}), limit: LOG_SECTION_SIZE })
             return {
-                description: localized({ en: 'What admins, moderators and the server did, newest first.', ja: '管理者・モデレーター・サーバーの操作履歴（新しい順）。' }),
-                sections: [{ title: '#NEWEST', itemType: 'post', items: rows.map(toActivityModel), search: { value: { type: 'activity', rawOptions: {} } } }],
+                description: localized({
+                    en: 'What admins, moderators and the server did, newest first.',
+                    ja: '管理者・モデレーター・サーバーの操作履歴（新しい順）。',
+                }),
+                sections: [
+                    {
+                        title: '#NEWEST',
+                        itemType: 'post',
+                        items: rows.map(toActivityModel),
+                        search: { value: { type: 'activity', rawOptions: {} } },
+                    },
+                ],
             }
         },
     }
@@ -222,7 +248,12 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
         const pinned = posts.filter((p) => p.pinnedAt).sort((a, b) => b.pinnedAt!.getTime() - a.pinnedAt!.getTime())
         const unread = unreadFor(user)
         const newest = posts.filter((p) => !p.pinnedAt).slice(0, NEWEST_SIZE)
-        const section = (title: string, items: Post[], icon?: 'pin' | 'bell') => ({ title, ...(icon ? { icon } : {}), itemType: 'post' as const, items: items.map(toPostModel) })
+        const section = (title: string, items: Post[], icon?: 'pin' | 'bell') => ({
+            title,
+            ...(icon ? { icon } : {}),
+            itemType: 'post' as const,
+            items: items.map(toPostModel),
+        })
         const admin = user ? specials.filter((s) => s.allowed(user)).map((s) => s.item()) : []
         return {
             ...(db && deps.may(user, 'posts.write') ? { creates: { post: true } } : {}),
@@ -247,14 +278,25 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             const picked = groups.length ? groups.flatMap((g) => ACTIVITY_GROUPS[g] as readonly string[]) : undefined
             const kinds = picked && visible ? picked.filter((k) => visible.includes(k)) : (picked ?? visible)
             const who = typeof search.options.who === 'string' ? search.options.who.trim() : ''
-            const filter = { ...(kinds ? { kinds } : {}), ...(who ? { actor: who } : {}), ...(search.options.failed === true ? { failedOnly: true } : {}) }
-            const [rows, count] = await Promise.all([listActivity(db!, { ...filter, limit: PER_PAGE, offset: page * PER_PAGE }), countActivity(db!, filter)])
+            const filter = {
+                ...(kinds ? { kinds } : {}),
+                ...(who ? { actor: who } : {}),
+                ...(search.options.failed === true ? { failedOnly: true } : {}),
+            }
+            const [rows, count] = await Promise.all([
+                listActivity(db!, { ...filter, limit: PER_PAGE, offset: page * PER_PAGE }),
+                countActivity(db!, filter),
+            ])
             return { searches, pageCount: pageCount(count), items: rows.map(toActivityModel) }
         }
         const raw = search.type === 'quick' ? search.options.keywords : undefined
         const words = (typeof raw === 'string' ? raw : '').toLowerCase().split(/\s+/).filter(Boolean)
         const found = posts.filter((p) => words.every((w) => `${p.title}\n${p.body}`.toLowerCase().includes(w)))
-        return { searches: {}, pageCount: pageCount(found.length), items: found.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(toPostModel) }
+        return {
+            searches: {},
+            pageCount: pageCount(found.length),
+            items: found.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(toPostModel),
+        }
     }
 
     group.detailsHandler = async ({ session, itemName }) => {
@@ -267,7 +309,14 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             // The details first: an item may show what they found (the status post's tag).
             const more = (await special.details?.(user)) ?? {}
             const item = special.item()
-            return { item, description: more.description ?? item.description, actions: more.actions ?? {}, hasCommunity: false, leaderboards: [], sections: more.sections ?? [] }
+            return {
+                item,
+                description: more.description ?? item.description,
+                actions: more.actions ?? {},
+                hasCommunity: false,
+                leaderboards: [],
+                sections: more.sections ?? [],
+            }
         }
         const activityId = idOf('log', itemName)
         if (activityId !== undefined) {
@@ -275,14 +324,24 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             const visible = visibleKinds(user)
             const row = visible?.length === 0 ? undefined : await activityById(db!, activityId)
             if (!row || (visible && !visible.includes(row.kind))) return 404
-            return { item: toActivityModel(row), description: activityDescription(row), actions: {}, hasCommunity: false, leaderboards: [], sections: [] }
+            return {
+                item: toActivityModel(row),
+                description: activityDescription(row),
+                actions: {},
+                hasCommunity: false,
+                leaderboards: [],
+                sections: [],
+            }
         }
         const post = postOf(itemName)
         if (!post) return 404
         const user = await userOf(session)
         // Reading it moves the player's mark up to it (never back).
-        if (db && user?.firstSeen && !(user.lastReadPostAt && user.lastReadPostAt >= post.publishedAt)) await markRead(db, user.id, post.publishedAt)
-        const actions = deps.may(user, 'posts.write') ? { edit: editForm(post.title, post.body), ...(post.pinnedAt ? { unpin: true } : { pin: true }), delete: true } : {}
+        if (db && user?.firstSeen && !(user.lastReadPostAt && user.lastReadPostAt >= post.publishedAt))
+            await markRead(db, user.id, post.publishedAt)
+        const actions = deps.may(user, 'posts.write')
+            ? { edit: editForm(post.title, post.body), ...(post.pinnedAt ? { unpin: true } : { pin: true }), delete: true }
+            : {}
         return { item: toPostModel(post), description: post.body, actions, hasCommunity: false, leaderboards: [], sections: [] }
     }
 
@@ -323,7 +382,11 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             await deletePost(db, post.id)
             await reload()
             const reason = typeof value.options.reason === 'string' ? value.options.reason.trim() : ''
-            note('post.delete', `${who} deleted ${itemName}: ${post.title}`, { title: post.title, body: post.body, ...(reason ? { reason } : {}) })
+            note('post.delete', `${who} deleted ${itemName}: ${post.title}`, {
+                title: post.title,
+                body: post.body,
+                ...(reason ? { reason } : {}),
+            })
             return { ...done, shouldRemoveItem: true }
         }
         if (value.type === 'edit') {
@@ -352,6 +415,7 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             return { type: 'post' as const, title: '#POST', icon: 'post' as const, ...(unread ? { badgeCount: unread } : {}) }
         },
         /** The #LOG button, for those who may read the log. */
-        logButton: (user: SessionUser | undefined) => (readsLog(user) ? { type: 'post' as const, title: '#LOG', icon: 'book' as const, itemName: LOG_POST } : undefined),
+        logButton: (user: SessionUser | undefined) =>
+            readsLog(user) ? { type: 'post' as const, title: '#LOG', icon: 'book' as const, itemName: LOG_POST } : undefined,
     }
 }

@@ -36,14 +36,28 @@ export const derivedPreviewKey = (bgmKey: string, demoSeek: number) => hashOf(['
 /** A background made from an admin's cover upload (`coverKey`, the upload's key); it goes with the upload. */
 export const derivedBackgroundKey = (coverKey: string) => hashOf(['background', coverKey, RECIPES.background])
 
-const dataInputs = (song: Song, chart: Chart): KeyInputs => ['data', song.files.maidata.id, song.files.maidata.modified, chart.inote, RECIPES.converter]
+const dataInputs = (song: Song, chart: Chart): KeyInputs => [
+    'data',
+    song.files.maidata.id,
+    song.files.maidata.modified,
+    chart.inote,
+    RECIPES.converter,
+]
 
 const bgmInputs = (song: Song): KeyInputs => ['bgm', song.files.track.id, song.files.track.modified, RECIPES.audio]
 
 const previewInputs = (song: Song): KeyInputs | undefined =>
     song.demoSeek === undefined
         ? undefined
-        : ['preview', song.files.track.id, song.files.track.modified, song.files.maidata.id, song.files.maidata.modified, song.demoSeek, RECIPES.preview]
+        : [
+              'preview',
+              song.files.track.id,
+              song.files.track.modified,
+              song.files.maidata.id,
+              song.files.maidata.modified,
+              song.demoSeek,
+              RECIPES.preview,
+          ]
 
 const coverInputs = (song: Song): KeyInputs | undefined =>
     song.files.cover && ['cover', song.files.cover.id, song.files.cover.modified, RECIPES.thumbnail]

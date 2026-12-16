@@ -70,7 +70,10 @@ export const deleteReplays = async (db: Queryable, ids: number[]) => {
  * runs `deleteObjects` on them in the same transaction: a failure there keeps the rows for the next run. The upload
  * that stores replay files takes the same lock, so a file it is about to reuse can't go in between.
  */
-export const deleteUnusedReplayFiles = async (db: Database, deleteObjects: (rows: { kind: string; key: string; resc_object: string | null }[]) => Promise<void>) =>
+export const deleteUnusedReplayFiles = async (
+    db: Database,
+    deleteObjects: (rows: { kind: string; key: string; resc_object: string | null }[]) => Promise<void>,
+) =>
     db.transaction(async (tx) => {
         await tx.query(`select pg_advisory_xact_lock(${REPLAY_FILES_LOCK})`)
         const rows = await tx.query<{ kind: string; key: string; resc_object: string | null }>(
@@ -87,10 +90,16 @@ export const REPLAY_FILES_LOCK = 727275
 
 /** Sessions past their expiry. Returns how many. */
 export const deleteExpiredSessions = async (db: Queryable) =>
-    (await db.query<{ n: string | number }>('with gone as (delete from sessions where expires_at <= now() returning 1) select count(*) as n from gone'))[0]!.n
+    (
+        await db.query<{ n: string | number }>(
+            'with gone as (delete from sessions where expires_at <= now() returning 1) select count(*) as n from gone',
+        )
+    )[0]!.n
 
 /** Submits never followed by their upload (a pending upload lives an hour). Returns how many. */
 export const deleteStalePending = async (db: Queryable) =>
-    (await db.query<{ n: string | number }>(
-        `with gone as (delete from pending_uploads where created_at < now() - interval '1 hour' returning 1) select count(*) as n from gone`,
-    ))[0]!.n
+    (
+        await db.query<{ n: string | number }>(
+            `with gone as (delete from pending_uploads where created_at < now() - interval '1 hour' returning 1) select count(*) as n from gone`,
+        )
+    )[0]!.n

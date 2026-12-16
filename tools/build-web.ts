@@ -30,7 +30,8 @@ if (!checkout) {
     process.exit(2)
 }
 const config = loadConfig()
-if (config.share.mode !== 'spa') throw new Error('sonolusShare.mode is "redirect": browsers go to open.sonolus.com, there is nothing to build')
+if (config.share.mode !== 'spa')
+    throw new Error('sonolusShare.mode is "redirect": browsers go to open.sonolus.com, there is nothing to build')
 const src = resolve(checkout)
 const out = config.share.publicPath
 const { repo, ref } = options
@@ -42,7 +43,10 @@ const run = (command: string, args: string[], cwd?: string) => {
     const line = [command, ...args.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a))].join(' ')
     console.log(`> ${line}`)
     // npm is npm.cmd on Windows, which only runs through a shell: give the shell one quoted line.
-    const result = process.platform === 'win32' ? spawnSync(line, { cwd, stdio: 'inherit', shell: true }) : spawnSync(command, args, { cwd, stdio: 'inherit' })
+    const result =
+        process.platform === 'win32'
+            ? spawnSync(line, { cwd, stdio: 'inherit', shell: true })
+            : spawnSync(command, args, { cwd, stdio: 'inherit' })
     if (result.error) throw result.error
     if (result.status !== 0) process.exit(result.status ?? 1)
 }
@@ -68,7 +72,12 @@ const env = {
     VITE_OG_IMAGE: `${address}/thumbnail.png`,
     VITE_OG_URL: address,
 }
-writeFileSync(join(src, '.env.local'), Object.entries(env).map(([k, v]) => `${k}=${JSON.stringify(v)}\n`).join(''))
+writeFileSync(
+    join(src, '.env.local'),
+    Object.entries(env)
+        .map(([k, v]) => `${k}=${JSON.stringify(v)}\n`)
+        .join(''),
+)
 
 if (existsSync(icons)) for (const name of readdirSync(icons)) cpSync(join(icons, name), join(src, 'public', name))
 
@@ -78,5 +87,6 @@ run('npm', ['run', 'build'], src)
 
 rmSync(out, { recursive: true, force: true })
 cpSync(join(src, 'dist'), out, { recursive: true })
-if (!existsSync(join(icons, 'thumbnail.png'))) cpSync(fileURLToPath(import.meta.resolve('sonolus-minimai-engine/EngineThumbnail')), join(out, 'thumbnail.png'))
+if (!existsSync(join(icons, 'thumbnail.png')))
+    cpSync(fileURLToPath(import.meta.resolve('sonolus-minimai-engine/EngineThumbnail')), join(out, 'thumbnail.png'))
 console.log(`web UI built into ${out}`)

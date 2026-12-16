@@ -141,7 +141,9 @@ export const matchFolders = (
         const titled = utageByTitle.get(parsed.utage.key) ?? []
         if (titled.length === 1) return { song: titled[0]!, how: 'title' }
         const several = [...new Set([...named, ...titled])]
-        return several.length > 0 ? `several utage entries: ${several.map((s) => s.songId).join(', ')}` : 'no zetaraku utage entry of that title'
+        return several.length > 0
+            ? `several utage entries: ${several.map((s) => s.songId).join(', ')}`
+            : 'no zetaraku utage entry of that title'
     }
 
     const pairs: Pair[] = []
@@ -154,7 +156,8 @@ export const matchFolders = (
         if (overrideKey !== undefined) {
             const song = bySongId.get(overrides[overrideKey]!)
             if (!song) report.staleOverrides.push({ name: overrideKey, reason: `zetaraku has no song ${overrides[overrideKey]}` })
-            else if (typeof auto !== 'string' && auto.song === song) report.staleOverrides.push({ name: overrideKey, reason: 'the matcher pairs it by itself' })
+            else if (typeof auto !== 'string' && auto.song === song)
+                report.staleOverrides.push({ name: overrideKey, reason: 'the matcher pairs it by itself' })
             if (song) pair = { folder, parsed, song, how: 'override' }
         }
         if (!pair && typeof auto !== 'string') pair = { folder, parsed, ...auto }

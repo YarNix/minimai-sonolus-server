@@ -28,8 +28,11 @@ const MANY_NOTES_CHANGES = 20
 export const catalogsDir = (config: Pick<Config, 'catalogPath'>) => join(dirname(config.catalogPath), 'catalogs')
 
 /** Builds the next catalog without applying it. */
-export const buildCatalog = (config: Config, deps: { drive: DriveSource; store: ObjectStore; db?: Database }, options: Omit<IngestOptions, 'apply'>) =>
-    runIngest(config, deps, { ...options, apply: false })
+export const buildCatalog = (
+    config: Config,
+    deps: { drive: DriveSource; store: ObjectStore; db?: Database },
+    options: Omit<IngestOptions, 'apply'>,
+) => runIngest(config, deps, { ...options, apply: false })
 
 export type CatalogDiff = {
     newSongs: string[]
@@ -72,17 +75,20 @@ export const diffCatalog = async (previous: Catalog | undefined, next: Catalog, 
             if (was !== undefined && now !== undefined && was !== now) changed.push(chart.name)
             else if (old.contentHash && chart.contentHash && old.contentHash !== chart.contentHash) dataChanged++
         }
-    const boards = db && changed.length
-        ? await db.query<{ level_name: string; id: string | number; records: string | number }>(
-              `select b.level_name, b.id, (select count(*) from best_scores s where s.leaderboard_id = b.id) as records
+    const boards =
+        db && changed.length
+            ? await db.query<{ level_name: string; id: string | number; records: string | number }>(
+                  `select b.level_name, b.id, (select count(*) from best_scores s where s.leaderboard_id = b.id) as records
                  from leaderboards b where b.level_name = any($1::text[]) and not b.archived`,
-              [changed],
-          )
-        : []
+                  [changed],
+              )
+            : []
     const boardOf = new Map(boards.map((b) => [b.level_name, b]))
     const metadata = next.songs.flatMap((s) => {
         const old = before.get(s.songKey)
-        return old && (old.title !== s.title || old.artist !== s.artist || old.bpm !== s.bpm || old.version !== s.version) ? [s.songKey] : []
+        return old && (old.title !== s.title || old.artist !== s.artist || old.bpm !== s.bpm || old.version !== s.version)
+            ? [s.songKey]
+            : []
     })
     return {
         newSongs: next.songs.filter((s) => !before.has(s.songKey)).map((s) => s.songKey),
@@ -101,26 +107,40 @@ export const diffCatalog = async (previous: Catalog | undefined, next: Catalog, 
 
 export type Guard = { name: string; failed: boolean; detail: string }
 
-const unbuildableCount = (catalog: Catalog | undefined) => (catalog?.songs ?? []).flatMap((s) => s.charts).filter((c) => c.unbuildable).length
+const unbuildableCount = (catalog: Catalog | undefined) =>
+    (catalog?.songs ?? []).flatMap((s) => s.charts).filter((c) => c.unbuildable).length
 
 /**
  * The checks a scheduled update must pass to apply by itself: unbuildable charts don't rise, exact zetaraku matches
  * don't fall, not many levels move to new notes without a new converter (scoring rules), and no board with records is
  * archived. `before` is the notes check of the catalog applied last (none known: that guard passes).
  */
-export const guardsOf = (previous: Catalog | undefined, next: Catalog, diff: CatalogDiff, checks: { before?: NotesCheck; after: NotesCheck }): Guard[] => {
+export const guardsOf = (
+    previous: Catalog | undefined,
+    next: Catalog,
+    diff: CatalogDiff,
+    checks: { before?: NotesCheck; after: NotesCheck },
+): Guard[] => {
     const [wasUnbuildable, isUnbuildable] = [unbuildableCount(previous), unbuildableCount(next)]
     const withRecords = diff.notesChanged.filter((c) => c.records > 0)
     const sameRules = (previous?.scoreRules ?? next.scoreRules) === next.scoreRules
     return [
         // Without a catalog before there is nothing to compare.
-        { name: 'unbuildable charts rising', failed: previous !== undefined && isUnbuildable > wasUnbuildable, detail: `${wasUnbuildable} → ${isUnbuildable}` },
+        {
+            name: 'unbuildable charts rising',
+            failed: previous !== undefined && isUnbuildable > wasUnbuildable,
+            detail: `${wasUnbuildable} → ${isUnbuildable}`,
+        },
         {
             name: 'exact zetaraku matches falling',
             failed: checks.before !== undefined && checks.after.exact < checks.before.exact,
             detail: checks.before ? `${checks.before.exact} → ${checks.after.exact}` : `${checks.after.exact} (none to compare)`,
         },
-        { name: 'many levels on new notes', failed: sameRules && diff.notesChanged.length > MANY_NOTES_CHANGES, detail: `${diff.notesChanged.length} levels` },
+        {
+            name: 'many levels on new notes',
+            failed: sameRules && diff.notesChanged.length > MANY_NOTES_CHANGES,
+            detail: `${diff.notesChanged.length} levels`,
+        },
         {
             name: 'boards with records archived',
             failed: withRecords.length > 0,
@@ -130,12 +150,11 @@ export const guardsOf = (previous: Catalog | undefined, next: Catalog, diff: Cat
 }
 
 /** The diff in a few lines, for the catalog post and the activity log. */
-export const describeCatalogDiff = (d: CatalogDiff) =>
-    [
-        `${d.newSongs.length} new songs, ${d.removedSongs.length} removed; ${d.newLevels} new levels`,
-        `${d.notesChanged.length} levels on new notes (${d.notesChanged.filter((c) => c.records > 0).length} boards with records archived), ${d.dataChanged} with new data on the same notes`,
-        `${d.newlyUnbuildable.length} newly unbuildable, ${d.fixed.length} fixed; ${d.metadata.length} songs with new metadata`,
-    ]
+export const describeCatalogDiff = (d: CatalogDiff) => [
+    `${d.newSongs.length} new songs, ${d.removedSongs.length} removed; ${d.newLevels} new levels`,
+    `${d.notesChanged.length} levels on new notes (${d.notesChanged.filter((c) => c.records > 0).length} boards with records archived), ${d.dataChanged} with new data on the same notes`,
+    `${d.newlyUnbuildable.length} newly unbuildable, ${d.fixed.length} fixed; ${d.metadata.length} songs with new metadata`,
+]
 
 export type Staged = {
     runId: string
@@ -177,9 +196,15 @@ export const applyCatalog = async (
         settled = await recordLevels(target.db, c.catalog)
     }
     await mkdir(target.dir, { recursive: true })
-    const applied: Applied = { runId: c.runId, appliedAt: new Date().toISOString(), catalog: c.catalog, ...(c.notesCheck ? { notesCheck: c.notesCheck } : {}) }
+    const applied: Applied = {
+        runId: c.runId,
+        appliedAt: new Date().toISOString(),
+        catalog: c.catalog,
+        ...(c.notesCheck ? { notesCheck: c.notesCheck } : {}),
+    }
     await writeFile(appliedFile(target.dir, c.runId), JSON.stringify(applied))
-    for (const old of (await listApplied(target.dir, Infinity)).slice(KEEP_APPLIED)) await rm(appliedFile(target.dir, old.runId), { force: true })
+    for (const old of (await listApplied(target.dir, Infinity)).slice(KEEP_APPLIED))
+        await rm(appliedFile(target.dir, old.runId), { force: true })
     await mkdir(dirname(target.catalogPath), { recursive: true })
     await writeFile(target.catalogPath, JSON.stringify(c.catalog, null, 2))
     return settled
@@ -192,7 +217,12 @@ export const listApplied = async (dir: string, limit = KEEP_APPLIED) => {
     const all = await Promise.all(
         files.map(async (f) => {
             const a = JSON.parse(await readFile(join(dir, f), 'utf8')) as Applied
-            return { runId: a.runId, appliedAt: a.appliedAt, songs: a.catalog.songs.length, ...(a.notesCheck ? { notesCheck: a.notesCheck } : {}) }
+            return {
+                runId: a.runId,
+                appliedAt: a.appliedAt,
+                songs: a.catalog.songs.length,
+                ...(a.notesCheck ? { notesCheck: a.notesCheck } : {}),
+            }
         }),
     )
     return all.sort((a, b) => b.appliedAt.localeCompare(a.appliedAt)).slice(0, limit)
@@ -206,7 +236,9 @@ export const readApplied = async (dir: string, runId: string): Promise<Applied |
 /** A catalog with one song built again in place of its old self (re-ingesting one song). */
 export const withSong = (catalog: Catalog, song: Catalog['songs'][number]): Catalog => ({
     ...catalog,
-    songs: catalog.songs.some((s) => s.songKey === song.songKey) ? catalog.songs.map((s) => (s.songKey === song.songKey ? song : s)) : [...catalog.songs, song],
+    songs: catalog.songs.some((s) => s.songKey === song.songKey)
+        ? catalog.songs.map((s) => (s.songKey === song.songKey ? song : s))
+        : [...catalog.songs, song],
 })
 
 export type CatalogStepsDeps = {
@@ -232,9 +264,13 @@ export const catalogSteps =
     (job: MaintenanceJob, actor: Actor): MaintenanceStep[] => {
         const dir = catalogsDir(deps.config)
         const target = { ...(deps.db ? { db: deps.db } : {}), catalogPath: deps.config.catalogPath, dir }
-        const note = (kind: 'catalog.stage' | 'catalog.apply' | 'catalog.rollback' | 'song.reingest', title: string, more: { summary?: string; detail?: Record<string, unknown>; target?: string } = {}) =>
-            deps.activity?.write({ actor, kind, title, ...more })
-        const settledLine = (s: { archived: string[]; reopened: string[] }) => `boards: ${s.archived.length} archived, ${s.reopened.length} reopened`
+        const note = (
+            kind: 'catalog.stage' | 'catalog.apply' | 'catalog.rollback' | 'song.reingest',
+            title: string,
+            more: { summary?: string; detail?: Record<string, unknown>; target?: string } = {},
+        ) => deps.activity?.write({ actor, kind, title, ...more })
+        const settledLine = (s: { archived: string[]; reopened: string[] }) =>
+            `boards: ${s.archived.length} archived, ${s.reopened.length} reopened`
         const apply = async (c: { runId: string; catalog: Catalog; levelData?: ResourceRow[]; notesCheck?: NotesCheck }) => {
             const settled = await applyCatalog(target, c)
             deps.reload(c.catalog)
@@ -249,12 +285,27 @@ export const catalogSteps =
                 {
                     name: 'build',
                     run: async (log) => {
-                        const built = await buildCatalog(deps.config, { drive: deps.drive(), store: deps.store, ...(deps.db ? { db: deps.db } : {}) }, { all: deps.config.maintenanceScope === 'all', log })
+                        const built = await buildCatalog(
+                            deps.config,
+                            { drive: deps.drive(), store: deps.store, ...(deps.db ? { db: deps.db } : {}) },
+                            { all: deps.config.maintenanceScope === 'all', log },
+                        )
                         const previous = deps.served()
                         const diff = await diffCatalog(previous, built.catalog, deps.db)
                         const [last] = await listApplied(dir, 1)
-                        const guards = guardsOf(previous, built.catalog, diff, { ...(last?.notesCheck ? { before: last.notesCheck } : {}), after: built.notesCheck })
-                        staged = { runId: newRunId(), builtAt: new Date().toISOString(), catalog: built.catalog, levelData: built.levelData, notesCheck: built.notesCheck, diff, guards }
+                        const guards = guardsOf(previous, built.catalog, diff, {
+                            ...(last?.notesCheck ? { before: last.notesCheck } : {}),
+                            after: built.notesCheck,
+                        })
+                        staged = {
+                            runId: newRunId(),
+                            builtAt: new Date().toISOString(),
+                            catalog: built.catalog,
+                            levelData: built.levelData,
+                            notesCheck: built.notesCheck,
+                            diff,
+                            guards,
+                        }
                         for (const line of describeCatalogDiff(diff)) log(line)
                         return `${built.catalog.songs.length} songs; ${describeCatalogDiff(diff)[1]}`
                     },
@@ -267,7 +318,10 @@ export const catalogSteps =
                         if (job.kind === 'build' || (job.apply === 'guarded' && failed.length > 0)) {
                             await writeStaged(dir, s)
                             const why = job.kind === 'build' ? 'built only' : failed.map((g) => g.name).join(', ')
-                            await note('catalog.stage', `Catalog staged for review: ${why}`, { summary: describeCatalogDiff(s.diff).join('\n'), detail: { runId: s.runId, guards: s.guards } })
+                            await note('catalog.stage', `Catalog staged for review: ${why}`, {
+                                summary: describeCatalogDiff(s.diff).join('\n'),
+                                detail: { runId: s.runId, guards: s.guards },
+                            })
                             return `staged for review: ${why}`
                         }
                         const settled = await apply(s)
@@ -321,7 +375,11 @@ export const catalogSteps =
                 run: async (log) => {
                     const current = deps.served()
                     if (!current) throw new Error('no catalog is served to put the song in')
-                    const built = await runIngest(deps.config, { drive: deps.drive(), store: deps.store, ...(deps.db ? { db: deps.db } : {}) }, { all: true, only: job.folderId, log })
+                    const built = await runIngest(
+                        deps.config,
+                        { drive: deps.drive(), store: deps.store, ...(deps.db ? { db: deps.db } : {}) },
+                        { all: true, only: job.folderId, log },
+                    )
                     const song = built.catalog.songs.find((x) => x.folderId === job.folderId)
                     if (!song) throw new Error(`folder ${job.folderId} built no song`)
                     const next = withSong(current, song)

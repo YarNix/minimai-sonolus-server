@@ -38,7 +38,13 @@ export class FlakyStore implements ObjectStore {
         if (this.failGet) return Promise.reject(new Error('injected get failure'))
         return this.inner.get(key)
     }
-    head(key: string) { return this.inner.head(key) }
-    delete(key: string) { return this.inner.delete(key) }
-    list(prefix: string) { return this.inner.list(prefix) }
+    head(key: string) {
+        return this.inner.head(key)
+    }
+    delete(key: string) {
+        return this.inner.delete(key)
+    }
+    list(prefix: string) {
+        return this.inner.list(prefix)
+    }
 }

@@ -17,7 +17,14 @@ const COLUMNS: readonly OverrideColumn[] = ['bgm', 'cover', 'preview', 'backgrou
 
 /** Every song with an override, and what it overrides. */
 export const loadOverrides = async (db: Queryable) => {
-    const rows = await db.query<{ song_key: string; bgm: string | null; cover: string | null; preview: string | null; preview_source: string | null; background: string | null }>(
+    const rows = await db.query<{
+        song_key: string
+        bgm: string | null
+        cover: string | null
+        preview: string | null
+        preview_source: string | null
+        background: string | null
+    }>(
         `select s.song_key, s.bgm_key_override as bgm, s.cover_key_override as cover, s.preview_key_override as preview, p.source as preview_source,
                 s.background_key_override as background
            from songs s left join resources p on p.key = s.preview_key_override
@@ -44,8 +51,14 @@ export type LevelOverride = { dataKey: string; notesHash: string; notes: NoteCou
  * Every level with overridden data, each read (`read`, the stored file) for its notes. One whose file can't be read
  * or isn't level data is left out and reported (`skipped`): it is served as Drive's until fixed.
  */
-export const loadLevelOverrides = async (db: Queryable, read: (dataKey: string) => Promise<Buffer | undefined>, skipped?: (line: string) => void) => {
-    const rows = await db.query<{ name: string; key: string }>('select name, data_key_override as key from levels where data_key_override is not null')
+export const loadLevelOverrides = async (
+    db: Queryable,
+    read: (dataKey: string) => Promise<Buffer | undefined>,
+    skipped?: (line: string) => void,
+) => {
+    const rows = await db.query<{ name: string; key: string }>(
+        'select name, data_key_override as key from levels where data_key_override is not null',
+    )
     const map = new Map<string, LevelOverride>()
     for (const { name, key } of rows) {
         const body = await read(key)
@@ -71,6 +84,9 @@ export const setOverrides = async (db: Queryable, songKey: string, changes: Part
     const fields = COLUMNS.filter((f) => changes[f] !== undefined)
     if (fields.length === 0) return true
     const sets = fields.map((f, i) => `${f}_key_override = $${i + 2}`).join(', ')
-    const rows = await db.query(`update songs set ${sets}, updated_at = now() where song_key = $1 returning 1`, [songKey, ...fields.map((f) => changes[f])])
+    const rows = await db.query(`update songs set ${sets}, updated_at = now() where song_key = $1 returning 1`, [
+        songKey,
+        ...fields.map((f) => changes[f]),
+    ])
     return rows.length > 0
 }

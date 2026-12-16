@@ -10,7 +10,9 @@ import { PREVIEW_KBPS, PREVIEW_SECONDS, createFfmpeg, hasFfmpeg } from '../src/f
 const available = await hasFfmpeg()
 
 const ffmpeg = (args: string[]) =>
-    new Promise<string>((resolve, reject) => execFile('ffmpeg', ['-hide_banner', ...args], (error, _out, err) => (error ? reject(error) : resolve(err))))
+    new Promise<string>((resolve, reject) =>
+        execFile('ffmpeg', ['-hide_banner', ...args], (error, _out, err) => (error ? reject(error) : resolve(err))),
+    )
 
 /** A sine tone `seconds` long, in `ext`. */
 const tone = async (seconds: number, ext: string) => {

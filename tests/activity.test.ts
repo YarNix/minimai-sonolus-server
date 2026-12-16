@@ -35,13 +35,19 @@ describe('the activity log', () => {
         await activity.write({ actor: MOD, kind: 'player.ban', target: 'p', title: 'Mod#5678 banned p', detail: { reason: 'cheating' } })
         await activity.write({ actor: 'server', kind: 'server.start', title: 'Server started' })
         const rows = await listActivity(db, { limit: 10 })
-        assert.deepEqual(rows.map((r) => [r.kind, r.actorKind, r.actorName ?? null]), [
-            ['server.start', 'server', null],
-            ['player.ban', 'admin', 'Mod'],
-            ['song.hide', 'admin', 'Admin'],
-        ])
+        assert.deepEqual(
+            rows.map((r) => [r.kind, r.actorKind, r.actorName ?? null]),
+            [
+                ['server.start', 'server', null],
+                ['player.ban', 'admin', 'Mod'],
+                ['song.hide', 'admin', 'Admin'],
+            ],
+        )
         const one = await activityById(db, hid!)
-        assert.deepEqual([one?.target, one?.title, one?.ok, one?.finishedAt instanceof Date], ['song-1', 'Admin#1234 hid song-1', undefined, true])
+        assert.deepEqual(
+            [one?.target, one?.title, one?.ok, one?.finishedAt instanceof Date],
+            ['song-1', 'Admin#1234 hid song-1', undefined, true],
+        )
         assert.deepEqual((await listActivity(db, { limit: 10 }))[1]!.detail, { reason: 'cheating' })
         await db.close()
     })
@@ -70,7 +76,10 @@ describe('the activity log', () => {
         await activity.update(id!, { summary: 'song data: 3 songs', detail: { log: ['one'] } })
         await activity.update(id!, { ok: true, finished: true })
         const row = await activityById(db, id!)
-        assert.deepEqual([row?.summary, row?.detail, row?.ok, row?.finishedAt instanceof Date], ['song data: 3 songs', { log: ['one'] }, true, true])
+        assert.deepEqual(
+            [row?.summary, row?.detail, row?.ok, row?.finishedAt instanceof Date],
+            ['song data: 3 songs', { log: ['one'] }, true, true],
+        )
         await db.close()
     })
     it('keeps a year, and maintenance log lines 90 days', async () => {
@@ -107,7 +116,10 @@ describe('maintenance in the activity log', () => {
         assert.deepEqual([row?.kind, row?.actorName, row?.ok, row?.summary], ['maintenance', 'Admin', true, 'one: done one\ntwo: done two'])
         assert.ok((row!.detail.log as string[]).includes('working'))
         assert.ok(row?.finishedAt)
-        const failing = new Maintenance(() => [{ name: 'bad', run: async () => Promise.reject(new Error('Drive down')) }], { onLog: () => undefined, activity })
+        const failing = new Maintenance(() => [{ name: 'bad', run: async () => Promise.reject(new Error('Drive down')) }], {
+            onLog: () => undefined,
+            activity,
+        })
         failing.start('schedule')
         await failing.running
         const [failed] = await listActivity(db, { limit: 1 })
@@ -117,7 +129,19 @@ describe('maintenance in the activity log', () => {
 })
 
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 describe('the activity log in the app', () => {
     let db: Awaited<ReturnType<typeof openDatabase>>
@@ -150,7 +174,13 @@ describe('the activity log in the app', () => {
             builders: createBuilders(ingested.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            admin: {
+                sessions,
+                adminIds: new Set(),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: () => undefined,
+            },
             hiddenSongs: new Set(),
             posts: [],
             activity,
@@ -168,14 +198,17 @@ describe('the activity log in the app', () => {
             ...(body ? { method: 'POST', body } : {}),
             headers: { ...(session ? { 'sonolus-session': session } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
         })
-    const get = async <T,>(path: string, session?: string) => {
+    const get = async <T>(path: string, session?: string) => {
         const response = await request(path, session)
         assert.equal(response.status, 200, path)
         return (await response.json()) as T
     }
     const submit = (path: string, values: string, session: string) => request(`${path}/submit`, session, JSON.stringify({ values }))
     const kinds = async () => (await listActivity(db, { limit: 50 })).map((r) => r.kind)
-    const logButton = async (session?: string) => (await get<{ buttons: { type: string; title?: string; icon?: string; itemName?: string }[] }>('/sonolus/info', session)).buttons.find((b) => b.itemName === 'log')
+    const logButton = async (session?: string) =>
+        (
+            await get<{ buttons: { type: string; title?: string; icon?: string; itemName?: string }[] }>('/sonolus/info', session)
+        ).buttons.find((b) => b.itemName === 'log')
     const logged = async (session: string) => (await get<{ sections: Section[] }>('/sonolus/posts/log', session)).sections
 
     it("writes a row for each admin's and moderator's action, with who did it", async () => {
@@ -205,7 +238,7 @@ describe('the activity log in the app', () => {
         assert.ok(titles(modView).every((t) => /banned|unbanned/.test(t)))
         assert.equal(modView[0]!.searchValues, 'type=activity')
     })
-    it("opens an activity post for those who may read its kind, with its details; others get a 404", async () => {
+    it('opens an activity post for those who may read its kind, with its details; others get a 404', async () => {
         const [unban, ban, , hide] = await listActivity(db, { limit: 50 })
         const post = await get<{ item: Item; description: string }>(`/sonolus/posts/log-${ban!.id}`, mod)
         assert.equal(post.item.author, 'mod')
@@ -216,7 +249,8 @@ describe('the activity log in the app', () => {
         assert.equal((await request(`/sonolus/posts/log-${ban!.id}`, player)).status, 404)
     })
     it('finds rows with the Activity search: by group, by who, failures only', async () => {
-        const find = async (query: string, session = admin) => (await get<{ items: Item[] }>(`/sonolus/posts/list?type=activity&${query}`, session)).items.map((i) => i.title)
+        const find = async (query: string, session = admin) =>
+            (await get<{ items: Item[] }>(`/sonolus/posts/list?type=activity&${query}`, session)).items.map((i) => i.title)
         assert.equal((await find('group=posts')).length, 1)
         assert.equal((await find('group=songs,posts')).length, 2)
         assert.equal((await find('who=mod')).length, 2)
@@ -233,9 +267,13 @@ describe('the nightly cleanup and the daily report in the activity log', () => {
     it('writes a replay.purge row when deleted replays are purged, and trims the log', async () => {
         const { db, activity } = await setUp()
         await db.query(`insert into songs (song_key, folder_id) values ('s', 'f')`)
-        await db.query(`insert into resources (key, kind, source, size, sha1) values ('level', 'level_data', 'drive', 1, 'l'), ('d', 'replay_data', 'upload', 1, 'd'), ('c', 'replay_configuration', 'upload', 1, 'c')`)
+        await db.query(
+            `insert into resources (key, kind, source, size, sha1) values ('level', 'level_data', 'drive', 1, 'l'), ('d', 'replay_data', 'upload', 1, 'd'), ('c', 'replay_configuration', 'upload', 1, 'c')`,
+        )
         await db.query(`insert into levels (name, song_key, slot, inote, data_key) values ('a', 's', 4, 5, 'level')`)
-        const [board] = await db.query<{ id: string }>(`insert into leaderboards (level_name, notes_hash, score_rules, notes) values ('a', 'n', 'r', '{}') returning id`)
+        const [board] = await db.query<{ id: string }>(
+            `insert into leaderboards (level_name, notes_hash, score_rules, notes) values ('a', 'n', 'r', '{}') returning id`,
+        )
         await db.query(
             `insert into replays (player_id, leaderboard_id, level_data_key, data_key, configuration_key, accepted, deleted_at, deleted_by)
              values ('a', $1, 'level', 'd', 'c', true, now() - interval '31 days', 'm')`,
@@ -245,7 +283,10 @@ describe('the nightly cleanup and the daily report in the activity log', () => {
         await db.query(`update activity set at = now() - interval '400 days' where id = $1`, [old])
         await runCleanup({ db, store: new MemoryStore(), retention: { cap: 25, maxAgeDays: 30, protectTop: 50 }, activity })
         const rows = await listActivity(db, { limit: 10 })
-        assert.deepEqual(rows.map((r) => [r.kind, r.actorKind, r.title]), [['replay.purge', 'server', '1 deleted replays purged']])
+        assert.deepEqual(
+            rows.map((r) => [r.kind, r.actorKind, r.title]),
+            [['replay.purge', 'server', '1 deleted replays purged']],
+        )
         await db.close()
     })
     it('writes one report a day: plays, new players, errors and build failures, a quiet day too', async () => {

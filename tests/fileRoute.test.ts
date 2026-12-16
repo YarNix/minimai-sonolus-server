@@ -39,7 +39,18 @@ describe('file route', () => {
         background: async () => ({ body: Buffer.from('background-bytes'), contentType: 'image/png' }),
     }
     const app = express()
-    app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, failurePauseMs: 600_000, now: () => clock, constants: BACKGROUND_CONSTANTS }))
+    app.get(
+        '/files/:type/:item/:key',
+        createFileHandler({
+            store,
+            index,
+            builders,
+            resources,
+            failurePauseMs: 600_000,
+            now: () => clock,
+            constants: BACKGROUND_CONSTANTS,
+        }),
+    )
     const server = app.listen(0)
     const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     const get = (kind: string, key: string) => fetch(`${base()}/files/${objectName(kind, key)}`)
@@ -47,7 +58,10 @@ describe('file route', () => {
     after(() => server.close())
 
     it("serves the backgrounds' constant files from memory, and only under their own key", async () => {
-        for (const [kind, file] of [['background_data', BACKGROUND_DATA], ['background_configuration', BACKGROUND_CONFIGURATION]] as const) {
+        for (const [kind, file] of [
+            ['background_data', BACKGROUND_DATA],
+            ['background_configuration', BACKGROUND_CONFIGURATION],
+        ] as const) {
             const response = await get(kind, file.key)
             assert.equal(response.status, 200)
             assert.equal(response.headers.get('cache-control'), 'public, max-age=31536000, immutable')
@@ -59,7 +73,10 @@ describe('file route', () => {
     it("builds a song's background image as PNG", async () => {
         const background = [...index.values()].find((r) => r.kind === 'background_image')!
         const response = await get('background_image', background.key)
-        assert.deepEqual([response.status, response.headers.get('content-type'), await response.text()], [200, 'image/png', 'background-bytes'])
+        assert.deepEqual(
+            [response.status, response.headers.get('content-type'), await response.text()],
+            [200, 'image/png', 'background-bytes'],
+        )
     })
     it('answers 404 for an unknown kind, a malformed key and an unknown key', async () => {
         assert.equal((await get('video', cover.key)).status, 404)
@@ -122,7 +139,9 @@ describe('warming a file', () => {
         for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 5))
         assert.ok(check())
     }
-    const coverBuilder = (count: { n: number }): Builders['cover'] => async () => (count.n++, { body: Buffer.from('cover-bytes'), contentType: 'image/jpeg' })
+    const coverBuilder =
+        (count: { n: number }): Builders['cover'] =>
+        async () => (count.n++, { body: Buffer.from('cover-bytes'), contentType: 'image/jpeg' })
     const unused = async () => {
         throw new Error('not built here')
     }
@@ -131,7 +150,12 @@ describe('warming a file', () => {
         const store = new MemoryStore()
         const resources = new ResourceIndex()
         const count = { n: 0 }
-        const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused, background: unused } })
+        const files = createFiles({
+            store,
+            index,
+            resources,
+            builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused, background: unused },
+        })
         files.warm('level_cover', cover.key)
         files.warm('level_cover', cover.key)
         await until(() => resources.sha1('level_cover', cover.key) !== undefined)
@@ -143,7 +167,12 @@ describe('warming a file', () => {
         await store.put(objectName('level_cover', cover.key), Buffer.from('stored-bytes'))
         const resources = new ResourceIndex()
         const count = { n: 0 }
-        const files = createFiles({ store, index, resources, builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused, background: unused } })
+        const files = createFiles({
+            store,
+            index,
+            resources,
+            builders: { cover: coverBuilder(count), data: unused, bgm: unused, preview: unused, background: unused },
+        })
         files.warm('level_cover', cover.key)
         await until(() => resources.sha1('level_cover', cover.key) !== undefined)
         assert.equal(count.n, 0)
@@ -182,10 +211,10 @@ describe('files in the bucket', () => {
         const app = express()
         const builders: Builders = {
             cover: async () => ({ body: Buffer.from('cover-bytes'), contentType: 'image/jpeg' }),
-            data: async () => ({ body: Buffer.from('level-bytes') , contentType: 'application/octet-stream' }),
-            bgm: async () => ({ body: Buffer.from('x') , contentType: 'audio/mpeg' }),
-            preview: async () => ({ body: Buffer.from('x') , contentType: 'audio/mpeg' }),
-            background: async () => ({ body: Buffer.from('x') , contentType: 'image/png' }),
+            data: async () => ({ body: Buffer.from('level-bytes'), contentType: 'application/octet-stream' }),
+            bgm: async () => ({ body: Buffer.from('x'), contentType: 'audio/mpeg' }),
+            preview: async () => ({ body: Buffer.from('x'), contentType: 'audio/mpeg' }),
+            background: async () => ({ body: Buffer.from('x'), contentType: 'image/png' }),
         }
         app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, publisher }))
         const server = app.listen(0)
@@ -209,7 +238,9 @@ describe('files in the bucket', () => {
     })
     it('redirects a file recorded as copied, as loaded at startup', async () => {
         const { resources, get, server } = setUp()
-        resources.load([{ kind: 'level_data', key: data.key, size: 1, sha1: 'a'.repeat(40), rescObject: objectName('level_data', data.key) }])
+        resources.load([
+            { kind: 'level_data', key: data.key, size: 1, sha1: 'a'.repeat(40), rescObject: objectName('level_data', data.key) },
+        ])
         assert.equal((await get('level_data', data.key)).status, 302)
         server.close()
     })

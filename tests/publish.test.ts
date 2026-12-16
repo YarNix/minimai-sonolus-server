@@ -92,7 +92,10 @@ describe('public bucket settings', () => {
         assert.deepEqual([loaded.s3.bucket, loaded.s3.region, loaded.publicUrl], ['minimai-files', 'auto', 'https://minimai-files.example'])
     })
     it('are off with every value empty, as in config.example.json', () =>
-        assert.equal(loadConfig({ publicBucket: { endpoint: '', accessKeyId: '', secretAccessKey: '', bucket: '', publicUrl: '' } }).publicBucket, undefined))
+        assert.equal(
+            loadConfig({ publicBucket: { endpoint: '', accessKeyId: '', secretAccessKey: '', bucket: '', publicUrl: '' } }).publicBucket,
+            undefined,
+        ))
     it('refuse one missing a value, naming it', () => {
         const some = { ...bucket, secretAccessKey: '' }
         assert.throws(() => loadConfig({ publicBucket: some }), /publicBucket needs secretAccessKey too/)

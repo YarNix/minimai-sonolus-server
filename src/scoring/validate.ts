@@ -4,7 +4,16 @@
 // The score is recounted from each scored note's exported judgment with the engine's own tables
 // (scoring.generated.ts), and the replay's score stream must end on the same numbers. This stops casual
 // tampering only: a replay forged consistently, judgments and stream alike, passes.
-import { countBreakSlides, GRADES, isArchetype, kindOf, REPLAY_LAYOUT, SCORE_CONSTANTS, SCORE_JUDGMENTS, scoreRule } from 'sonolus-minimai-engine'
+import {
+    countBreakSlides,
+    GRADES,
+    isArchetype,
+    kindOf,
+    REPLAY_LAYOUT,
+    SCORE_CONSTANTS,
+    SCORE_JUDGMENTS,
+    scoreRule,
+} from 'sonolus-minimai-engine'
 import type { NoteCounts } from '../catalog/schema.js'
 import type { FinalScore, ReadReplay } from './replay.js'
 
@@ -56,16 +65,22 @@ const reject = (reason: Rejection, detail: string): Validation => ({ ok: false, 
 
 /** Achievement in units of 0.0001%, floored as the engine's counter does; a total below 1 counts as 1. */
 export const achievementUnits = (baseEarned: number, totalBase: number, bonusEarned: number, totalBonus: number) =>
-    Math.floor(((baseEarned / Math.max(totalBase, 1)) * 100 + bonusEarned / Math.max(totalBonus, 1)) * ACHIEVEMENT_STEPS + ACHIEVEMENT_EPSILON)
+    Math.floor(
+        ((baseEarned / Math.max(totalBase, 1)) * 100 + bonusEarned / Math.max(totalBonus, 1)) * ACHIEVEMENT_STEPS + ACHIEVEMENT_EPSILON,
+    )
 
 export const validatePlay = (entities: readonly { archetype: string }[], replay: ReadReplay): Validation => {
-    if (replay.version !== REPLAY_LAYOUT.version) return reject('replay-version', `replay version ${replay.version}, this server reads ${REPLAY_LAYOUT.version}`)
-    if (replay.entityCount !== entities.length) return reject('entity-count', `${replay.entityCount} entities for a level of ${entities.length}`)
+    if (replay.version !== REPLAY_LAYOUT.version)
+        return reject('replay-version', `replay version ${replay.version}, this server reads ${REPLAY_LAYOUT.version}`)
+    if (replay.entityCount !== entities.length)
+        return reject('entity-count', `${replay.entityCount} entities for a level of ${entities.length}`)
     const { options, final } = replay
     // Only plays at 100% level speed are ranked.
-    if (Math.abs(options.levelSpeed - 1) > 1e-6) return reject('level-speed', `level speed ${Math.round(options.levelSpeed * 100)}%, only 100% is ranked`)
+    if (Math.abs(options.levelSpeed - 1) > 1e-6)
+        return reject('level-speed', `level speed ${Math.round(options.levelSpeed * 100)}%, only 100% is ranked`)
     const breakSlides = countBreakSlides(entities)
-    if (options.strictSlideJudgment && breakSlides > 0) return reject('strict-slide-with-break-slides', `Strict Slide Judgment on a chart with ${breakSlides} break slides`)
+    if (options.strictSlideJudgment && breakSlides > 0)
+        return reject('strict-slide-with-break-slides', `Strict Slide Judgment on a chart with ${breakSlides} break slides`)
     const bad = Object.entries(final).find(([, v]) => !Number.isFinite(v))
     if (bad) return reject('not-a-number', `${bad[0]} is ${bad[1]}`)
     if (replay.decreasing) return reject('stream-decreasing', `${replay.decreasing} went down during the play`)
@@ -73,9 +88,17 @@ export const validatePlay = (entities: readonly { archetype: string }[], replay:
     // With End at 0 Life, the notes after the last life leave unscored (NONE), which counts as missed.
     const endedByChallenge = options.lifeChallenge > 0 && options.endAtZeroLife && final.life <= 0
     const { normalBase, breakBase, breakBonus, dx } = SCORE_CONSTANTS
-    const sum: Omit<FinalScore, 'combo' | 'grade' | 'life'> = { baseEarned: 0, baseLost: 0, bonusEarned: 0, bonusLost: 0, dxEarned: 0, dxLost: 0 }
+    const sum: Omit<FinalScore, 'combo' | 'grade' | 'life'> = {
+        baseEarned: 0,
+        baseLost: 0,
+        bonusEarned: 0,
+        bonusLost: 0,
+        dxEarned: 0,
+        dxLost: 0,
+    }
     const totals = { base: 0, bonus: 0 }
-    const noJudgments = () => Object.fromEntries([...Object.values(SCORE_JUDGMENTS).map((j) => [j.name, 0]), ['unscored', 0]]) as JudgmentCounts
+    const noJudgments = () =>
+        Object.fromEntries([...Object.values(SCORE_JUDGMENTS).map((j) => [j.name, 0]), ['unscored', 0]]) as JudgmentCounts
     const judgments = noJudgments()
     const byKind = Object.fromEntries(NOTE_KINDS.map((kind) => [kind, noJudgments()])) as Record<NoteKind, JudgmentCounts>
     let grade = 0
@@ -96,7 +119,9 @@ export const validatePlay = (entities: readonly { archetype: string }[], replay:
             byKind[kind].unscored++
             continue
         }
-        const j = SCORE_JUDGMENTS[String(value) as keyof typeof SCORE_JUDGMENTS] as (typeof SCORE_JUDGMENTS)[keyof typeof SCORE_JUDGMENTS] | undefined
+        const j = SCORE_JUDGMENTS[String(value) as keyof typeof SCORE_JUDGMENTS] as
+            | (typeof SCORE_JUDGMENTS)[keyof typeof SCORE_JUDGMENTS]
+            | undefined
         if (!j) return reject('bad-judgment', `entity ${i} (${archetype}) has judgment ${value}`)
         judgments[j.name]++
         byKind[kind][j.name]++
@@ -113,12 +138,20 @@ export const validatePlay = (entities: readonly { archetype: string }[], replay:
     }
 
     for (const [name, value] of Object.entries(sum) as [keyof typeof sum, number][])
-        if (Math.abs(final[name] - value) > TOLERANCE) return reject('stream-mismatch', `the score stream ends on ${name} ${final[name]}, the notes' judgments give ${value}`)
+        if (Math.abs(final[name] - value) > TOLERANCE)
+            return reject('stream-mismatch', `the score stream ends on ${name} ${final[name]}, the notes' judgments give ${value}`)
     // The engine grades only the notes it judged; dropped notes then make the play's grade NONE.
-    if (final.grade !== grade) return reject('stream-mismatch', `the score stream ends on grade ${GRADES[final.grade] ?? final.grade}, the judgments give ${GRADES[grade]}`)
+    if (final.grade !== grade)
+        return reject(
+            'stream-mismatch',
+            `the score stream ends on grade ${GRADES[final.grade] ?? final.grade}, the judgments give ${GRADES[grade]}`,
+        )
     if (judgments.unscored > 0) grade = GRADES.length - 1
-    const hits = Object.entries(judgments).filter(([name]) => name !== 'MISS' && name !== 'unscored').reduce((n, [, count]) => n + count, 0)
-    if (replay.maxCombo > hits || final.combo > replay.maxCombo) return reject('combo-above-notes', `max combo ${replay.maxCombo} (final ${final.combo}) with ${hits} notes hit`)
+    const hits = Object.entries(judgments)
+        .filter(([name]) => name !== 'MISS' && name !== 'unscored')
+        .reduce((n, [, count]) => n + count, 0)
+    if (replay.maxCombo > hits || final.combo > replay.maxCombo)
+        return reject('combo-above-notes', `max combo ${replay.maxCombo} (final ${final.combo}) with ${hits} notes hit`)
 
     const units = achievementUnits(sum.baseEarned, totals.base, sum.bonusEarned, totals.bonus)
     return {

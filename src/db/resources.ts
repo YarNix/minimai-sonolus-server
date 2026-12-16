@@ -14,7 +14,13 @@ export const loadResources = async (db: Queryable): Promise<ResourceEntry[]> =>
             'select kind, key, size, sha1, resc_object from resources where kind = any($1::text[])',
             [KINDS],
         )
-    ).map((r) => ({ kind: r.kind as Kind, key: r.key, size: r.size, sha1: r.sha1, ...(r.resc_object === null ? {} : { rescObject: r.resc_object }) }))
+    ).map((r) => ({
+        kind: r.kind as Kind,
+        key: r.key,
+        size: r.size,
+        sha1: r.sha1,
+        ...(r.resc_object === null ? {} : { rescObject: r.resc_object }),
+    }))
 
 /** Records built files; a file already recorded keeps its row, its size and hash brought up to date. */
 export const saveResources = async (db: Queryable, rows: ResourceRow[], source: ResourceSource = 'drive', createdBy?: string) => {
@@ -45,7 +51,11 @@ export const setRescObject = async (db: Queryable, key: string, object: string) 
 
 /** The level data keys whose built file has this SHA-1 (a play names its level data by hash). */
 export const dataKeysBySha1 = async (db: Queryable, sha1: string) =>
-    (await db.query<{ key: string }>(`select key from resources where kind = 'level_data' and sha1 = $1 order by created_at desc`, [sha1])).map((r) => r.key)
+    (
+        await db.query<{ key: string }>(`select key from resources where kind = 'level_data' and sha1 = $1 order by created_at desc`, [
+            sha1,
+        ])
+    ).map((r) => r.key)
 
 /** Every column that refers to a file; a file none of them names may be deleted. */
 const REFERENCED = `select key from (
@@ -63,7 +73,9 @@ const REFERENCED = `select key from (
  */
 export const stampUnreferenced = async (db: Queryable) => {
     await db.query(`update resources set unreferenced_since = null where unreferenced_since is not null and key in (${REFERENCED})`)
-    const stamped = await db.query(`update resources set unreferenced_since = now() where unreferenced_since is null and key not in (${REFERENCED}) returning 1`)
+    const stamped = await db.query(
+        `update resources set unreferenced_since = now() where unreferenced_since is null and key not in (${REFERENCED}) returning 1`,
+    )
     return stamped.length
 }
 
@@ -74,7 +86,10 @@ export const resourceObject = objectName
 export type DeletedFile = { kind: string; key: string; source: string; resc_object: string | null }
 
 /** The object names a file is kept under in the store: the built file, and an upload's original. */
-export const objectsOf = (r: { kind: string; key: string; source: string }) => [resourceObject(r.kind, r.key), ...(r.source === 'upload' ? [`uploads/${r.key}`] : [])]
+export const objectsOf = (r: { kind: string; key: string; source: string }) => [
+    resourceObject(r.kind, r.key),
+    ...(r.source === 'upload' ? [`uploads/${r.key}`] : []),
+]
 
 /**
  * The scan's last step: deletes the rows of files nothing has referred to for `days` days, still unreferenced, and

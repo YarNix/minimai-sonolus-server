@@ -38,7 +38,14 @@ const banOf = (r: Omit<PlayerRow, 'id' | 'handle' | 'name' | 'roles' | 'banned' 
     ...(r.banned_by === null ? {} : { by: r.banned_by }),
 })
 
-const toPlayer = (r: PlayerRow): Player => ({ id: r.id, handle: r.handle, name: r.name, roles: r.roles, rating: r.rating, ...(r.banned ? { ban: banOf(r) } : {}) })
+const toPlayer = (r: PlayerRow): Player => ({
+    id: r.id,
+    handle: r.handle,
+    name: r.name,
+    roles: r.roles,
+    rating: r.rating,
+    ...(r.banned ? { ban: banOf(r) } : {}),
+})
 
 export const playerById = async (db: Queryable, id: string) => {
     const rows = await db.query<PlayerRow>(`select ${COLUMNS} from players where id = $1`, [id])
@@ -54,7 +61,10 @@ export const playersWithRole = async (db: Queryable, role: Role) =>
  * with `withBanned`.
  */
 const matching = (o: { keywords?: string; withBanned?: boolean }, param: number) => {
-    const where = [...(o.keywords ? [`(name ilike $${param} or handle ilike $${param})`] : []), ...(o.withBanned ? [] : [`not ${bannedSql('players')}`])]
+    const where = [
+        ...(o.keywords ? [`(name ilike $${param} or handle ilike $${param})`] : []),
+        ...(o.withBanned ? [] : [`not ${bannedSql('players')}`]),
+    ]
     return where.length ? `where ${where.join(' and ')}` : ''
 }
 const pattern = (keywords = '') => (keywords ? [`%${keywords.replace(/[\\%_]/g, (c) => `\\${c}`)}%`] : [])
@@ -77,10 +87,10 @@ export const countPlayers = async (db: Queryable, o: ListOptions = {}) =>
 /** A page of the players banned now, the latest banned first. */
 export const bannedPlayers = async (db: Queryable, o: { limit: number; offset?: number }) =>
     (
-        await db.query<PlayerRow>(`select ${COLUMNS} from players where ${bannedSql('players')} order by banned_at desc, id limit $1 offset $2`, [
-            o.limit,
-            o.offset ?? 0,
-        ])
+        await db.query<PlayerRow>(
+            `select ${COLUMNS} from players where ${bannedSql('players')} order by banned_at desc, id limit $1 offset $2`,
+            [o.limit, o.offset ?? 0],
+        )
     ).map(toPlayer)
 
 export const countBanned = async (db: Queryable) =>
@@ -88,10 +98,10 @@ export const countBanned = async (db: Queryable) =>
 
 /** The player's ban in force at `at`; undefined when there is none. */
 export const activeBan = async (db: Queryable, playerId: string, at = new Date()) => {
-    const rows = await db.query<PlayerRow>(`select banned_at, banned_until, ban_reason, banned_by from players where id = $1 and ${bannedSql('players', '$2')}`, [
-        playerId,
-        at.toISOString(),
-    ])
+    const rows = await db.query<PlayerRow>(
+        `select banned_at, banned_until, ban_reason, banned_by from players where id = $1 and ${bannedSql('players', '$2')}`,
+        [playerId, at.toISOString()],
+    )
     return rows[0] && banOf(rows[0])
 }
 
@@ -109,7 +119,9 @@ export const banPlayer = (db: Database, b: { playerId: string; by: string; reaso
     })
 
 export const unbanPlayer = async (db: Queryable, playerId: string) => {
-    await db.query('update players set banned_at = null, banned_by = null, ban_reason = null, banned_until = null where id = $1', [playerId])
+    await db.query('update players set banned_at = null, banned_by = null, ban_reason = null, banned_until = null where id = $1', [
+        playerId,
+    ])
 }
 
 /** Stores players' ratings; only those that changed are written (with when). */
@@ -127,9 +139,12 @@ export const setRatings = async (db: Queryable, ratings: { playerId: string; rat
 const RANKED = (withBanned: boolean) => `from players where rating > 0${withBanned ? '' : ` and not ${bannedSql('players')}`}`
 
 export const rankedPlayers = async (db: Queryable, o: { limit: number; offset?: number; withBanned?: boolean }) =>
-    (await db.query<PlayerRow>(`select ${COLUMNS} ${RANKED(o.withBanned ?? false)} order by rating desc, rating_at, id limit $1 offset $2`, [o.limit, o.offset ?? 0])).map(
-        toPlayer,
-    )
+    (
+        await db.query<PlayerRow>(
+            `select ${COLUMNS} ${RANKED(o.withBanned ?? false)} order by rating desc, rating_at, id limit $1 offset $2`,
+            [o.limit, o.offset ?? 0],
+        )
+    ).map(toPlayer)
 
 export const countRanked = async (db: Queryable, withBanned = false) =>
     Number((await db.query<{ n: string | number }>(`select count(*) as n ${RANKED(withBanned)}`))[0]!.n)
@@ -137,7 +152,13 @@ export const countRanked = async (db: Queryable, withBanned = false) =>
 /** The player's best on each open board, with the board's note counts: what their profile's stats count. */
 export const profileBests = async (db: Queryable, playerId: string): Promise<ProfileBest[]> =>
     (
-        await db.query<{ level_name: string; achievement_units: number; top_grade: string; top_dx_score: number; notes: NoteCounts | string }>(
+        await db.query<{
+            level_name: string
+            achievement_units: number
+            top_grade: string
+            top_dx_score: number
+            notes: NoteCounts | string
+        }>(
             `select b.level_name, s.achievement_units, s.top_grade, s.top_dx_score, b.notes from best_scores s
              join leaderboards b on b.id = s.leaderboard_id and not b.archived
              where s.player_id = $1`,

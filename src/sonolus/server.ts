@@ -1,13 +1,46 @@
-import { type LevelItemModel, type PlaylistItemModel, type RawServerFormValue, type ServerItemLeaderboardModel, Sonolus, SonolusRedirectShare, SonolusSpaShare } from '@sonolus/express'
+import {
+    type LevelItemModel,
+    type PlaylistItemModel,
+    type RawServerFormValue,
+    type ServerItemLeaderboardModel,
+    Sonolus,
+    SonolusRedirectShare,
+    SonolusSpaShare,
+} from '@sonolus/express'
 import express from 'express'
 
 import { validateCatalog } from '../catalog/load.js'
 import { type Playlist, groupPlaylists } from '../catalog/playlists.js'
 import { createRelations } from '../catalog/related.js'
 import type { Catalog, Chart, Song } from '../catalog/schema.js'
-import { type Entry, type Query, type Withheld, levelText, normalizeText, paginate, problemEntries, ratingOf, runQuery, servedSongs, toEntries, withLevelOverrides, withheldEntries } from '../catalog/search.js'
+import {
+    type Entry,
+    type Query,
+    type Withheld,
+    levelText,
+    normalizeText,
+    paginate,
+    problemEntries,
+    ratingOf,
+    runQuery,
+    servedSongs,
+    toEntries,
+    withLevelOverrides,
+    withheldEntries,
+} from '../catalog/search.js'
 import { ADMIN_UPLOAD_BYTES, createEdits, editForm } from '../admin/edit.js'
-import { ADMIN_ACTIONS, ADMIN_POST, LEVEL_ACTIONS, type SonolusAdminDeps, adminPost, allowed, catalogLines, describeMaintenance, rollbackForm, withheldTags } from '../admin/sonolus.js'
+import {
+    ADMIN_ACTIONS,
+    ADMIN_POST,
+    LEVEL_ACTIONS,
+    type SonolusAdminDeps,
+    adminPost,
+    allowed,
+    catalogLines,
+    describeMaintenance,
+    rollbackForm,
+    withheldTags,
+} from '../admin/sonolus.js'
 import type { MaintenanceJob } from '../admin/maintenance.js'
 import { type Permission, type Role, can } from '../admin/permissions.js'
 import type { SessionStore, SessionUser } from '../admin/sessions.js'
@@ -15,7 +48,20 @@ import type { Database } from '../db/database.js'
 import { setSongHidden } from '../db/levels.js'
 import type { LevelOverride, SongOverrides } from '../db/overrides.js'
 import type { UploadTools } from '../files/uploads.js'
-import { type Board, type BoardRecord, archiveBoard, archivedBoardsOf, boardActions, boardById, boardRecord, boardRecords, countBoardRecords, openBoardOf, recordsAround, reopenBoard } from '../db/leaderboards.js'
+import {
+    type Board,
+    type BoardRecord,
+    archiveBoard,
+    archivedBoardsOf,
+    boardActions,
+    boardById,
+    boardRecord,
+    boardRecords,
+    countBoardRecords,
+    openBoardOf,
+    recordsAround,
+    reopenBoard,
+} from '../db/leaderboards.js'
 import { deleteReplay, restoreReplay } from '../db/moderation.js'
 import { activeBan } from '../db/players.js'
 import type { Post } from '../db/posts.js'
@@ -46,7 +92,16 @@ import { ResourceIndex, createFiles, redirectTo } from '../files/route.js'
 import type { Publisher } from '../files/publish.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 import { type ReplaySearch, type Searches, createSearches, toProblems, toQuery, toReplaySearch } from './forms.js'
-import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, levelDataKey, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
+import {
+    BACKGROUND_PREFIX,
+    type Bests,
+    type ItemDeps,
+    backgroundName,
+    levelDataKey,
+    toBackgroundModel,
+    toLevelModel,
+    toPlaylistModel,
+} from './levelItem.js'
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
 import { withNote } from './text.js'
@@ -54,7 +109,17 @@ import { newVersions } from '../scoring/rating.js'
 import { createRatings } from './ratings.js'
 import { ratingText } from '../scoring/display.js'
 import { POST_ACTIONS, POST_CREATES, POST_SEARCHES, type PostGroup, installPosts } from './posts.js'
-import { REPLAY_ACTIONS, REPLAY_SEARCHES, USER_ACTIONS, USER_SEARCHES, type UserGroup, banMessage, installUsers, reasonOf, replayFilterFor } from './users.js'
+import {
+    REPLAY_ACTIONS,
+    REPLAY_SEARCHES,
+    USER_ACTIONS,
+    USER_SEARCHES,
+    type UserGroup,
+    banMessage,
+    installUsers,
+    reasonOf,
+    replayFilterFor,
+} from './users.js'
 import type { Retention } from '../db/retention.js'
 
 /** What a section's link fills into the search form. */
@@ -107,7 +172,6 @@ export type AppDeps = {
 
 /** The result screen's submit button: it shows only when a submit form exists. */
 const RESULT_SUBMITS = { replay: { title: '#SUBMIT', requireConfirmation: false, options: {} } }
-
 
 /** Block anything beside the base /. No AI training */
 export const ROBOTS_TXT = ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /', ''].join('\n')
@@ -200,7 +264,9 @@ export const createApp = (deps: AppDeps) => {
     /** The versions whose levels are new for the rating, from the catalog served. */
     const servedNewVersions = () => newVersions(view.catalog.versions ?? [], view.currentVersion)
     /** Players' stored ratings, recomputed after what changes them (none without a database). */
-    const ratings = deps.results ? createRatings({ db: deps.results.db, levels: () => view.byName, newVersions: servedNewVersions }) : undefined
+    const ratings = deps.results
+        ? createRatings({ db: deps.results.db, levels: () => view.byName, newVersions: servedNewVersions })
+        : undefined
     // At start: the catalog may have changed while the server was down.
     ratings?.recompute()
 
@@ -218,7 +284,10 @@ export const createApp = (deps: AppDeps) => {
     const itemDeps: ItemDeps = {
         engine: databaseEngineItem.name,
         use: Object.fromEntries(
-            USE_TYPES.filter((type) => sonolus[type].items.some((item) => item.name === DEFAULT_PACK_ITEM)).map((type) => [type, DEFAULT_PACK_ITEM]),
+            USE_TYPES.filter((type) => sonolus[type].items.some((item) => item.name === DEFAULT_PACK_ITEM)).map((type) => [
+                type,
+                DEFAULT_PACK_ITEM,
+            ]),
         ),
         sha1: (kind, key) => resources.sha1(kind, key),
         rescObject: (kind, key) => resources.rescObject(kind, key),
@@ -234,7 +303,13 @@ export const createApp = (deps: AppDeps) => {
     const playlistsOf = (songs: Song[]) => [...new Set(songs.map((song) => view.playlistOf.get(song)!))]
     // Each kind of link on its own, as the section type takes one search form or the other.
     const linked = (link?: SectionLink) =>
-        !link ? {} : link.type === 'search' ? { search: { value: link } } : link.type === 'newest' ? { search: { value: link } } : { search: { value: link } }
+        !link
+            ? {}
+            : link.type === 'search'
+              ? { search: { value: link } }
+              : link.type === 'newest'
+                ? { search: { value: link } }
+                : { search: { value: link } }
     const iconOf = (title: string) => (title === '#RANDOM' ? { icon: 'shuffle' as const } : {})
     /** A level section, linked to the search that lists all of its kind when one is given. */
     const levelSection = (title: string, entries: Entry[], link?: SectionLink, bests?: Bests) => ({
@@ -266,9 +341,11 @@ export const createApp = (deps: AppDeps) => {
         return view.relations.releases((version) => !fresh.has(version ?? ''), count)
     }
     /** The levels a list shows: the Newest form's, else the search form's matches. */
-    const listed = (search: { type: string; options: unknown }) => (search.type === 'newest' ? newest(Infinity) : search.type === 'oldest' ? oldest(Infinity) : find(toQuery(search)))
+    const listed = (search: { type: string; options: unknown }) =>
+        search.type === 'newest' ? newest(Infinity) : search.type === 'oldest' ? oldest(Infinity) : find(toQuery(search))
     const songOf = (entry: Entry) => entry.song
-    const searchFor = (rawOptions: SearchOptions | undefined): SectionLink | undefined => (rawOptions ? { type: 'search', rawOptions } : undefined)
+    const searchFor = (rawOptions: SearchOptions | undefined): SectionLink | undefined =>
+        rawOptions ? { type: 'search', rawOptions } : undefined
     /** Text options take at most 100 characters. */
     const textOption = (name: 'artist' | 'designer', value: string | undefined): SearchOptions | undefined =>
         value && value.length <= 100 ? { [name]: value } : undefined
@@ -327,7 +404,13 @@ export const createApp = (deps: AppDeps) => {
     /** Why a level is listed in the #MISCELLANEOUS search, for those who may see it: its problems, as lines. */
     const problemLines = (chart: Chart) => [
         ...(chart.unbuildable !== undefined ? [`Unbuildable: ${chart.unbuildable}`] : []),
-        ...(chart.notesDiff ? [`Notes diff: ${Object.entries(chart.notesDiff as Record<string, number>).map(([type, n]) => `${type} ${n > 0 ? '+' : ''}${n}`).join(', ')}`] : []),
+        ...(chart.notesDiff
+            ? [
+                  `Notes diff: ${Object.entries(chart.notesDiff as Record<string, number>)
+                      .map(([type, n]) => `${type} ${n > 0 ? '+' : ''}${n}`)
+                      .join(', ')}`,
+              ]
+            : []),
     ]
     /** Why a withheld playlist's songs aren't served: hidden, a level that doesn't build, or both. */
     const withheldOf = (songs: Song[]): Withheld => ({
@@ -383,13 +466,22 @@ export const createApp = (deps: AppDeps) => {
         const entry = served ?? withheld
         if (!entry) return 404
         const bests = await bestsFor(session)
-        const problems = { hidden: withheld?.withheld.hidden ?? false, unbuildable: withheld?.withheld.unbuildable ?? false, notesDiff: entry.chart.notesDiff !== undefined }
+        const problems = {
+            hidden: withheld?.withheld.hidden ?? false,
+            unbuildable: withheld?.withheld.unbuildable ?? false,
+            notesDiff: entry.chart.notesDiff !== undefined,
+        }
         const item = sees ? problemLevelModel(entry, problems, bests) : levelModel(entry, bests)
         // The level's description is a plain string (`levelDescription`); the reasons go in front of it.
         const why = sees ? problemLines(entry.chart) : []
-        const description = why.length ? [...why, typeof item.description === 'string' ? item.description : ''].filter(Boolean).join('\n') : item.description
+        const description = why.length
+            ? [...why, typeof item.description === 'string' ? item.description : ''].filter(Boolean).join('\n')
+            : item.description
         const { songKey } = entry.song
-        const current = { ...overrides.get(songKey), ...(levelOverrides.has(itemName) ? { data: levelOverrides.get(itemName)!.dataKey } : {}) }
+        const current = {
+            ...overrides.get(songKey),
+            ...(levelOverrides.has(itemName) ? { data: levelOverrides.get(itemName)!.dataKey } : {}),
+        }
         const viewer = sessions && session ? await sessions.user(session) : undefined
         const boards = served && db && may(viewer, 'boards.archive') ? await boardActions(db, itemName) : {}
         const actions = {
@@ -426,7 +518,9 @@ export const createApp = (deps: AppDeps) => {
             const entry = view.byName.get(itemName)
             if (!admin || !entry || !may(user, 'catalog')) return 404
             const { folderId, songKey } = entry.song
-            return admin.maintenance.start(`admin ${user.handle}`, user, { kind: 'reingest', folderId, songKey }) ? { key: '', hashes: [], shouldUpdateItem: true } : 400
+            return admin.maintenance.start(`admin ${user.handle}`, user, { kind: 'reingest', folderId, songKey })
+                ? { key: '', hashes: [], shouldUpdateItem: true }
+                : 400
         }
         if (value.type === 'archiveBoard' || value.type === 'reopenBoard') {
             const user = sessions && session ? await sessions.user(session) : undefined
@@ -434,11 +528,19 @@ export const createApp = (deps: AppDeps) => {
             if (!db || !may(user, 'boards.archive') || !view.byName.has(itemName)) return 404
             const archiving = value.type === 'archiveBoard'
             const reason = archiving ? reasonOf(value.options.reason) : undefined
-            const board = archiving ? await archiveBoard(db, { levelName: itemName, by: user.id, ...(reason ? { reason } : {}) }) : await reopenBoard(db, itemName)
+            const board = archiving
+                ? await archiveBoard(db, { levelName: itemName, by: user.id, ...(reason ? { reason } : {}) })
+                : await reopenBoard(db, itemName)
             if (board === undefined) return 400
             const line = `${user.name}#${user.handle} ${archiving ? 'archived' : 'reopened'} board ${board} of ${itemName}${reason ? `: ${reason}` : ''}`
             admin?.log?.(line)
-            record({ actor: user, kind: archiving ? 'board.archive' : 'board.reopen', target: itemName, title: line, detail: { board, ...(reason ? { reason } : {}) } })
+            record({
+                actor: user,
+                kind: archiving ? 'board.archive' : 'board.reopen',
+                target: itemName,
+                title: line,
+                detail: { board, ...(reason ? { reason } : {}) },
+            })
             ratings?.recompute()
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
@@ -544,9 +646,19 @@ export const createApp = (deps: AppDeps) => {
         allowed: (user: SessionUser) => may(user, 'status.read'),
         item: () => {
             const r = status.current()
-            return { name: STATUS_POST, version: 1 as const, title: '#STATUS', time: r?.checkedAt ?? Date.now(), author: '#SERVER', tags: r ? [{ title: healthName(r.state) }] : [] }
+            return {
+                name: STATUS_POST,
+                version: 1 as const,
+                title: '#STATUS',
+                time: r?.checkedAt ?? Date.now(),
+                author: '#SERVER',
+                tags: r ? [{ title: healthName(r.state) }] : [],
+            }
         },
-        details: async (user: SessionUser) => ({ description: statusLines(await status.report()).join('\n'), actions: may(user, 'status.run') ? { refresh: true } : {} }),
+        details: async (user: SessionUser) => ({
+            description: statusLines(await status.report()).join('\n'),
+            actions: may(user, 'status.run') ? { refresh: true } : {},
+        }),
         submit: async (user: SessionUser, value: { type: string }) => {
             if (!may(user, 'status.run')) return 404
             if (value.type !== 'refresh') return 400
@@ -576,7 +688,9 @@ export const createApp = (deps: AppDeps) => {
                           item: () => adminPost(admin.maintenance, Date.now(), stagedNow),
                           allowed: (user: SessionUser) => may(user, 'catalog'),
                           details: async () => {
-                              const [staged, applied] = admin.catalog ? await Promise.all([admin.catalog.staged(), admin.catalog.applied()]) : [undefined, []]
+                              const [staged, applied] = admin.catalog
+                                  ? await Promise.all([admin.catalog.staged(), admin.catalog.applied()])
+                                  : [undefined, []]
                               stagedNow = staged !== undefined
                               return {
                                   description: `${describeMaintenance(admin.maintenance.status())}${admin.catalog ? `\n\n${catalogLines(staged, applied).join('\n')}` : ''}`,
@@ -589,8 +703,10 @@ export const createApp = (deps: AppDeps) => {
                               }
                           },
                           submit: async (user: SessionUser, value: { type: string; options: Record<string, unknown> }) => {
-                              const start = (job: MaintenanceJob) => (admin.maintenance.start(`admin ${user.handle}`, user, job) ? undefined : 400)
-                              if (value.type === 'run') return start(value.options.mode === 'apply' ? { kind: 'update', apply: 'always' } : { kind: 'build' })
+                              const start = (job: MaintenanceJob) =>
+                                  admin.maintenance.start(`admin ${user.handle}`, user, job) ? undefined : 400
+                              if (value.type === 'run')
+                                  return start(value.options.mode === 'apply' ? { kind: 'update', apply: 'always' } : { kind: 'build' })
                               if (value.type === 'applyStaged') return start({ kind: 'applyStaged' })
                               if (value.type === 'rollback') {
                                   const runId = typeof value.options.runId === 'string' ? value.options.runId : ''
@@ -606,7 +722,14 @@ export const createApp = (deps: AppDeps) => {
                                   record({ actor: user, kind: 'catalog.discard', title: line, ...(reason ? { detail: { reason } } : {}) })
                                   return undefined
                               }
-                              if (value.type !== 'reload' || !(await admin.reloadCatalog().then(() => true, () => false))) return 400
+                              if (
+                                  value.type !== 'reload' ||
+                                  !(await admin.reloadCatalog().then(
+                                      () => true,
+                                      () => false,
+                                  ))
+                              )
+                                  return 400
                               return undefined
                           },
                       },
@@ -627,7 +750,9 @@ export const createApp = (deps: AppDeps) => {
             { type: 'replay' },
             ...packTypes.map((type) => ({ type })),
             ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
-            ...(admin && (await allowed(admin, session, 'catalog')) ? [{ type: 'post' as const, title: '#SERVER', icon: 'customServer' as const, itemName: ADMIN_POST }] : []),
+            ...(admin && (await allowed(admin, session, 'catalog'))
+                ? [{ type: 'post' as const, title: '#SERVER', icon: 'customServer' as const, itemName: ADMIN_POST }]
+                : []),
             ...[postsScreen.logButton(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),
             { type: 'configuration' },
         ],
@@ -647,7 +772,9 @@ export const createApp = (deps: AppDeps) => {
         const levelData = levelDataFrom(deps.store, () => view.index, deps.builders)
         const servedLevel = (levelName: string): ServedLevel | undefined => {
             const entry = view.byName.get(levelName)
-            return entry?.chart.notesHash ? { dataKey: levelDataKey(entry.song, entry.chart, itemDeps), notesHash: entry.chart.notesHash } : undefined
+            return entry?.chart.notesHash
+                ? { dataKey: levelDataKey(entry.song, entry.chart, itemDeps), notesHash: entry.chart.notesHash }
+                : undefined
         }
         // Each board's top records on level details, kept until a record on the board changes.
         const topRecords = new Map<number, BoardRecord[]>()
@@ -677,7 +804,10 @@ export const createApp = (deps: AppDeps) => {
                 return entry ? [toReplayModel(r, entry, itemDeps, bests)] : []
             })
         /** The replay list's searches: Deleted only for moderators (not `player`: a profile opens it). */
-        const replaySearches = (user: SessionUser | undefined) => ({ advanced: true, ...(may(user, 'replays.moderate') ? { deleted: true } : {}) })
+        const replaySearches = (user: SessionUser | undefined) => ({
+            advanced: true,
+            ...(may(user, 'replays.moderate') ? { deleted: true } : {}),
+        })
         sonolus.replay.infoHandler = async ({ session }) => {
             const user = session ? await sessions.user(session) : undefined
             const bests = await bestsFor(session)
@@ -704,7 +834,10 @@ export const createApp = (deps: AppDeps) => {
         }
         /** A keyword or Advanced search as a filter on everyone's accepted replays, and its order. */
         const searchFilter = (q: ReplaySearch): ReplayFilter & ReplayOrder => ({
-            words: q.keywords.split(/\s+/).filter(Boolean).map((text) => ({ text, levels: levelsMatching(text) })),
+            words: q.keywords
+                .split(/\s+/)
+                .filter(Boolean)
+                .map((text) => ({ text, levels: levelsMatching(text) })),
             ...(q.level ? { levels: levelsMatching(q.level) } : {}),
             ...(q.author ? { author: q.author } : {}),
             sort: q.sort,
@@ -720,14 +853,24 @@ export const createApp = (deps: AppDeps) => {
                 const raw = search.options.author
                 const author = (typeof raw === 'string' ? raw.trim() : '') || undefined
                 const pageCount = Math.max(1, Math.ceil((await countDeletedReplays(resultsDb, author)) / REPLAYS_PER_PAGE))
-                const items = replayModels(await deletedReplays(resultsDb, { limit: REPLAYS_PER_PAGE, offset, author }), await bestsFor(session))
+                const items = replayModels(
+                    await deletedReplays(resultsDb, { limit: REPLAYS_PER_PAGE, offset, author }),
+                    await bestsFor(session),
+                )
                 return { searches: forms, pageCount, items }
             }
             const playerId = search.type === 'player' ? search.options.player : undefined
             const query = toReplaySearch(search)
-            const filter = playerId ? { ...replayFilterFor(playerId, user?.id), withBanned: may(user, 'players.ban') } : query ? searchFilter(query) : {}
+            const filter = playerId
+                ? { ...replayFilterFor(playerId, user?.id), withBanned: may(user, 'players.ban') }
+                : query
+                  ? searchFilter(query)
+                  : {}
             const pageCount = Math.max(1, Math.ceil((await countRecentReplays(resultsDb, filter)) / REPLAYS_PER_PAGE))
-            const items = replayModels(await recentReplays(resultsDb, { ...filter, limit: REPLAYS_PER_PAGE, offset }), await bestsFor(session))
+            const items = replayModels(
+                await recentReplays(resultsDb, { ...filter, limit: REPLAYS_PER_PAGE, offset }),
+                await bestsFor(session),
+            )
             return { searches: forms, pageCount, items }
         }
         // A watchable replay, with Delete for moderators; a deleted one only for moderators, with Restore.
@@ -769,7 +912,12 @@ export const createApp = (deps: AppDeps) => {
             const verb = value.type === 'delete' ? 'deleted' : 'restored'
             moderated(
                 `${user.name}#${user.handle} ${verb} replay ${id} of ${done.playerId}${reason ? `: ${reason}` : ''}`,
-                { actor: user, kind: value.type === 'delete' ? 'replay.delete' : 'replay.restore', target: String(id), detail: { player: done.playerId, ...(reason ? { reason } : {}) } },
+                {
+                    actor: user,
+                    kind: value.type === 'delete' ? 'replay.delete' : 'replay.restore',
+                    target: String(id),
+                    detail: { player: done.playerId, ...(reason ? { reason } : {}) },
+                },
                 done.leaderboardId,
             )
             return { key: '', hashes: [], shouldUpdateItem: true }
@@ -788,7 +936,8 @@ export const createApp = (deps: AppDeps) => {
                 // The rating after the achievement, the first tag.
                 return { ...item, tags: [...item.tags.slice(0, 1), { title: ratingText(rating) }, ...item.tags.slice(1)] }
             },
-            replays: async (filter, page, session) => replayModels(await recentReplays(resultsDb, { ...filter, ...page }), await bestsFor(session)),
+            replays: async (filter, page, session) =>
+                replayModels(await recentReplays(resultsDb, { ...filter, ...page }), await bestsFor(session)),
         })
 
         // Leaderboards: the open board, the player's place on it, the archived boards.
@@ -856,7 +1005,8 @@ export const createApp = (deps: AppDeps) => {
         app.use((req, res, next) => {
             const started = Date.now()
             res.on('finish', () => {
-                if (res.statusCode >= 400) onErrorResponse(`${res.statusCode} ${req.method} ${req.originalUrl} (${Date.now() - started} ms)`)
+                if (res.statusCode >= 400)
+                    onErrorResponse(`${res.statusCode} ${req.method} ${req.originalUrl} (${Date.now() - started} ms)`)
             })
             next()
         })
@@ -878,7 +1028,11 @@ export const createApp = (deps: AppDeps) => {
             if (publisher && file.rescObject) return redirectTo(res, publisher.urlOf(file.rescObject))
             const stored = await deps.store.get(replayObject(kind, key))
             if (!stored) return void res.status(404).end()
-            res.set({ 'content-type': 'application/octet-stream', 'content-length': String(stored.size), 'cache-control': 'public, max-age=31536000, immutable' })
+            res.set({
+                'content-type': 'application/octet-stream',
+                'content-length': String(stored.size),
+                'cache-control': 'public, max-age=31536000, immutable',
+            })
             stored.stream.pipe(res)
             void publisher?.publish(kind, key)
         }

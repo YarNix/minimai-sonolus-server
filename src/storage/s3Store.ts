@@ -43,7 +43,13 @@ export class S3Store implements ObjectStore {
     }
     async put(key: string, body: Buffer, opts?: PutOptions) {
         await this.client.send(
-            new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: opts?.contentType, CacheControl: opts?.cacheControl }),
+            new PutObjectCommand({
+                Bucket: this.bucket,
+                Key: key,
+                Body: body,
+                ContentType: opts?.contentType,
+                CacheControl: opts?.cacheControl,
+            }),
         )
     }
     async get(key: string) {
@@ -71,9 +77,7 @@ export class S3Store implements ObjectStore {
         const out: string[] = []
         let token: string | undefined
         do {
-            const r = await this.client.send(
-                new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
-            )
+            const r = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }))
             for (const o of r.Contents ?? []) if (o.Key) out.push(o.Key)
             token = r.IsTruncated ? r.NextContinuationToken : undefined
         } while (token)

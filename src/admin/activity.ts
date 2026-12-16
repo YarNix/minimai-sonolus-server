@@ -7,7 +7,16 @@ import { type ActivityPatch, type ActorKind, insertActivity, updateActivity } fr
 export const ACTIVITY_GROUPS = {
     catalog: ['maintenance', 'catalog.stage', 'catalog.apply', 'catalog.discard', 'catalog.rollback', 'song.reingest'],
     songs: ['song.edit', 'song.hide', 'song.show', 'level.data'],
-    moderation: ['player.ban', 'player.unban', 'replay.delete', 'replay.restore', 'replay.purge', 'record.remove', 'board.archive', 'board.reopen'],
+    moderation: [
+        'player.ban',
+        'player.unban',
+        'replay.delete',
+        'replay.restore',
+        'replay.purge',
+        'record.remove',
+        'board.archive',
+        'board.reopen',
+    ],
     server: ['server.start', 'health.change', 'report.daily'],
     posts: ['post.create', 'post.update', 'post.pin', 'post.unpin', 'post.delete'],
 } as const
@@ -41,7 +50,10 @@ export type Activity = {
     update: (id: number, patch: ActivityPatch) => Promise<void>
 }
 
-export const createActivity = (db: Database | undefined, onError: (error: unknown) => void = (e) => console.error('activity:', e)): Activity => ({
+export const createActivity = (
+    db: Database | undefined,
+    onError: (error: unknown) => void = (e) => console.error('activity:', e),
+): Activity => ({
     write: async (e, o = {}) => {
         if (!db) return undefined
         const { actor, ...rest } = e

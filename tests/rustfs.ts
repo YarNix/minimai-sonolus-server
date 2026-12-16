@@ -36,7 +36,11 @@ const fromEnv = (env: NodeJS.ProcessEnv): S3Endpoint | undefined =>
           }
         : undefined
 
-const dockerRunning = () => run('docker', ['info', '--format', '{{.ServerVersion}}']).then(() => true, () => false)
+const dockerRunning = () =>
+    run('docker', ['info', '--format', '{{.ServerVersion}}']).then(
+        () => true,
+        () => false,
+    )
 
 /** Removes containers (and their volumes) that runs killed before their cleanup left behind. */
 const removeLeftovers = async () => {
@@ -48,7 +52,13 @@ const waitUntilServing = async (endpoint: string, timeoutMs: number) => {
     const deadline = Date.now() + timeoutMs
     for (;;) {
         // Any HTTP answer (403 for an unsigned request) means the S3 API is up.
-        if (await fetch(endpoint).then(() => true, () => false)) return
+        if (
+            await fetch(endpoint).then(
+                () => true,
+                () => false,
+            )
+        )
+            return
         if (Date.now() > deadline) throw new Error(`RustFS did not answer at ${endpoint} within ${timeoutMs / 1000} s`)
         await new Promise((r) => setTimeout(r, 250))
     }
@@ -60,14 +70,24 @@ export const s3Endpoint = async (env = process.env): Promise<S3Endpoint | { skip
     if (external) return external
     if (!(await dockerRunning())) return { skip: 'Docker is not running and STORAGE_S3_ENDPOINT is not set' }
     await removeLeftovers()
-    const { stdout } = await run('docker', [
-        'run', '--detach', '--rm',
-        '--label', LABEL,
-        '--publish', '127.0.0.1::9000',
-        '--env', `RUSTFS_ACCESS_KEY=${ACCESS_KEY}`,
-        '--env', `RUSTFS_SECRET_KEY=${SECRET_KEY}`,
-        RUSTFS_IMAGE,
-    ], { timeout: 10 * 60_000 }) // the first run pulls the image
+    const { stdout } = await run(
+        'docker',
+        [
+            'run',
+            '--detach',
+            '--rm',
+            '--label',
+            LABEL,
+            '--publish',
+            '127.0.0.1::9000',
+            '--env',
+            `RUSTFS_ACCESS_KEY=${ACCESS_KEY}`,
+            '--env',
+            `RUSTFS_SECRET_KEY=${SECRET_KEY}`,
+            RUSTFS_IMAGE,
+        ],
+        { timeout: 10 * 60_000 },
+    ) // the first run pulls the image
     const id = stdout.trim()
     const stop = () => run('docker', ['rm', '--force', '--volumes', id]).then(() => undefined)
     try {

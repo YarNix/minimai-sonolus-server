@@ -23,7 +23,10 @@ const setUp = async () => {
     const boards: Record<string, number> = {}
     for (const level of ['a', 'b']) {
         await db.query(`insert into levels (name, song_key, slot, inote, data_key) values ($1, 's', 4, 5, 'level')`, [level])
-        const rows = await db.query<{ id: string }>(`insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, 'n', 'r', '{}') returning id`, [level])
+        const rows = await db.query<{ id: string }>(
+            `insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, 'n', 'r', '{}') returning id`,
+            [level],
+        )
         boards[level] = Number(rows[0]!.id)
     }
     for (const p of ['p1', 'p2', 'p3']) await db.query(`insert into players (id, handle, name) values ($1, $1, $1)`, [p])
@@ -35,15 +38,36 @@ const setUp = async () => {
         const configurationKey = shared ? `c${n - 1}` : `c${n}`
         await store.put(`replay/data/${dataKey}`, Buffer.from('d'))
         await store.put(`replay/configuration/${configurationKey}`, Buffer.from('c'))
-        await saveReplayFiles(db, [{ kind: 'replay_data', key: dataKey, size: 1, sha1: dataKey }, { kind: 'replay_configuration', key: configurationKey, size: 1, sha1: configurationKey }], playerId)
+        await saveReplayFiles(
+            db,
+            [
+                { kind: 'replay_data', key: dataKey, size: 1, sha1: dataKey },
+                { kind: 'replay_configuration', key: configurationKey, size: 1, sha1: configurationKey },
+            ],
+            playerId,
+        )
         const leaderboardId = boards[best?.level ?? 'a']!
         const id = await insertReplay(db, {
-            playerId, leaderboardId, levelDataKey: 'level', dataKey, configurationKey,
-            accepted: true, score: { achievementUnits: best?.units ?? 0, dxScore: 0, maxCombo: 0, grade: 'NONE', judgments: {}, endedByChallenge: false },
+            playerId,
+            leaderboardId,
+            levelDataKey: 'level',
+            dataKey,
+            configurationKey,
+            accepted: true,
+            score: { achievementUnits: best?.units ?? 0, dxScore: 0, maxCombo: 0, grade: 'NONE', judgments: {}, endedByChallenge: false },
         })
         // Older than now by `days`, and in the order made (ids break ties).
         await db.query(`update replays set created_at = now() - $2 * interval '1 day' + $1 * interval '1 second' where id = $1`, [id, days])
-        if (best) await raiseBest(db, { playerId, leaderboardId, achievementUnits: best.units, dxScore: 0, maxCombo: 0, grade: 'NONE', replayId: id })
+        if (best)
+            await raiseBest(db, {
+                playerId,
+                leaderboardId,
+                achievementUnits: best.units,
+                dxScore: 0,
+                maxCombo: 0,
+                grade: 'NONE',
+                replayId: id,
+            })
         return id
     }
     const ids = async () => (await db.query<{ id: string }>('select id from replays order by id')).map((r) => Number(r.id))
@@ -134,15 +158,32 @@ describe('replay retention', () => {
     it('cleans up expired sessions and stale pending uploads with the replays', async () => {
         const { db, store, replay } = await setUp()
         await replay('p1', 31)
-        await db.query(`insert into sessions (token_hash, player_id, expires_at) values ('old', 'p1', now() - interval '1 minute'), ('live', 'p1', now() + interval '1 day')`)
+        await db.query(
+            `insert into sessions (token_hash, player_id, expires_at) values ('old', 'p1', now() - interval '1 minute'), ('live', 'p1', now() + interval '1 day')`,
+        )
         await db.query(
             `insert into pending_uploads (key, player_id, level_name, level_data_key, data_hash, configuration_hash, created_at)
              values ('stale', 'p1', 'a', 'level', 'h', 'h', now() - interval '2 hours'), ('fresh', 'p1', 'a', 'level', 'h', 'h', now())`,
         )
         const lines: string[] = []
-        assert.deepEqual(await runCleanup({ db, store, retention: RULES, log: (l) => lines.push(l) }), { replays: 1, purged: 0, sessions: 1, pending: 1, files: { stamped: 0, deleted: 0 } })
-        assert.deepEqual((await db.query<{ token_hash: string }>('select token_hash from sessions')).map((r) => r.token_hash), ['live'])
-        assert.deepEqual((await db.query<{ key: string }>('select key from pending_uploads')).map((r) => r.key), ['fresh'])
-        assert.match(lines[0]!, /1 replays, 0 deleted replays, 1 expired sessions, 1 stale pending uploads deleted; 0 files no longer referenced, 0 deleted after 7 days$/)
+        assert.deepEqual(await runCleanup({ db, store, retention: RULES, log: (l) => lines.push(l) }), {
+            replays: 1,
+            purged: 0,
+            sessions: 1,
+            pending: 1,
+            files: { stamped: 0, deleted: 0 },
+        })
+        assert.deepEqual(
+            (await db.query<{ token_hash: string }>('select token_hash from sessions')).map((r) => r.token_hash),
+            ['live'],
+        )
+        assert.deepEqual(
+            (await db.query<{ key: string }>('select key from pending_uploads')).map((r) => r.key),
+            ['fresh'],
+        )
+        assert.match(
+            lines[0]!,
+            /1 replays, 0 deleted replays, 1 expired sessions, 1 stale pending uploads deleted; 0 files no longer referenced, 0 deleted after 7 days$/,
+        )
     })
 })

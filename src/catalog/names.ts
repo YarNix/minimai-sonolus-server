@@ -18,8 +18,7 @@ export const makeSongKey = (zetarakuId: string, title: string, romanizedTitle?: 
     return `${slugify(romanizedTitle ?? title)}-${hash}`
 }
 
-export const makeLevelName = (song: Pick<Song, 'songKey' | 'charts'>, slot: number) =>
-    `${song.songKey}-${difficultyName(song, slot)}`
+export const makeLevelName = (song: Pick<Song, 'songKey' | 'charts'>, slot: number) => `${song.songKey}-${difficultyName(song, slot)}`
 
 type Identity = Pick<Song, 'zetarakuId' | 'title' | 'folderId'>
 

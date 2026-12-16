@@ -19,8 +19,13 @@ export const toBackground: Backgrounder = async (cover) => {
     // Never enlarged: a cover smaller than BACKGROUND_SIZE keeps its shorter side.
     const size = Math.min(width, height, BACKGROUND_SIZE)
     const square = await image.resize(size, size, { fit: 'cover' }).ensureAlpha().png().toBuffer()
-    const circle = Buffer.from(`<svg width="${size}" height="${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}" fill="#fff"/></svg>`)
-    return sharp(square).composite([{ input: circle, blend: 'dest-in' }]).png().toBuffer()
+    const circle = Buffer.from(
+        `<svg width="${size}" height="${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}" fill="#fff"/></svg>`,
+    )
+    return sharp(square)
+        .composite([{ input: circle, blend: 'dest-in' }])
+        .png()
+        .toBuffer()
 }
 
 /** A constant file every song's background shares, served from memory: gzipped JSON, keyed by its SHA-1. */

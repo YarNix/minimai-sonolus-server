@@ -43,7 +43,10 @@ export const createPublisher = (deps: PublisherDeps): Publisher => {
         const stored = await deps.store.get(object)
         if (!stored) throw new Error(`${object} is not in the store`)
         const body = await readAll(stored.stream)
-        await deps.bucket.store.put(object, body, { contentType: stored.contentType ?? contentTypeOf(kind), cacheControl: BUCKET_CACHE_CONTROL })
+        await deps.bucket.store.put(object, body, {
+            contentType: stored.contentType ?? contentTypeOf(kind),
+            cacheControl: BUCKET_CACHE_CONTROL,
+        })
         return deps.record(kind, key, object)
     }
 

@@ -30,20 +30,39 @@ import { copyPack, ingestSample } from './support.js'
 const available = await hasFfmpeg()
 const sha1 = (body: Buffer) => createHash('sha1').update(body).digest('hex')
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 /** A sine tone `seconds` long, in `ext`. */
 const tone = async (seconds: number, ext: string, frequency = 440) => {
     const dir = await mkdtemp(join(tmpdir(), 'tone-'))
     const file = join(dir, `tone.${ext}`)
     await new Promise<void>((resolve, reject) =>
-        execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=frequency=${frequency}:duration=${seconds}`, '-y', file], (e) => (e ? reject(e) : resolve())),
+        execFile(
+            'ffmpeg',
+            ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=frequency=${frequency}:duration=${seconds}`, '-y', file],
+            (e) => (e ? reject(e) : resolve()),
+        ),
     )
     const bytes = await readFile(file)
     await rm(dir, { recursive: true, force: true })
     return bytes
 }
-const image = () => sharp({ create: { width: 600, height: 600, channels: 3, background: '#3366cc' } }).png().toBuffer()
+const image = () =>
+    sharp({ create: { width: 600, height: 600, channels: 3, background: '#3366cc' } })
+        .png()
+        .toBuffer()
 
 describe('admins replacing music, cover and preview', { skip: available ? false : 'ffmpeg is not on PATH' }, () => {
     let db: Awaited<ReturnType<typeof openDatabase>>
@@ -74,7 +93,13 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
             resources: new ResourceIndex(),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(['a'.repeat(64)]), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: (l) => logged.push(l) },
+            admin: {
+                sessions,
+                adminIds: new Set(['a'.repeat(64)]),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: (l) => logged.push(l),
+            },
             songOverrides: await loadOverrides(db),
             uploadTools: { audio, thumbnail: toThumbnail, background: toBackground },
         })
@@ -101,7 +126,11 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
     const upload = (key: string, files: Buffer[], session = admin) => {
         const form = new FormData()
         for (const f of files) form.append('files', new Blob([new Uint8Array(f)]), sha1(f))
-        return fetch(`${base()}/sonolus/levels/${level()}/upload`, { method: 'POST', headers: { ...headers(session), 'sonolus-upload-key': key }, body: form })
+        return fetch(`${base()}/sonolus/levels/${level()}/upload`, {
+            method: 'POST',
+            headers: { ...headers(session), 'sonolus-upload-key': key },
+            body: form,
+        })
     }
     /** Submits the form with these fields, uploads the files it asks for, and returns the two statuses. */
     const editWith = async (fields: Partial<Record<'bgm' | 'cover' | 'preview', Buffer | ''>>) => {
@@ -117,7 +146,8 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
         return [200, (await upload(key, files)).status]
     }
     const urlKey = (url: string | null | undefined) => url?.split('/').pop()
-    const form = async () => Object.fromEntries((await details()).actions.find((a) => a.type === 'edit')!.options.map((o) => [o.query, o.def]))
+    const form = async () =>
+        Object.fromEntries((await details()).actions.find((a) => a.type === 'edit')!.options.map((o) => [o.query, o.def]))
 
     it('offers the Edit form to admins only, each field empty while Drive serves the file', async () => {
         assert.deepEqual(await form(), { data: '', bgm: '', cover: '', preview: '' })
@@ -143,7 +173,12 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
         assert.ok(await store.head(`uploads/${sha1(music)}`), 'the original is kept')
         const other = (await (await fetch(`${base()}/sonolus/levels/${sample.song.charts[1]!.name}`)).json()) as { item: LevelItem }
         assert.equal(urlKey(other.item.bgm.url), sha1(music), 'every difficulty')
-        assert.deepEqual(await form(), { data: '', bgm: sha1(music), cover: '', preview: derivedPreviewKey(sha1(music), sample.song.demoSeek!) })
+        assert.deepEqual(await form(), {
+            data: '',
+            bgm: sha1(music),
+            cover: '',
+            preview: derivedPreviewKey(sha1(music), sample.song.demoSeek!),
+        })
         assert.match(logged.at(-1)!, /^admin#admin edited plain-song-\w+: bgm Drive → \w{8}, preview Drive → \w{8}$/)
     })
     it('keeps an uploaded preview through a music upload and a music revert', async () => {

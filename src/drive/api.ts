@@ -63,7 +63,15 @@ export class ApiDriveSource implements DriveSource, DriveTree, DriveBatch {
             folderIds
                 .map((id, i) => {
                     const params = this.listParams(`${quote(id)} in parents and trashed = false`)
-                    return [`--${boundary}`, 'Content-Type: application/http', `Content-ID: <item${i}>`, '', `GET /drive/v3/files?${params.toString()}`, '', ''].join(CRLF)
+                    return [
+                        `--${boundary}`,
+                        'Content-Type: application/http',
+                        `Content-ID: <item${i}>`,
+                        '',
+                        `GET /drive/v3/files?${params.toString()}`,
+                        '',
+                        '',
+                    ].join(CRLF)
                 })
                 .join('') + `--${boundary}--${CRLF}`
         const response = await this.get(BATCH_API, `${folderIds.length} folders`, {
@@ -82,7 +90,10 @@ export class ApiDriveSource implements DriveSource, DriveTree, DriveBatch {
             const bodyStart = part.indexOf('\r\n\r\n', status.index)
             const page = JSON.parse(part.slice(bodyStart).trim()) as ApiList
             if (page.nextPageToken) continue
-            byFolder.set(id, (page.files ?? []).filter((f) => f.mimeType !== FOLDER).map((f) => this.file(f)))
+            byFolder.set(
+                id,
+                (page.files ?? []).filter((f) => f.mimeType !== FOLDER).map((f) => this.file(f)),
+            )
         }
         return byFolder
     }
@@ -137,7 +148,10 @@ export class ApiDriveSource implements DriveSource, DriveTree, DriveBatch {
     private async get(url: string, what: string, init: RequestInit = {}) {
         let response: Response
         try {
-            response = await this.fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), 'x-goog-api-key': this.key } })
+            response = await this.fetch(url, {
+                ...init,
+                headers: { ...(init.headers as Record<string, string>), 'x-goog-api-key': this.key },
+            })
         } catch (error) {
             throw new DriveError(`${what}: ${error instanceof Error ? error.message : String(error)}`, true)
         }

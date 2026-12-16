@@ -13,7 +13,10 @@ const RESOURCE_TYPES = ['skin', 'background', 'effect', 'particle'] as const
 
 type Named = { items: { name: string }[] }
 /** The parts of a Sonolus instance this needs, whatever its forms. */
-type Target = { load(path: string): void; add(data: string): Srl; engine: { items: EngineItemModel[] } } & Record<(typeof RESOURCE_TYPES)[number], Named>
+type Target = { load(path: string): void; add(data: string): Srl; engine: { items: EngineItemModel[] } } & Record<
+    (typeof RESOURCE_TYPES)[number],
+    Named
+>
 
 /** Keeps the first item of each name. */
 const dedupe = (group: Named) => {
@@ -32,7 +35,8 @@ export const installItems = (sonolus: Target, packDir: string, defaults: EngineD
     dedupe(sonolus.engine)
 
     for (const type of RESOURCE_TYPES) {
-        if (!sonolus[type].items.some((item) => item.name === defaults[type])) throw new Error(`sonolus.engine.${type}: no ${type} named ${defaults[type]} in the packs`)
+        if (!sonolus[type].items.some((item) => item.name === defaults[type]))
+            throw new Error(`sonolus.engine.${type}: no ${type} named ${defaults[type]} in the packs`)
     }
 
     const packEngine = sonolus.engine.items.findIndex((item) => item.name === databaseEngineItem.name)

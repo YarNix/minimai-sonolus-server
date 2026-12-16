@@ -44,10 +44,19 @@ describe("a player's rating", () => {
         const r = playerRating(bests)
         assert.equal(r.newest.length, 15)
         assert.equal(r.oldest.length, 35)
-        assert.deepEqual(r.newest.slice(0, 2).map((b) => b.levelName), ['new19', 'new18'])
-        assert.deepEqual(r.oldest.slice(0, 1).map((b) => b.levelName), ['old39'])
+        assert.deepEqual(
+            r.newest.slice(0, 2).map((b) => b.levelName),
+            ['new19', 'new18'],
+        )
+        assert.deepEqual(
+            r.oldest.slice(0, 1).map((b) => b.levelName),
+            ['old39'],
+        )
         assert.ok(!r.oldest.some((b) => b.levelName.startsWith('new')), 'a 16th new level is not counted among the old')
-        assert.equal(r.rating, [...r.newest, ...r.oldest].reduce((n, b) => n + b.rating, 0))
+        assert.equal(
+            r.rating,
+            [...r.newest, ...r.oldest].reduce((n, b) => n + b.rating, 0),
+        )
         assert.equal(r.newest[0]!.rating, levelRating(11.9, pct(100.5), 'NONE'))
     })
     it('takes what there is when fewer were played, and is 0 without bests', () => {

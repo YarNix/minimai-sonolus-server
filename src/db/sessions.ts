@@ -40,7 +40,9 @@ export class DbSessions implements SessionStore {
     /** The session's player; none for a banned one (a ban ends their sessions, and sign-in refuses them). */
     async user(session: string | undefined): Promise<SessionUser | undefined> {
         if (!session) return undefined
-        const rows = await this.db.query<Omit<SessionUser, 'firstSeen' | 'lastReadPostAt'> & { first_seen: Date | string; last_read_post_at: Date | string | null }>(
+        const rows = await this.db.query<
+            Omit<SessionUser, 'firstSeen' | 'lastReadPostAt'> & { first_seen: Date | string; last_read_post_at: Date | string | null }
+        >(
             `select p.id, p.handle, p.name, p.roles, p.first_seen, p.last_read_post_at from sessions s join players p on p.id = s.player_id
              where s.token_hash = $1 and s.expires_at > $2 and not ${bannedSql('p', '$2')}`,
             [hashOf(session), new Date(this.now()).toISOString()],
@@ -48,6 +50,10 @@ export class DbSessions implements SessionStore {
         const r = rows[0]
         if (!r) return undefined
         const { first_seen, last_read_post_at, ...user } = r
-        return { ...user, firstSeen: new Date(first_seen), ...(last_read_post_at === null ? {} : { lastReadPostAt: new Date(last_read_post_at) }) }
+        return {
+            ...user,
+            firstSeen: new Date(first_seen),
+            ...(last_read_post_at === null ? {} : { lastReadPostAt: new Date(last_read_post_at) }),
+        }
     }
 }

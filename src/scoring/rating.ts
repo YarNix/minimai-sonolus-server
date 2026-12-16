@@ -40,7 +40,8 @@ export const levelRating = (internalLevel: number, achievementUnits: number, top
 export type RatingInput = { levelName: string; internalLevel: number; achievementUnits: number; topGrade: string; isNew: boolean }
 export type RatedBest = RatingInput & { rating: number }
 
-const byRating = (a: RatedBest, b: RatedBest) => b.rating - a.rating || b.achievementUnits - a.achievementUnits || a.levelName.localeCompare(b.levelName)
+const byRating = (a: RatedBest, b: RatedBest) =>
+    b.rating - a.rating || b.achievementUnits - a.achievementUnits || a.levelName.localeCompare(b.levelName)
 
 /** The player's rating: the best 15 new levels and the best 35 old ones (each highest first), and their sum. */
 export const playerRating = (bests: readonly RatingInput[]) => {

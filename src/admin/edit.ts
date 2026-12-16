@@ -12,7 +12,15 @@ import type { Song } from '../catalog/schema.js'
 import { SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import type { Database } from '../db/database.js'
 import { type Settled, settleBoards } from '../db/levels.js'
-import { type LevelOverride, OVERRIDE_KINDS, type OverrideColumn, type SongOverrides, loadOverrides, setLevelOverride, setOverrides } from '../db/overrides.js'
+import {
+    type LevelOverride,
+    OVERRIDE_KINDS,
+    type OverrideColumn,
+    type SongOverrides,
+    loadOverrides,
+    setLevelOverride,
+    setOverrides,
+} from '../db/overrides.js'
 import { saveResources } from '../db/resources.js'
 import { derivedBackgroundKey, derivedPreviewKey, objectName } from '../files/keys.js'
 import type { Publisher } from '../files/publish.js'
@@ -51,7 +59,13 @@ export const editForm = (current: EditCurrent = {}) =>
         options: Object.fromEntries(
             EDIT_FIELDS.map((f) => [
                 f,
-                { name: NAMES[f], required: false, type: 'file' as const, def: current[f] ?? '', validation: { type: VALIDATION[f], maxSize: ADMIN_UPLOAD_BYTES } },
+                {
+                    name: NAMES[f],
+                    required: false,
+                    type: 'file' as const,
+                    def: current[f] ?? '',
+                    validation: { type: VALIDATION[f], maxSize: ADMIN_UPLOAD_BYTES },
+                },
             ]),
         ),
     }) satisfies ServerFormModel
@@ -61,7 +75,15 @@ export type EditLevel = { name: string; driveNotesHash: string | null }
 
 type Changes = Partial<Record<OverrideColumn | 'data', string | null>>
 type Pending = { song: Song; level: EditLevel; admin: SessionUser; changes: Changes; uploads: UploadField[]; at: number }
-type Built = { kind: string; key: string; body: Buffer; contentType: string; original?: Buffer; source: 'upload' | 'derived'; facts?: LevelFacts }
+type Built = {
+    kind: string
+    key: string
+    body: Buffer
+    contentType: string
+    original?: Buffer
+    source: 'upload' | 'derived'
+    facts?: LevelFacts
+}
 
 /** How long a submitted edit waits for its files. */
 const PENDING_MS = 60 * 60 * 1000
@@ -119,7 +141,13 @@ export const createEdits = (deps: EditDeps) => {
         else if (changes.cover && deps.tools.background) {
             const cover = built.find((b) => b.kind === 'level_cover')!
             const body = await deps.tools.background(cover.original!)
-            built.push({ kind: 'background_image', key: derivedBackgroundKey(changes.cover), body, contentType: 'image/png', source: 'derived' })
+            built.push({
+                kind: 'background_image',
+                key: derivedBackgroundKey(changes.cover),
+                body,
+                contentType: 'image/png',
+                source: 'derived',
+            })
             changes.background = derivedBackgroundKey(changes.cover)
         }
         const { data, ...songChanges } = changes
@@ -131,13 +159,17 @@ export const createEdits = (deps: EditDeps) => {
         }
         const settled = await deps.db.transaction(async (tx): Promise<Settled | undefined> => {
             for (const source of ['upload', 'derived'] as const) {
-                const rows = built.filter((b) => b.source === source).map((b) => ({ kind: b.kind as never, key: b.key, size: b.body.length, sha1: sha1(b.body) }))
+                const rows = built
+                    .filter((b) => b.source === source)
+                    .map((b) => ({ kind: b.kind as never, key: b.key, size: b.body.length, sha1: sha1(b.body) }))
                 await saveResources(tx, rows, source, admin.id)
             }
             if (!(await setOverrides(tx, song.songKey, songChanges))) throw new UploadError(`${song.songKey} has no row`)
             if (data === undefined) return undefined
             if (!(await setLevelOverride(tx, level.name, data))) throw new UploadError(`${level.name} has no row`)
-            return settleBoards(tx, [{ name: level.name, notes_hash: facts?.notesHash ?? level.driveNotesHash }], rules, { overridden: true })
+            return settleBoards(tx, [{ name: level.name, notes_hash: facts?.notesHash ?? level.driveNotesHash }], rules, {
+                overridden: true,
+            })
         })
         for (const b of built) deps.resources.record(b.kind as never, b.key, b.body)
         const next = await loadOverrides(deps.db)
@@ -149,7 +181,9 @@ export const createEdits = (deps: EditDeps) => {
             deps.levelsChanged?.()
         }
         for (const b of built) void deps.publisher?.publish(b.kind, b.key)
-        const said = (Object.keys(changes) as (keyof Changes)[]).map((f) => `${f} ${current[f]?.slice(0, 8) ?? 'Drive'} → ${changes[f]?.slice(0, 8) ?? 'Drive'}`)
+        const said = (Object.keys(changes) as (keyof Changes)[]).map(
+            (f) => `${f} ${current[f]?.slice(0, 8) ?? 'Drive'} → ${changes[f]?.slice(0, 8) ?? 'Drive'}`,
+        )
         const boards = settled && [
             ...(settled.archived.length > 0 ? ['board archived'] : []),
             ...(settled.reopened.length > 0 ? ['earlier board reopened'] : []),
@@ -157,7 +191,13 @@ export const createEdits = (deps: EditDeps) => {
         const where = data === undefined ? song.songKey : `${level.name} (${song.songKey})`
         const line = `${who(admin)} edited ${where}: ${said.join(', ')}${boards?.length ? `; ${boards.join(', ')}` : ''}`
         deps.log(line)
-        deps.record?.({ actor: admin, kind: data === undefined ? 'song.edit' : 'level.data', target: data === undefined ? song.songKey : level.name, title: line, ok: true })
+        deps.record?.({
+            actor: admin,
+            kind: data === undefined ? 'song.edit' : 'level.data',
+            target: data === undefined ? song.songKey : level.name,
+            title: line,
+            ok: true,
+        })
     }
 
     /** The submitted form: what changes, and the files to upload (their hashes). */
@@ -206,7 +246,13 @@ export const createEdits = (deps: EditDeps) => {
                 const hash = p.changes[f]!
                 const file = files.find((x) => x.originalname === hash && sha1(x.buffer) === hash)
                 if (!file) throw new UploadError(`${f}: the file is not the one submitted`)
-                built.push({ kind: KINDS[f], key: hash, original: file.buffer, source: 'upload', ...(await processUpload(f, file.buffer, deps.tools)) })
+                built.push({
+                    kind: KINDS[f],
+                    key: hash,
+                    original: file.buffer,
+                    source: 'upload',
+                    ...(await processUpload(f, file.buffer, deps.tools)),
+                })
             }
             await apply(p.song, p.level, admin, p.changes, built)
         } catch (error) {

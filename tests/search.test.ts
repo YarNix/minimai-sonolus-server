@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { DEFAULT_QUERY, compareLevels, paginate, parseRating, runQuery, servedSongs, shuffle, toEntries, withLevelOverrides } from '../src/catalog/search.js'
+import {
+    DEFAULT_QUERY,
+    compareLevels,
+    paginate,
+    parseRating,
+    runQuery,
+    servedSongs,
+    shuffle,
+    toEntries,
+    withLevelOverrides,
+} from '../src/catalog/search.js'
 import { ingestSample } from './support.js'
 
 const { catalog } = await ingestSample()
@@ -81,7 +91,10 @@ describe('search filters', () => {
         assert.deepEqual(titles(run({ random: true }, 7)), titles(run({ random: true }, 7)))
         assert.notDeepEqual(titles(run({ random: true }, 7)), titles(run({ random: true }, 8)))
         assert.deepEqual(new Set(titles(run({ random: true }, 7))), set(run({})))
-        assert.deepEqual(shuffle([1, 2, 3], 1).sort((a, b) => a - b), [1, 2, 3])
+        assert.deepEqual(
+            shuffle([1, 2, 3], 1).sort((a, b) => a - b),
+            [1, 2, 3],
+        )
     })
     it('orders levels as the game does', () =>
         assert.deepEqual(['13', '*', '12+', '12?', '12', '12+?', '7'].sort(compareLevels), ['7', '12', '12?', '12+', '12+?', '13', '*']))
@@ -111,13 +124,13 @@ describe('served songs', () => {
     })
 })
 
-
 describe("an admin's level data", () => {
     const plain = catalog.songs.find((s) => s.title === 'Plain Song')!
     const official = { tap: 10, hold: 2, slide: 1, touch: 0, break: 1 }
     const chart = { ...plain.charts[0]!, officialNotes: official, notesDiff: { tap: -3 } }
     const song = { ...plain, charts: [chart] }
-    const notesOf = (notes: typeof official) => withLevelOverrides([song], new Map([[chart.name, { notesHash: 'x', notes }]]))[0]!.charts[0]!
+    const notesOf = (notes: typeof official) =>
+        withLevelOverrides([song], new Map([[chart.name, { notesHash: 'x', notes }]]))[0]!.charts[0]!
 
     it("clears Drive's note-count difference when its counts are the official ones", () => {
         const served = notesOf(official)

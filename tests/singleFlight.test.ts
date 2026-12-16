@@ -27,7 +27,10 @@ describe('SingleFlight', () => {
         const flight = new SingleFlight()
         const failing = () => flight.run('k', async () => Promise.reject(new Error('boom')))
         const outcomes = await Promise.allSettled([failing(), failing()])
-        assert.deepEqual(outcomes.map((o) => o.status), ['rejected', 'rejected'])
+        assert.deepEqual(
+            outcomes.map((o) => o.status),
+            ['rejected', 'rejected'],
+        )
         assert.equal(await flight.run('k', async () => 'ok'), 'ok')
     })
     it('keeps different keys apart', async () => {

@@ -87,7 +87,12 @@ describe('maintenance', () => {
     it('records where and why a run failed, and stops there', async () => {
         let reached = false
         const m = new Maintenance(
-            () => [step('fetch', async () => { throw new Error('Drive said no') }), step('later', async () => ((reached = true), ''))],
+            () => [
+                step('fetch', async () => {
+                    throw new Error('Drive said no')
+                }),
+                step('later', async () => ((reached = true), '')),
+            ],
             { onLog: quiet },
         )
         m.start('test')
@@ -196,7 +201,10 @@ describe('server reload and the admin post', async () => {
     it('offers sign-in to everyone and the admin button to admins only', async () => {
         const buttons = async (session?: string) => ((await (await get('/sonolus/info', session)).json()) as Info).buttons
         assert.ok((await buttons()).some((b) => b.type === 'authentication'))
-        assert.equal((await buttons(player)).some((b) => b.type === 'post'), false)
+        assert.equal(
+            (await buttons(player)).some((b) => b.type === 'post'),
+            false,
+        )
         assert.deepEqual((await buttons(admin)).find((b) => b.type === 'post')?.itemName, 'maintenance')
         const serverButton = (await buttons(admin)).find((b) => b.type === 'post') as { title?: string; icon?: string }
         assert.deepEqual([serverButton.title, serverButton.icon], ['#SERVER', 'customServer'])
@@ -204,10 +212,16 @@ describe('server reload and the admin post', async () => {
     it('asks a signed-out user to sign in, hides the post from others, shows it to admins', async () => {
         assert.equal((await get('/sonolus/posts/maintenance')).status, 401)
         assert.equal((await get('/sonolus/posts/maintenance', player)).status, 404)
-        const details = (await (await get('/sonolus/posts/maintenance', admin)).json()) as { item: { name: string; title: string }; actions: { type: string }[] }
+        const details = (await (await get('/sonolus/posts/maintenance', admin)).json()) as {
+            item: { name: string; title: string }
+            actions: { type: string }[]
+        }
         assert.equal(details.item.name, ADMIN_POST)
         assert.ok(details.item.title)
-        assert.deepEqual(details.actions.map((a) => a.type), ['run', 'reload'])
+        assert.deepEqual(
+            details.actions.map((a) => a.type),
+            ['run', 'reload'],
+        )
         assert.equal(((await (await get('/sonolus/posts/list', player)).json()) as { items: unknown[] }).items.length, 0)
     })
     it('runs maintenance and reloads from the post', async () => {

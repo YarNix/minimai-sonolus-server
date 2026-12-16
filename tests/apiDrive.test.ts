@@ -16,7 +16,8 @@ const recording = (replies: Response[]) => {
     }
     return { calls, fetch }
 }
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const apiError = (status: number, reason: string) => json({ error: { code: status, message: reason, errors: [{ reason }] } }, status)
 const rejects = (promise: Promise<unknown>, retryable: boolean) =>
     assert.rejects(promise, (error: unknown) => error instanceof DriveError && error.retryable === retryable)
@@ -60,7 +61,9 @@ describe('ApiDriveSource', () => {
                 ],
             }),
         ])
-        assert.deepEqual(await new ApiDriveSource(KEY, fetch, () => NOW).listSubfolders('root'), [{ id: 'sub', name: 'Song', modified: '2024-05-29' }])
+        assert.deepEqual(await new ApiDriveSource(KEY, fetch, () => NOW).listSubfolders('root'), [
+            { id: 'sub', name: 'Song', modified: '2024-05-29' },
+        ])
     })
 
     it('downloads with alt=media and keeps the key out of the URL', async () => {
@@ -98,21 +101,30 @@ describe('ApiDriveSource', () => {
     })
 })
 
-describe('ApiDriveSource against real Drive', { skip: !process.env.GOOGLE_API_KEY && 'set GOOGLE_API_KEY (and DRIVE_LIVE=1) to run' }, () => {
-    it('lists a public folder the same way the folder view does', { skip: process.env.DRIVE_LIVE !== '1' }, async () => {
-        const { HttpDriveSource } = await import('../src/drive/source.js')
-        const folder = '1XvVggcwfWmmxYjQTn2ZYVcAF-skk8JDV'
-        const viaApi = await new ApiDriveSource(process.env.GOOGLE_API_KEY!).listFolder(folder)
-        const viaPage = await new HttpDriveSource().listFolder(folder)
-        const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
-        assert.deepEqual(viaApi.sort(byName), viaPage.sort(byName))
-    })
-    it('lists a batch of folders the same as one by one', { skip: (process.env.DRIVE_LIVE !== '1' || !process.env.DRIVE_ROOT) && 'set DRIVE_LIVE=1 and DRIVE_ROOT to run' }, async () => {
-        const api = new ApiDriveSource(process.env.GOOGLE_API_KEY!)
-        const [version] = await api.listSubfolders(process.env.DRIVE_ROOT!)
-        const songs = (await api.listSubfolders(version!.id)).slice(0, 5)
-        const batch = await api.listFolders(songs.map((s) => s.id))
-        const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
-        for (const song of songs) assert.deepEqual(batch.get(song.id)!.sort(byName), (await api.listFolder(song.id)).sort(byName), song.name)
-    })
-})
+describe(
+    'ApiDriveSource against real Drive',
+    { skip: !process.env.GOOGLE_API_KEY && 'set GOOGLE_API_KEY (and DRIVE_LIVE=1) to run' },
+    () => {
+        it('lists a public folder the same way the folder view does', { skip: process.env.DRIVE_LIVE !== '1' }, async () => {
+            const { HttpDriveSource } = await import('../src/drive/source.js')
+            const folder = '1XvVggcwfWmmxYjQTn2ZYVcAF-skk8JDV'
+            const viaApi = await new ApiDriveSource(process.env.GOOGLE_API_KEY!).listFolder(folder)
+            const viaPage = await new HttpDriveSource().listFolder(folder)
+            const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+            assert.deepEqual(viaApi.sort(byName), viaPage.sort(byName))
+        })
+        it(
+            'lists a batch of folders the same as one by one',
+            { skip: (process.env.DRIVE_LIVE !== '1' || !process.env.DRIVE_ROOT) && 'set DRIVE_LIVE=1 and DRIVE_ROOT to run' },
+            async () => {
+                const api = new ApiDriveSource(process.env.GOOGLE_API_KEY!)
+                const [version] = await api.listSubfolders(process.env.DRIVE_ROOT!)
+                const songs = (await api.listSubfolders(version!.id)).slice(0, 5)
+                const batch = await api.listFolders(songs.map((s) => s.id))
+                const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+                for (const song of songs)
+                    assert.deepEqual(batch.get(song.id)!.sort(byName), (await api.listFolder(song.id)).sort(byName), song.name)
+            },
+        )
+    },
+)

@@ -11,7 +11,14 @@ import { backgroundKey, bgmKey, coverKey, objectName, previewKey } from './keys.
 import { sourceObject } from './sources.js'
 
 /** The kinds kept only in the bucket once copied there. */
-export const BUCKET_ONLY_KINDS: readonly ResourceKind[] = ['level_bgm', 'level_cover', 'level_preview', 'background_image', 'replay_data', 'replay_configuration']
+export const BUCKET_ONLY_KINDS: readonly ResourceKind[] = [
+    'level_bgm',
+    'level_cover',
+    'level_preview',
+    'background_image',
+    'replay_data',
+    'replay_configuration',
+]
 
 /**
  * Deletes the local copy of each file of those kinds that the bucket has, at the same size. One whose copy is
@@ -59,7 +66,8 @@ export const dropSources = async (deps: { db: Database; store: ObjectStore; cata
         if (inBucket('level_bgm', bgmKey(song)) && inBucket('level_preview', previewKey(song))) await drop(sourceObject(track), 'tracks')
         if (cover) {
             named.add(sourceObject(cover))
-            if (inBucket('level_cover', coverKey(song)) && inBucket('background_image', backgroundKey(song))) await drop(sourceObject(cover), 'covers')
+            if (inBucket('level_cover', coverKey(song)) && inBucket('background_image', backgroundKey(song)))
+                await drop(sourceObject(cover), 'covers')
         }
     }
     for (const name of await deps.store.list('source/')) if (!named.has(name)) await drop(name, 'unused')

@@ -44,7 +44,9 @@ export const openDatabase = async (url: string, options: DatabaseOptions = {}): 
             const client = await pool.connect()
             try {
                 await client.query('begin')
-                const result = await fn({ query: async <T extends Row>(text: string, params?: unknown[]) => (await client.query(text, params)).rows as T[] })
+                const result = await fn({
+                    query: async <T extends Row>(text: string, params?: unknown[]) => (await client.query(text, params)).rows as T[],
+                })
                 await client.query('commit')
                 return result
             } catch (error) {
@@ -65,7 +67,10 @@ const openPglite = async (where: string): Promise<Database> => {
     return {
         query,
         exec: async (sql) => void (await db.exec(sql)),
-        transaction: (fn) => db.transaction((tx) => fn({ query: async <T extends Row>(text: string, params?: unknown[]) => (await tx.query<T>(text, params)).rows })),
+        transaction: (fn) =>
+            db.transaction((tx) =>
+                fn({ query: async <T extends Row>(text: string, params?: unknown[]) => (await tx.query<T>(text, params)).rows }),
+            ),
         close: () => db.close(),
     }
 }

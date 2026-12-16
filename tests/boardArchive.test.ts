@@ -31,9 +31,11 @@ const setUp = async () => {
     await db.query(`insert into players (id, handle, name) values ('admin', '1', 'Admin')`)
     const first = await db.transaction((tx) => boardForPlay(tx, 'lv', 'n', 'r', NOTES))
     const boards = async () =>
-        (await db.query<{ id: string; epoch: number; archived: boolean; archived_by: string | null }>('select id, epoch, archived, archived_by from leaderboards order by id')).map(
-            (b) => [Number(b.id), b.epoch, b.archived, b.archived_by],
-        )
+        (
+            await db.query<{ id: string; epoch: number; archived: boolean; archived_by: string | null }>(
+                'select id, epoch, archived, archived_by from leaderboards order by id',
+            )
+        ).map((b) => [Number(b.id), b.epoch, b.archived, b.archived_by])
     return { db, first, boards }
 }
 
@@ -62,10 +64,14 @@ describe('force-archived boards', () => {
         const next = await db.transaction((tx) => boardForPlay(tx, 'lv', 'n', 'r', NOTES))
         await db.transaction((tx) => settleBoards(tx, [{ name: 'lv', notes_hash: 'm' }], 'r'))
         await db.transaction((tx) => settleBoards(tx, [{ name: 'lv', notes_hash: 'n' }], 'r'))
-        assert.deepEqual(await boards(), [
-            [first, 0, true, 'admin'],
-            [next, 1, false, null],
-        ], 'epoch 1, archived by the notes changing, reopens when they change back')
+        assert.deepEqual(
+            await boards(),
+            [
+                [first, 0, true, 'admin'],
+                [next, 1, false, null],
+            ],
+            'epoch 1, archived by the notes changing, reopens when they change back',
+        )
         await db.close()
     })
     it('reopen while no newer board is open, and not after', async () => {
@@ -87,7 +93,19 @@ describe('force-archived boards', () => {
 })
 
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 describe('Archive Board and Reopen Board on a level', () => {
     let db: Awaited<ReturnType<typeof openDatabase>>
@@ -117,7 +135,13 @@ describe('Archive Board and Reopen Board on a level', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            admin: {
+                sessions,
+                adminIds: new Set(),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: () => undefined,
+            },
             hiddenSongs: new Set(),
             posts: [],
             activity: createActivity(db),
@@ -129,8 +153,12 @@ describe('Archive Board and Reopen Board on a level', () => {
     after(async () => (close(), await db.close()))
 
     const request = (path: string, session: string, body?: string) =>
-        fetch(`${base()}${path}`, { ...(body ? { method: 'POST', body } : {}), headers: { 'sonolus-session': session, ...(body ? { 'content-type': 'application/json' } : {}) } })
-    const actions = async (session: string) => ((await (await request(`/sonolus/levels/${level}`, session)).json()) as { actions: { type: string }[] }).actions.map((a) => a.type)
+        fetch(`${base()}${path}`, {
+            ...(body ? { method: 'POST', body } : {}),
+            headers: { 'sonolus-session': session, ...(body ? { 'content-type': 'application/json' } : {}) },
+        })
+    const actions = async (session: string) =>
+        ((await (await request(`/sonolus/levels/${level}`, session)).json()) as { actions: { type: string }[] }).actions.map((a) => a.type)
     const act = (values: string, session = admin) => request(`/sonolus/levels/${level}/submit`, session, JSON.stringify({ values }))
 
     it('offers Archive Board to admins on a level with an open board, and Reopen Board after; nothing to moderators', async () => {
@@ -145,9 +173,12 @@ describe('Archive Board and Reopen Board on a level', () => {
         assert.equal((await act('type=reopenBoard')).status, 200)
         assert.ok((await actions(admin)).includes('archiveBoard'))
         const rows = await listActivity(db, { kinds: ['board.archive', 'board.reopen'], limit: 10 })
-        assert.deepEqual(rows.map((r) => [r.kind, r.target, r.detail.reason ?? null]), [
-            ['board.reopen', level, null],
-            ['board.archive', level, 'leaked'],
-        ])
+        assert.deepEqual(
+            rows.map((r) => [r.kind, r.target, r.detail.reason ?? null]),
+            [
+                ['board.reopen', level, null],
+                ['board.archive', level, 'leaked'],
+            ],
+        )
     })
 })

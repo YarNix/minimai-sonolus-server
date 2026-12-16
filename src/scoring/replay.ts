@@ -26,7 +26,12 @@ export type ReadReplay = {
 /** The exported field each scored note writes (minimai/play/*.py `exported(name="arcadeJudgment")`). */
 const JUDGMENT_FIELD = 'arcadeJudgment'
 /** The names Sonolus stores beside the option values (minimai/lib/options.py; `#SPEED` is the level speed). */
-const OPTION_NAMES = { levelSpeed: '#SPEED', strictSlideJudgment: 'Strict Slide Judgment', lifeChallenge: 'Life Challenge', endAtZeroLife: 'End at 0 Life' }
+const OPTION_NAMES = {
+    levelSpeed: '#SPEED',
+    strictSlideJudgment: 'Strict Slide Judgment',
+    lifeChallenge: 'Life Challenge',
+    endAtZeroLife: 'End at 0 Life',
+}
 
 export class ReplayError extends Error {}
 

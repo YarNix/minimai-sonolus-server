@@ -8,7 +8,11 @@ import { MAX_FAILED_DOWNLOADS, ingestSongs } from '../src/ingest/ingest.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 import { fixtureDrive, ingestSample, sampleRows } from './support.js'
 
-const sorry = () => new Response('<html><head><title>Sorry...</title></head></html>', { status: 403, headers: { 'content-type': 'text/html; charset=UTF-8' } })
+const sorry = () =>
+    new Response('<html><head><title>Sorry...</title></head></html>', {
+        status: 403,
+        headers: { 'content-type': 'text/html; charset=UTF-8' },
+    })
 
 describe("Google's automated-traffic block on API downloads", () => {
     it('switches to the public download link and stays there', async () => {
@@ -53,12 +57,22 @@ describe('ingest when downloads fail', () => {
 
         // The other rows twice, so the failures run past the limit before the last row.
         const others = rows.slice(0, -1)
-        const { catalog, report } = await ingestSongs([...others, ...others, last], previous, { drive: refusing, sources: new SourceCache(store, refusing) })
+        const { catalog, report } = await ingestSongs([...others, ...others, last], previous, {
+            drive: refusing,
+            sources: new SourceCache(store, refusing),
+        })
 
         assert.equal(attempts, MAX_FAILED_DOWNLOADS)
         const lastRow = report.find((r) => r.title === last.title)!
-        assert.deepEqual(lastRow.warnings.filter((w) => /download|refusing/.test(w)), [])
-        assert.ok(report.some((r) => r.warnings.some((w) => /maidata.txt download failed: HTTP 403 \(blocked\); kept the previous entry/.test(w))))
+        assert.deepEqual(
+            lastRow.warnings.filter((w) => /download|refusing/.test(w)),
+            [],
+        )
+        assert.ok(
+            report.some((r) =>
+                r.warnings.some((w) => /maidata.txt download failed: HTTP 403 \(blocked\); kept the previous entry/.test(w)),
+            ),
+        )
         assert.ok(report.some((r) => r.warnings.some((w) => /Drive kept refusing downloads, so ingest stopped downloading/.test(w))))
         assert.deepEqual(
             [...new Set(catalog.songs.map((s) => s.songKey))].toSorted(),

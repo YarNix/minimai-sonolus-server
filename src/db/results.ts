@@ -6,7 +6,14 @@ import type { Queryable } from './database.js'
 import { bannedSql } from './players.js'
 import { type ResourceRow, saveResources } from './resources.js'
 
-export type Pending = { key: string; playerId: string; levelName: string; levelDataKey: string; dataHash: string; configurationHash: string }
+export type Pending = {
+    key: string
+    playerId: string
+    levelName: string
+    levelDataKey: string
+    dataHash: string
+    configurationHash: string
+}
 
 /** A submit's pending upload. A pending upload lives an hour. */
 export const addPending = async (db: Queryable, p: Pending) => {
@@ -17,12 +24,25 @@ export const addPending = async (db: Queryable, p: Pending) => {
 }
 
 export const findPending = async (db: Queryable, key: string): Promise<Pending | undefined> => {
-    const rows = await db.query<{ key: string; player_id: string; level_name: string; level_data_key: string; data_hash: string; configuration_hash: string }>(
-        `select * from pending_uploads where key = $1 and created_at > now() - interval '1 hour'`,
-        [key],
-    )
+    const rows = await db.query<{
+        key: string
+        player_id: string
+        level_name: string
+        level_data_key: string
+        data_hash: string
+        configuration_hash: string
+    }>(`select * from pending_uploads where key = $1 and created_at > now() - interval '1 hour'`, [key])
     const r = rows[0]
-    return r && { key: r.key, playerId: r.player_id, levelName: r.level_name, levelDataKey: r.level_data_key, dataHash: r.data_hash, configurationHash: r.configuration_hash }
+    return (
+        r && {
+            key: r.key,
+            playerId: r.player_id,
+            levelName: r.level_name,
+            levelDataKey: r.level_data_key,
+            dataHash: r.data_hash,
+            configurationHash: r.configuration_hash,
+        }
+    )
 }
 
 /** Deletes the pending upload, and any past its hour. */
@@ -38,10 +58,14 @@ export const deletePending = async (db: Queryable, key: string) => {
  */
 export const boardForPlay = async (tx: Queryable, levelName: string, notesHash: string, rules: string, notes: NoteCounts) => {
     await tx.query('lock table leaderboards in share row exclusive mode')
-    const boards = await tx.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean; archived_by: string | null; epoch: number }>(
-        'select id, notes_hash, score_rules, archived, archived_by, epoch from leaderboards where level_name = $1',
-        [levelName],
-    )
+    const boards = await tx.query<{
+        id: string | number
+        notes_hash: string
+        score_rules: string
+        archived: boolean
+        archived_by: string | null
+        epoch: number
+    }>('select id, notes_hash, score_rules, archived, archived_by, epoch from leaderboards where level_name = $1', [levelName])
     const open = boards.find((b) => !b.archived)
     if (open && open.notes_hash === notesHash && open.score_rules === rules) return Number(open.id)
     if (open) await tx.query('update leaderboards set archived = true, archived_at = now() where id = $1', [open.id])
@@ -57,14 +81,37 @@ export const boardForPlay = async (tx: Queryable, levelName: string, notesHash: 
     return Number(created[0]!.id)
 }
 
-export type Score = { achievementUnits: number; dxScore: number; maxCombo: number; grade: string; judgments: unknown; endedByChallenge: boolean }
+export type Score = {
+    achievementUnits: number
+    dxScore: number
+    maxCombo: number
+    grade: string
+    judgments: unknown
+    endedByChallenge: boolean
+}
 export type Verdict = { accepted: true; score: Score } | { accepted: false; reason: string; detail: string }
 
-export type ReplayRow = { playerId: string; leaderboardId: number; levelDataKey: string; dataKey: string; configurationKey: string } & Verdict
+export type ReplayRow = {
+    playerId: string
+    leaderboardId: number
+    levelDataKey: string
+    dataKey: string
+    configurationKey: string
+} & Verdict
 
 const verdictParams = (v: Verdict) =>
     v.accepted
-        ? [true, null, null, v.score.achievementUnits, v.score.dxScore, v.score.maxCombo, v.score.grade, JSON.stringify(v.score.judgments), v.score.endedByChallenge]
+        ? [
+              true,
+              null,
+              null,
+              v.score.achievementUnits,
+              v.score.dxScore,
+              v.score.maxCombo,
+              v.score.grade,
+              JSON.stringify(v.score.judgments),
+              v.score.endedByChallenge,
+          ]
         : [false, v.reason, v.detail, null, null, null, null, null, null]
 
 /** Records a replay's two files (shared with any replay that has the same file) in the upload's transaction. */
@@ -81,7 +128,15 @@ export const insertReplay = async (db: Queryable, r: ReplayRow) => {
     return Number(rows[0]!.id)
 }
 
-export type Best = { playerId: string; leaderboardId: number; achievementUnits: number; dxScore: number; maxCombo: number; grade: string; replayId?: number }
+export type Best = {
+    playerId: string
+    leaderboardId: number
+    achievementUnits: number
+    dxScore: number
+    maxCombo: number
+    grade: string
+    replayId?: number
+}
 
 /** Where a grade ranks: lower is better (AP_PLUS first, NONE last). */
 export const gradeRank = (grade: string) => {
@@ -155,10 +210,10 @@ export const bestScore = async (db: Queryable, playerId: string, leaderboardId: 
         replay_id: string | number | null
         top_grade: string
         top_dx_score: number
-    }>('select achievement_units, dx_score, max_combo, grade, replay_id, top_grade, top_dx_score from best_scores where player_id = $1 and leaderboard_id = $2', [
-        playerId,
-        leaderboardId,
-    ])
+    }>(
+        'select achievement_units, dx_score, max_combo, grade, replay_id, top_grade, top_dx_score from best_scores where player_id = $1 and leaderboard_id = $2',
+        [playerId, leaderboardId],
+    )
     const r = rows[0]
     return (
         r && {
@@ -282,7 +337,9 @@ const listed = (r: ListedRow): ListedReplay => ({
 })
 
 /** Replays of a view with the bucket objects of their files (`w` is the view). */
-const listedFrom = (view: 'watchable_replays' | 'listed_replays') => `select w.*, d.resc_object as data_resc_object, c.resc_object as configuration_resc_object,
+const listedFrom = (
+    view: 'watchable_replays' | 'listed_replays',
+) => `select w.*, d.resc_object as data_resc_object, c.resc_object as configuration_resc_object,
         l.resc_object as level_data_resc_object
    from ${view} w
    join resources d on d.key = w.data_key
@@ -308,7 +365,18 @@ export type ReplayFilter = {
     withBanned?: boolean
 }
 
-export const REPLAY_SORTS = ['newest', 'oldest', 'ratingHigh', 'ratingLow', 'rankHigh', 'rankLow', 'dxHigh', 'dxLow', 'gradeHigh', 'gradeLow'] as const
+export const REPLAY_SORTS = [
+    'newest',
+    'oldest',
+    'ratingHigh',
+    'ratingLow',
+    'rankHigh',
+    'rankLow',
+    'dxHigh',
+    'dxLow',
+    'gradeHigh',
+    'gradeLow',
+] as const
 export type ReplaySort = (typeof REPLAY_SORTS)[number]
 /** A list's order; the rating sorts need each level's rating (a level without one goes last). */
 export type ReplayOrder = { sort?: ReplaySort; ratings?: ReadonlyMap<string, number> }
@@ -339,7 +407,10 @@ const paramsOf = () => {
 const authorSql = (text: string, param: (value: unknown) => string) => {
     const like = param(likePattern(text))
     const hash = text.lastIndexOf('#')
-    const both = hash > 0 ? ` or (lower(w.player_name) = lower(${param(text.slice(0, hash))}) and w.player_handle = ${param(text.slice(hash + 1))})` : ''
+    const both =
+        hash > 0
+            ? ` or (lower(w.player_name) = lower(${param(text.slice(0, hash))}) and w.player_handle = ${param(text.slice(hash + 1))})`
+            : ''
     return `(w.player_name ilike ${like} or w.player_handle ilike ${like}${both})`
 }
 
@@ -397,7 +468,9 @@ export const deletedReplays = async (db: Queryable, o: { limit: number; offset?:
     const { values, param } = paramsOf()
     const where = deletedSql(o.author, param)
     const page = `limit ${param(o.limit)} offset ${param(o.offset ?? 0)}`
-    return (await db.query<ListedRow>(`${listedFrom('listed_replays')} where ${where} order by w.deleted_at desc, w.id desc ${page}`, values)).map(listed)
+    return (
+        await db.query<ListedRow>(`${listedFrom('listed_replays')} where ${where} order by w.deleted_at desc, w.id desc ${page}`, values)
+    ).map(listed)
 }
 
 export const countDeletedReplays = async (db: Queryable, author?: string) => {

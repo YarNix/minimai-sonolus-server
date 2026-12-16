@@ -17,7 +17,10 @@ const scripted = (steps: (() => Promise<Buffer>)[]): DriveSource & { calls: numb
     return source
 }
 const fail = (retryable: boolean) => async () => Promise.reject(new DriveError('nope', retryable))
-const ok = (text = 'file') => async () => Buffer.from(text)
+const ok =
+    (text = 'file') =>
+    async () =>
+        Buffer.from(text)
 
 describe('FolderDriveSource', () => {
     it('lists a folder with ids and modified times', async () => {
@@ -29,7 +32,10 @@ describe('FolderDriveSource', () => {
     it('lists folders apart from files', async () => {
         const folders = await fixtureDrive().listSubfolders('')
         assert.ok(folders.some((f) => f.id === 'f-plain' && f.name === 'f-plain'))
-        assert.equal((await fixtureDrive().listFolder('')).some((f) => f.name === 'f-plain'), false)
+        assert.equal(
+            (await fixtureDrive().listFolder('')).some((f) => f.name === 'f-plain'),
+            false,
+        )
     })
 })
 

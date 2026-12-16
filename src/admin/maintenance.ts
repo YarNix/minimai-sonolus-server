@@ -72,7 +72,9 @@ export class Maintenance {
      */
     start(trigger: string, actor?: Actor, job: MaintenanceJob = SCHEDULED_JOB): boolean {
         if (this.current) return false
-        this.current = this.run(trigger, actor ?? (trigger === 'schedule' ? 'schedule' : 'script'), job).finally(() => (this.current = undefined))
+        this.current = this.run(trigger, actor ?? (trigger === 'schedule' ? 'schedule' : 'script'), job).finally(
+            () => (this.current = undefined),
+        )
         return true
     }
 
@@ -83,11 +85,18 @@ export class Maintenance {
 
     private async run(trigger: string, actor: Actor, job: MaintenanceJob) {
         this.state = { running: true, trigger, startedAt: this.now().toISOString(), summary: [], log: [], nextRun: this.state.nextRun, job }
-        const row = await this.activity?.write({ actor, kind: 'maintenance', title: 'Maintenance running', detail: { trigger, job: job.kind } }, { running: true })
+        const row = await this.activity?.write(
+            { actor, kind: 'maintenance', title: 'Maintenance running', detail: { trigger, job: job.kind } },
+            { running: true },
+        )
         const progress = (more: { title?: string; ok?: boolean; finished?: boolean } = {}) =>
             row === undefined
                 ? undefined
-                : this.activity!.update(row, { summary: this.state.summary.join('\n'), detail: { trigger, job: job.kind, log: this.state.log }, ...more })
+                : this.activity!.update(row, {
+                      summary: this.state.summary.join('\n'),
+                      detail: { trigger, job: job.kind, log: this.state.log },
+                      ...more,
+                  })
         const log = (line: string) => {
             this.state.log.push(line)
             if (this.state.log.length > LOG_LINES) this.state.log.splice(0, this.state.log.length - LOG_LINES)

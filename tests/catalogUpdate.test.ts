@@ -39,7 +39,13 @@ import { FIXTURES, copyPack, fixtureDrive, ingestSample } from './support.js'
 
 const setUp = async () => {
     const dir = await mkdtemp(join(tmpdir(), 'catalog-update-'))
-    const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') } })
+    const config = loadConfig({
+        data: {
+            songs: join(FIXTURES, 'songs.sample.json'),
+            zetaraku: join(FIXTURES, 'zetaraku.sample.json'),
+            catalog: join(dir, 'catalog.json'),
+        },
+    })
     const db = await openDatabase('pglite:memory')
     await migrate(db)
     const store = new MemoryStore()
@@ -68,7 +74,15 @@ describe('the catalog update', () => {
         assert.equal((await db.query('select 1 from leaderboards')).length, 0)
         const diff = await diffCatalog(undefined, built.catalog, db)
         assert.equal(diff.newSongs.length, built.catalog.songs.length)
-        await writeStaged(target.dir, { runId: 'r1', builtAt: '2026-12-14T00:00:00Z', catalog: built.catalog, levelData: built.levelData, notesCheck: built.notesCheck, diff, guards: [] })
+        await writeStaged(target.dir, {
+            runId: 'r1',
+            builtAt: '2026-12-14T00:00:00Z',
+            catalog: built.catalog,
+            levelData: built.levelData,
+            notesCheck: built.notesCheck,
+            diff,
+            guards: [],
+        })
         const staged = await readStaged(target.dir)
         assert.equal(staged?.runId, 'r1')
         await applyCatalog(target, staged)
@@ -77,7 +91,10 @@ describe('the catalog update', () => {
         assert.ok(existsSync(config.catalogPath))
         assert.equal((await db.query('select 1 from songs')).length, built.catalog.songs.length)
         assert.ok((await db.query(`select 1 from resources where kind = 'level_data'`)).length > 0)
-        assert.deepEqual((await listApplied(target.dir)).map((a) => a.runId), ['r1'])
+        assert.deepEqual(
+            (await listApplied(target.dir)).map((a) => a.runId),
+            ['r1'],
+        )
         assert.equal((await readApplied(target.dir, 'r1'))?.catalog.songs.length, built.catalog.songs.length)
         await db.close()
     })
@@ -96,17 +113,27 @@ describe('the catalog update', () => {
         const diff = await diffCatalog(built.catalog, next, db)
         assert.deepEqual(diff.notesChanged, [{ level: chart.name, board, records: 1 }])
         const guards = guardsOf(built.catalog, next, diff, { before: built.notesCheck, after: built.notesCheck })
-        assert.deepEqual(guards.filter((g) => g.failed).map((g) => g.name), ['boards with records archived'])
+        assert.deepEqual(
+            guards.filter((g) => g.failed).map((g) => g.name),
+            ['boards with records archived'],
+        )
         const unbuildable = structuredClone(built.catalog)
         unbuildable.songs.flatMap((s) => s.charts).find((c) => c.name === chart.name)!.unbuildable = 'broken'
-        const worse = guardsOf(built.catalog, unbuildable, await diffCatalog(built.catalog, unbuildable, db), { before: built.notesCheck, after: built.notesCheck })
+        const worse = guardsOf(built.catalog, unbuildable, await diffCatalog(built.catalog, unbuildable, db), {
+            before: built.notesCheck,
+            after: built.notesCheck,
+        })
         assert.ok(worse.some((g) => g.name === 'unbuildable charts rising' && g.failed))
         const fewerExact = guardsOf(built.catalog, built.catalog, await diffCatalog(built.catalog, built.catalog, db), {
             before: built.notesCheck,
             after: { ...built.notesCheck, exact: built.notesCheck.exact - 1 },
         })
         assert.ok(fewerExact.some((g) => g.name === 'exact zetaraku matches falling' && g.failed))
-        assert.ok(guardsOf(built.catalog, built.catalog, await diffCatalog(built.catalog, built.catalog, db), { after: built.notesCheck }).every((g) => !g.failed))
+        assert.ok(
+            guardsOf(built.catalog, built.catalog, await diffCatalog(built.catalog, built.catalog, db), { after: built.notesCheck }).every(
+                (g) => !g.failed,
+            ),
+        )
         await db.close()
     })
     it('rolls back to an applied catalog, reopening the boards its notes match', async () => {
@@ -118,7 +145,10 @@ describe('the catalog update', () => {
         const settled = await applyCatalog(target, { runId: 'r2', catalog: withNotesChanged(built.catalog, chart.name), levelData: [] })
         assert.deepEqual(settled.archived, [chart.name])
         assert.equal(await openBoard(db, chart.name), undefined)
-        assert.deepEqual((await listApplied(target.dir)).map((a) => a.runId), ['r2', 'r1'])
+        assert.deepEqual(
+            (await listApplied(target.dir)).map((a) => a.runId),
+            ['r2', 'r1'],
+        )
         const back = await applyCatalog(target, { ...(await readApplied(target.dir, 'r1'))!, runId: 'r1' })
         assert.deepEqual(back.reopened, [chart.name])
         assert.equal((await openBoard(db, chart.name))?.id, board)
@@ -178,13 +208,19 @@ describe('catalog update runs', () => {
         assert.equal((await r.run({ kind: 'update', apply: 'guarded' })).ok, true)
         assert.equal(r.reloads.length, 1, 'the first catalog has nothing to compare: applied')
         // As if the catalog applied last had one more exact zetaraku match: the next build has fewer.
-        const file = join(r.target.dir, (await readdir(r.target.dir)).find((f) => f.startsWith('applied-'))!)
+        const file = join(
+            r.target.dir,
+            (await readdir(r.target.dir)).find((f) => f.startsWith('applied-'))!,
+        )
         const applied = JSON.parse(await readFile(file, 'utf8')) as { notesCheck: { exact: number } }
         applied.notesCheck.exact++
         await writeFile(file, JSON.stringify(applied))
         const guarded = await r.run({ kind: 'update', apply: 'guarded' })
         assert.equal(guarded.ok, true)
-        assert.ok(guarded.summary.some((l) => /staged for review: exact zetaraku matches falling/.test(l)), guarded.summary.join('\n'))
+        assert.ok(
+            guarded.summary.some((l) => /staged for review: exact zetaraku matches falling/.test(l)),
+            guarded.summary.join('\n'),
+        )
         assert.equal(r.reloads.length, 1)
         assert.ok(await readStaged(r.target.dir))
         assert.equal((await r.run({ kind: 'update', apply: 'always' })).ok, true, "an admin's build and apply applies")
@@ -241,7 +277,16 @@ describe('the server post: the catalog update', () => {
                             ? {
                                   runId: 'r2',
                                   builtAt: '2026-12-14T00:00:00Z',
-                                  diff: { newSongs: ['x'], removedSongs: [], notesChanged: [], newLevels: 3, dataChanged: 0, newlyUnbuildable: [], fixed: [], metadata: [] },
+                                  diff: {
+                                      newSongs: ['x'],
+                                      removedSongs: [],
+                                      notesChanged: [],
+                                      newLevels: 3,
+                                      dataChanged: 0,
+                                      newlyUnbuildable: [],
+                                      fixed: [],
+                                      metadata: [],
+                                  },
                                   guards: [{ name: 'unbuildable charts rising', failed: true, detail: '0 → 1' }],
                               }
                             : undefined,
@@ -258,9 +303,19 @@ describe('the server post: the catalog update', () => {
 
     type Form = { type: string; options: { query: string; values?: { name: string }[] }[] }
     const details = async (name = ADMIN_POST) =>
-        (await (await fetch(`${base()}/sonolus/${name}`, { headers: { 'sonolus-session': session } })).json()) as { item: { tags: { title: string }[] }; description: string; actions: Form[] }
+        (await (await fetch(`${base()}/sonolus/${name}`, { headers: { 'sonolus-session': session } })).json()) as {
+            item: { tags: { title: string }[] }
+            description: string
+            actions: Form[]
+        }
     const act = async (path: string, values: string) => {
-        const status = (await fetch(`${base()}/sonolus/${path}/submit`, { method: 'POST', headers: { 'sonolus-session': session, 'content-type': 'application/json' }, body: JSON.stringify({ values }) })).status
+        const status = (
+            await fetch(`${base()}/sonolus/${path}/submit`, {
+                method: 'POST',
+                headers: { 'sonolus-session': session, 'content-type': 'application/json' },
+                body: JSON.stringify({ values }),
+            })
+        ).status
         await new Promise((r) => setTimeout(r, 10))
         return status
     }
@@ -272,18 +327,32 @@ describe('the server post: the catalog update', () => {
         assert.match(post.description, /1 new songs/)
         assert.match(post.description, /FAILED unbuildable charts rising: 0 → 1/)
         assert.match(post.description, /r1, 5 songs/)
-        assert.deepEqual(post.actions.map((a) => a.type), ['run', 'applyStaged', 'discardStaged', 'rollback', 'reload'])
-        assert.deepEqual(post.actions.find((a) => a.type === 'rollback')!.options[0]!.values!.map((v) => v.name), ['r1'])
+        assert.deepEqual(
+            post.actions.map((a) => a.type),
+            ['run', 'applyStaged', 'discardStaged', 'rollback', 'reload'],
+        )
+        assert.deepEqual(
+            post.actions.find((a) => a.type === 'rollback')!.options[0]!.values!.map((v) => v.name),
+            ['r1'],
+        )
     })
     it('starts the run each action names, and discards the staged catalog', async () => {
         assert.equal(await act(`posts/${ADMIN_POST}`, 'type=run&mode=build'), 200)
         assert.equal(await act(`posts/${ADMIN_POST}`, 'type=run&mode=apply'), 200)
         assert.equal(await act(`posts/${ADMIN_POST}`, 'type=applyStaged'), 200)
         assert.equal(await act(`posts/${ADMIN_POST}`, 'type=rollback&runId=r1'), 200)
-        assert.deepEqual(jobs, [{ kind: 'build' }, { kind: 'update', apply: 'always' }, { kind: 'applyStaged' }, { kind: 'rollback', runId: 'r1' }])
+        assert.deepEqual(jobs, [
+            { kind: 'build' },
+            { kind: 'update', apply: 'always' },
+            { kind: 'applyStaged' },
+            { kind: 'rollback', runId: 'r1' },
+        ])
         assert.equal(await act(`posts/${ADMIN_POST}`, 'type=discardStaged&reason=bad build'), 200)
         assert.equal(discarded, 1)
-        assert.deepEqual((await details(`posts/${ADMIN_POST}`)).actions.map((a) => a.type), ['run', 'rollback', 'reload'])
+        assert.deepEqual(
+            (await details(`posts/${ADMIN_POST}`)).actions.map((a) => a.type),
+            ['run', 'rollback', 'reload'],
+        )
     })
     it('re-ingests one song from its level', async () => {
         const song = sample.songs.find((x) => x.charts.some((c) => !c.unbuildable))!

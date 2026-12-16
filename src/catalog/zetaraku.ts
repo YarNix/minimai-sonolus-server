@@ -11,7 +11,14 @@ export type ZetarakuSheet = {
     regions?: Partial<Record<Region, boolean>>
     noteDesigner?: string | null
     /** Official counts; a value or all of them null when zetaraku has none. */
-    noteCounts?: { tap: number | null; hold: number | null; slide: number | null; touch: number | null; break: number | null; total: number | null }
+    noteCounts?: {
+        tap: number | null
+        hold: number | null
+        slide: number | null
+        touch: number | null
+        break: number | null
+        total: number | null
+    }
 }
 
 export type ZetarakuSong = {

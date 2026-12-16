@@ -53,7 +53,11 @@ describe('background constant files', () => {
         assert.deepEqual(json(BACKGROUND_CONFIGURATION.body), { scope: 'maimai', blur: 0, mask: '#000000A0' })
     })
     it('are keyed by their SHA-1, and found by object name', () => {
-        for (const file of [BACKGROUND_DATA, BACKGROUND_CONFIGURATION]) assert.equal(file.key, createHash('sha1').update(file.body).digest('hex'))
-        assert.deepEqual([...BACKGROUND_CONSTANTS.keys()], [`background/data/${BACKGROUND_DATA.key}`, `background/configuration/${BACKGROUND_CONFIGURATION.key}`])
+        for (const file of [BACKGROUND_DATA, BACKGROUND_CONFIGURATION])
+            assert.equal(file.key, createHash('sha1').update(file.body).digest('hex'))
+        assert.deepEqual(
+            [...BACKGROUND_CONSTANTS.keys()],
+            [`background/data/${BACKGROUND_DATA.key}`, `background/configuration/${BACKGROUND_CONFIGURATION.key}`],
+        )
     })
 })

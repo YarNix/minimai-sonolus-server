@@ -12,7 +12,8 @@ import { indexZetaraku, type ZetarakuData } from '../src/catalog/zetaraku.js'
 import { fixtureDrive, ingestSample, readJson, sampleRows, sampleZetaraku } from './support.js'
 
 /** The songs of a catalog, as the database knows them once it is recorded. */
-const knownOf = (catalog: Catalog): KnownSong[] => catalog.songs.map(({ songKey, folderId, zetarakuId, title, addedAt }) => ({ songKey, folderId, zetarakuId, title, addedAt }))
+const knownOf = (catalog: Catalog): KnownSong[] =>
+    catalog.songs.map(({ songKey, folderId, zetarakuId, title, addedAt }) => ({ songKey, folderId, zetarakuId, title, addedAt }))
 
 const find = (catalog: Awaited<ReturnType<typeof ingestSample>>['catalog'], title: string, zid?: string) =>
     catalog.songs.find((s) => s.title === title && (zid === undefined || s.zetarakuId === zid))!
@@ -42,10 +43,22 @@ describe('ingest of the sample folders', async () => {
 
     it('matches each chart to its &inote_N and designer', () => {
         const plain = find(catalog, 'Plain Song')
-        assert.deepEqual(plain.charts.map((c) => c.inote), [2, 3, 4, 5])
-        assert.deepEqual(plain.charts.map((c) => c.designer), ['Song Designer', 'Song Designer', 'Song Designer', 'Master Maker'])
-        assert.deepEqual(plain.charts.map((c) => c.level), ['2', '5', '8+', '11'])
-        assert.deepEqual(plain.charts.map((c) => c.internalLevelValue), [2, 5, 8.7, 11.4])
+        assert.deepEqual(
+            plain.charts.map((c) => c.inote),
+            [2, 3, 4, 5],
+        )
+        assert.deepEqual(
+            plain.charts.map((c) => c.designer),
+            ['Song Designer', 'Song Designer', 'Song Designer', 'Master Maker'],
+        )
+        assert.deepEqual(
+            plain.charts.map((c) => c.level),
+            ['2', '5', '8+', '11'],
+        )
+        assert.deepEqual(
+            plain.charts.map((c) => c.internalLevelValue),
+            [2, 5, 8.7, 11.4],
+        )
     })
 
     it('labels utage charts with their kind', () => {
@@ -73,13 +86,19 @@ describe('ingest of the sample folders', async () => {
 
     it('names levels after the difficulty', () => {
         const plain = find(catalog, 'Plain Song')
-        assert.deepEqual(plain.charts.map((c) => c.name.replace(`${plain.songKey}-`, '')), ['basic', 'advanced', 'expert', 'master'])
+        assert.deepEqual(
+            plain.charts.map((c) => c.name.replace(`${plain.songKey}-`, '')),
+            ['basic', 'advanced', 'expert', 'master'],
+        )
     })
 
     it('takes the charts of a song with several levels by position, without &lv_N and without a warning', () => {
         const guess = report.find((r) => r.title === 'Guess')!
         assert.equal(guess.charts, 2)
-        assert.deepEqual(guess.warnings.filter((w) => /slot|inote|chart/.test(w)), [])
+        assert.deepEqual(
+            guess.warnings.filter((w) => /slot|inote|chart/.test(w)),
+            [],
+        )
         assert.equal(report.find((r) => r.title === 'Plain Song')?.warnings.length, 0)
     })
 
@@ -101,7 +120,10 @@ describe('entries that resolve to the same chart', () => {
             sources: new SourceCache(new MemoryStore(), drive),
             zetaraku: await sampleZetaraku(),
         })
-        assert.equal(catalog.songs.find((s) => s.title === 'Plain Copy'), undefined)
+        assert.equal(
+            catalog.songs.find((s) => s.title === 'Plain Copy'),
+            undefined,
+        )
         assert.equal(catalog.songs.find((s) => s.title === 'Plain Song')?.charts.length, 4)
         const row = report.find((r) => r.title === 'Plain Copy')!
         assert.equal(row.charts, 0)
@@ -112,10 +134,10 @@ describe('entries that resolve to the same chart', () => {
         const rows = (await sampleRows()).map((r) => (r.title === 'Guess' ? { ...r, levels: [...r.levels, '9', '12'] } : r))
         const drive = fixtureDrive()
         const { report } = await ingestSongs(rows, undefined, { drive, sources: new SourceCache(new MemoryStore(), drive) })
-        assert.deepEqual(report.find((r) => r.title === 'Guess')!.warnings.filter((w) => /no chart in the folder/.test(w)), [
-            'Expert (9): no chart in the folder',
-            'Master (12): no chart in the folder',
-        ])
+        assert.deepEqual(
+            report.find((r) => r.title === 'Guess')!.warnings.filter((w) => /no chart in the folder/.test(w)),
+            ['Expert (9): no chart in the folder', 'Master (12): no chart in the folder'],
+        )
     })
 })
 
@@ -141,8 +163,14 @@ describe('what ingest downloads', () => {
             known: knownOf(first.catalog),
         })
         assert.equal(first.sources.downloads, 4)
-        assert.deepEqual(second.catalog.songs.map((s) => s.songKey), first.catalog.songs.map((s) => s.songKey))
-        assert.deepEqual(second.catalog.songs.map((s) => s.addedAt), first.catalog.songs.map((s) => s.addedAt))
+        assert.deepEqual(
+            second.catalog.songs.map((s) => s.songKey),
+            first.catalog.songs.map((s) => s.songKey),
+        )
+        assert.deepEqual(
+            second.catalog.songs.map((s) => s.addedAt),
+            first.catalog.songs.map((s) => s.addedAt),
+        )
         assert.equal(second.catalog.generatedAt, '2026-12-01T00:00:00.000Z')
     })
 
@@ -161,11 +189,17 @@ describe('song keys from the songs the database knows', async () => {
         const drive = options.drive ?? first.drive
         // A refusing drive gets an empty cache, so every download is tried.
         const store = options.drive ? new MemoryStore() : first.store
-        return ingestSongs(options.rows ?? (await sampleRows()), options.previous, { drive, sources: new SourceCache(store, drive), now: later, known })
+        return ingestSongs(options.rows ?? (await sampleRows()), options.previous, {
+            drive,
+            sources: new SourceCache(store, drive),
+            now: later,
+            known,
+        })
     }
     const plainKey = find(first.catalog, 'Plain Song').songKey
     /** The known songs, with Plain Song's entry changed. */
-    const knownWithPlain = (change: Partial<KnownSong>) => knownOf(first.catalog).map((k) => (k.songKey === plainKey ? { ...k, ...change } : k))
+    const knownWithPlain = (change: Partial<KnownSong>) =>
+        knownOf(first.catalog).map((k) => (k.songKey === plainKey ? { ...k, ...change } : k))
 
     it('keeps the key of a song whose romanized title changed, which a song not known gets from its title', async () => {
         const rows = (await sampleRows()).map((r) => (r.title === 'Plain Song' ? { ...r, romanizedTitle: 'Simple Tune' } : r))
@@ -199,20 +233,29 @@ describe('song keys from the songs the database knows', async () => {
 
     it('matches nothing without known songs, even with a previous catalog', async () => {
         const previous = structuredClone(first.catalog)
-        Object.assign(previous.songs.find((s) => s.songKey === plainKey)!, { songKey: 'plain-old', addedAt: '2026-01-02T00:00:00.000Z' })
+        Object.assign(
+            previous.songs.find((s) => s.songKey === plainKey)!,
+            { songKey: 'plain-old', addedAt: '2026-01-02T00:00:00.000Z' },
+        )
         const plain = find((await run(undefined, { previous })).catalog, 'Plain Song')
         assert.deepEqual([plain.songKey, plain.addedAt], [plainKey, later().toISOString()])
     })
 
     it('keeps the previous entry under the known key when a download fails, and skips a song with none', async () => {
-        const refusing: DriveSource = { listFolder: (id) => first.drive.listFolder(id), download: () => Promise.reject(new DriveError('HTTP 500', false)) }
+        const refusing: DriveSource = {
+            listFolder: (id) => first.drive.listFolder(id),
+            download: () => Promise.reject(new DriveError('HTTP 500', false)),
+        }
         const rows = (await sampleRows()).filter((r) => r.title === 'Plain Song' || r.title === 'Guess')
         const guessKey = find(first.catalog, 'Guess').songKey
         const previous = structuredClone(first.catalog)
         previous.songs.find((s) => s.songKey === plainKey)!.songKey = 'plain-kept'
         const known = knownWithPlain({ songKey: 'plain-kept' }).map((k) => (k.songKey === guessKey ? { ...k, songKey: 'guess-kept' } : k))
         const { catalog, report } = await run(known, { rows, previous, drive: refusing })
-        assert.deepEqual(catalog.songs.map((s) => s.songKey), ['plain-kept'])
+        assert.deepEqual(
+            catalog.songs.map((s) => s.songKey),
+            ['plain-kept'],
+        )
         assert.match(report.find((r) => r.title === 'Guess')!.warnings.join(), /^skipped, maidata.txt download failed/)
     })
 })
@@ -240,7 +283,10 @@ describe('ingest with zetaraku covers and levels', async () => {
     })
     it('keeps the measured internal level apart from the estimate', () => {
         const plain = catalog.songs.find((s) => s.title === 'Plain Song')!
-        assert.deepEqual(plain.charts.map((c) => c.internalLevel), [undefined, undefined, undefined, '11.4'])
+        assert.deepEqual(
+            plain.charts.map((c) => c.internalLevel),
+            [undefined, undefined, undefined, '11.4'],
+        )
         assert.equal(catalog.songs.find((s) => s.title === 'No Cover')!.charts[0]!.internalLevelValue, 1.2)
     })
     it('ignores zetaraku level * and its internal 0', () => {

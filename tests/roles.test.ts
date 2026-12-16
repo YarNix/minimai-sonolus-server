@@ -15,7 +15,19 @@ import { createApp } from '../src/sonolus/server.js'
 import { copyPack, ingestSample } from './support.js'
 
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 const sample = await ingestSample()
 
@@ -40,7 +52,13 @@ describe('roles given in the database', () => {
             sessions,
             results: { db, mode: 'log', log: () => undefined },
             // Nobody in `admin.userIds`: every role here comes from the database.
-            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            admin: {
+                sessions,
+                adminIds: new Set(),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: () => undefined,
+            },
             hiddenSongs: new Set(),
         })
         const server = app.listen(0)
@@ -51,8 +69,14 @@ describe('roles given in the database', () => {
 
     const request = (path: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
         fetch(`${base()}${path}`, { ...init, headers: { 'sonolus-session': player, ...init.headers } })
-    const hasHidden = async () => ((await (await request('/sonolus/levels/info')).json()) as { searches: { type: string }[] }).searches.some((s) => s.type === 'problems')
-    const hasAdminButton = async () => ((await (await request('/sonolus/info')).json()) as { buttons: { type: string; itemName?: string }[] }).buttons.some((b) => b.itemName === 'maintenance')
+    const hasHidden = async () =>
+        ((await (await request('/sonolus/levels/info')).json()) as { searches: { type: string }[] }).searches.some(
+            (s) => s.type === 'problems',
+        )
+    const hasAdminButton = async () =>
+        ((await (await request('/sonolus/info')).json()) as { buttons: { type: string; itemName?: string }[] }).buttons.some(
+            (b) => b.itemName === 'maintenance',
+        )
     const level = sample.catalog.songs[0]!.charts[0]!.name
     const hide = async () =>
         (
@@ -62,7 +86,8 @@ describe('roles given in the database', () => {
                 body: JSON.stringify({ values: 'type=hide' }),
             })
         ).status
-    const levelActions = async () => ((await (await request(`/sonolus/levels/${level}`)).json()) as { actions: { type: string }[] }).actions.map((a) => a.type)
+    const levelActions = async () =>
+        ((await (await request(`/sonolus/levels/${level}`)).json()) as { actions: { type: string }[] }).actions.map((a) => a.type)
     const setRoles = (roles: string[]) => db.query('update players set roles = $1 where id = $2', [roles, id])
 
     it('takes effect at the next request, without a restart or a new sign-in', async () => {

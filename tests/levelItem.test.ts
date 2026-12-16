@@ -68,8 +68,23 @@ describe('toLevelModel', () => {
         const plain = entry('Plain Song', '11') // 1 note: a DX score of 3 at most
         const tags = (best: { achievementUnits: number; dxScore: number; grade: string }) =>
             toLevelModel(plain, deps, new Map([[plain.chart.name, best]])).tags?.map((t) => t.title)
-        assert.deepEqual(tags({ achievementUnits: 1_010_000, dxScore: 3, grade: 'AP_PLUS' }), ['101.0000% SSS+', '3/3 ✧✧✧✧✧', 'AP+', 'Master', '11', 'STD', 'One'])
-        assert.deepEqual(tags({ achievementUnits: 972_500, dxScore: 2, grade: 'NONE' }), ['97.2500% S', '2/3', 'Master', '11', 'STD', 'One'])
+        assert.deepEqual(tags({ achievementUnits: 1_010_000, dxScore: 3, grade: 'AP_PLUS' }), [
+            '101.0000% SSS+',
+            '3/3 ✧✧✧✧✧',
+            'AP+',
+            'Master',
+            '11',
+            'STD',
+            'One',
+        ])
+        assert.deepEqual(tags({ achievementUnits: 972_500, dxScore: 2, grade: 'NONE' }), [
+            '97.2500% S',
+            '2/3',
+            'Master',
+            '11',
+            'STD',
+            'One',
+        ])
     })
     it("names the chart's designer as author, else Unknown (not the song's designer)", () => {
         const plain = entry('Plain Song', '11')
@@ -82,7 +97,10 @@ describe('toLevelModel', () => {
         assert.equal(toLevelModel(masterOnly, deps).tags?.[0]?.title, 'Master')
     })
     it('keeps the [DX] suffix in the title, beside the type tag', () => {
-        const dx = { ...entry('Plain Song', '11'), song: { ...entry('Plain Song', '11').song, title: 'Plain Song [DX]', type: 'dx' as const } }
+        const dx = {
+            ...entry('Plain Song', '11'),
+            song: { ...entry('Plain Song', '11').song, title: 'Plain Song [DX]', type: 'dx' as const },
+        }
         assert.equal(toLevelModel(dx, deps).title, 'Plain Song [DX]')
         assert.equal(toLevelModel(dx, deps).tags?.[2]?.title, 'DX')
     })
@@ -100,8 +118,12 @@ describe('toLevelModel', () => {
         assert.deepEqual(warmed.sort(), ['background_image', 'level_cover'])
     })
     it('uses the pack items given for skin, effect and particle, keeping the default background', () => {
-        const level = toLevelModel(entry('Plain Song', '11'), { ...deps, use: { skin: 'minimai-default', effect: 'minimai-default', particle: 'minimai-default' } })
-        for (const use of [level.useSkin, level.useEffect, level.useParticle]) assert.deepEqual(use, { useDefault: false, item: 'minimai-default' })
+        const level = toLevelModel(entry('Plain Song', '11'), {
+            ...deps,
+            use: { skin: 'minimai-default', effect: 'minimai-default', particle: 'minimai-default' },
+        })
+        for (const use of [level.useSkin, level.useEffect, level.useParticle])
+            assert.deepEqual(use, { useDefault: false, item: 'minimai-default' })
         assert.deepEqual(level.useBackground, { useDefault: true })
     })
     it('links files by kind and key, each with its hash once built', () => {
@@ -120,7 +142,10 @@ describe('toLevelModel', () => {
     })
     it('labels an utage chart with its kind and falls back to Unknown for the author', () => {
         const utage = toLevelModel(entry('[協] Shared', '*'), deps)
-        assert.deepEqual(utage.tags?.map((t) => t.title), ['【宴】', '*', 'Utage', 'One'])
+        assert.deepEqual(
+            utage.tags?.map((t) => t.title),
+            ['【宴】', '*', 'Utage', 'One'],
+        )
         assert.equal(utage.author, 'Unknown')
         assert.equal(utage.rating, 0)
         assert.equal((utage.description as string).split('\n')[0], '#PUBLISHED:#SEPARATOR_COLON:2017-12-05')
@@ -139,7 +164,9 @@ describe('covers', () => {
         assert.deepEqual(coverSrl(zetaraku, { ...deps, coverCdns, sha1: () => 'h' }), { url: ours, hash: 'h' }))
     it("points at zetaraku's cover until ours is built, and starts building ours", () => {
         const warmed: string[] = []
-        assert.deepEqual(coverSrl(zetaraku, { ...unbuilt, warm: (_kind, k) => warmed.push(k) }), { url: 'https://z.example/cover/z%20cover.png' })
+        assert.deepEqual(coverSrl(zetaraku, { ...unbuilt, warm: (_kind, k) => warmed.push(k) }), {
+            url: 'https://z.example/cover/z%20cover.png',
+        })
         assert.deepEqual(warmed, [coverKey(plain.song)])
     })
     it("never points at SEGA's host, even for an entry from an older catalog that names SEGA's cover", () =>
@@ -179,7 +206,10 @@ describe('toPlaylistModel', () => {
         assert.equal(playlist.name, song.songKey)
         assert.equal(playlist.title, 'Plain Song')
         assert.equal(playlist.subtitle, 'Artist A')
-        assert.deepEqual(playlist.tags?.map((t) => t.title), ['STD', 'One'])
+        assert.deepEqual(
+            playlist.tags?.map((t) => t.title),
+            ['STD', 'One'],
+        )
         assert.deepEqual(playlist.thumbnail, coverSrl(song, deps))
     })
 })
@@ -210,10 +240,18 @@ describe('replay items', () => {
         assert.notEqual(toLevelModel(plain, deps).data.url, level.data.url)
         // Files copied to the bucket are downloaded from there; the others from here.
         const bucketUrl = (object: string) => `https://files.example/${object}`
-        const copied = toReplayModel({ ...replay, rescObjects: { data: `replay/data/${'c'.repeat(40)}`, levelData: `level/data/${'a'.repeat(40)}` } }, plain, { ...deps, bucketUrl })
+        const copied = toReplayModel(
+            { ...replay, rescObjects: { data: `replay/data/${'c'.repeat(40)}`, levelData: `level/data/${'a'.repeat(40)}` } },
+            plain,
+            { ...deps, bucketUrl },
+        )
         assert.deepEqual(
             [copied.data.url, copied.configuration.url, (copied.level as { data: { url?: string } }).data.url],
-            [`https://files.example/replay/data/${'c'.repeat(40)}`, `/files/replay/configuration/${'e'.repeat(40)}`, `https://files.example/level/data/${'a'.repeat(40)}`],
+            [
+                `https://files.example/replay/data/${'c'.repeat(40)}`,
+                `/files/replay/configuration/${'e'.repeat(40)}`,
+                `https://files.example/level/data/${'a'.repeat(40)}`,
+            ],
         )
     })
 })

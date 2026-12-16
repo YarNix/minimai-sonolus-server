@@ -62,7 +62,9 @@ export const matchCharts = (levels: (string | null)[], maidata: Record<string, s
     if (levels.length > 1) {
         // Basic to Re:Master by position. Not by &lv_N, which often keeps the rating from when the chart was
         // made and can then point at another difficulty.
-        return levels.flatMap((level, index) => (level && inotes.includes(rowInote(levels, index)) ? [{ index, inote: rowInote(levels, index), guessed: false }] : []))
+        return levels.flatMap((level, index) =>
+            level && inotes.includes(rowInote(levels, index)) ? [{ index, inote: rowInote(levels, index), guessed: false }] : [],
+        )
     }
     const [level] = levels
     if (!level) return []

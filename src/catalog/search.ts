@@ -73,7 +73,7 @@ export const withLevelOverrides = (songs: Song[], overrides: ReadonlyMap<string,
               return { ...song, charts }
           })
 
-export const toEntries =(songs: Song[]): Entry[] => servedSongs(songs).flatMap((song) => song.charts.map((chart) => ({ song, chart })))
+export const toEntries = (songs: Song[]): Entry[] => servedSongs(songs).flatMap((song) => song.charts.map((chart) => ({ song, chart })))
 
 /** Why a level isn't served: its song is hidden, it doesn't build, or both. */
 export type Withheld = { hidden: boolean; unbuildable: boolean }
@@ -108,7 +108,14 @@ export const problemEntries = (
             ? []
             : song.charts.flatMap((chart): (Entry & { problems: Problems })[] => {
                   const held = withheld.get(chart.name)
-                  if (held) return [{ song: held.song, chart: held.chart, problems: { ...held.withheld, notesDiff: held.chart.notesDiff !== undefined } }]
+                  if (held)
+                      return [
+                          {
+                              song: held.song,
+                              chart: held.chart,
+                              problems: { ...held.withheld, notesDiff: held.chart.notesDiff !== undefined },
+                          },
+                      ]
                   const entry = served.get(chart.name)
                   return entry?.chart.notesDiff ? [{ ...entry, problems: { hidden: false, unbuildable: false, notesDiff: true } }] : []
               }),

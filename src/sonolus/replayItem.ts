@@ -24,8 +24,18 @@ export const replayIdOf = (name: string) => {
  * The result screen's columns. A note's row: Critical Perfect | Perfect | Great | Good | Miss, Perfect and Great
  * adding up their kinds. Break has every judgment on its own, over three lines.
  */
-const NOTE_COLUMNS = [['CRITICAL_PERFECT'], ['HIGH_PERFECT', 'LOW_PERFECT'], ['CRITICAL_GREAT', 'HIGH_GREAT', 'LOW_GREAT'], ['GOOD'], ['MISS', 'unscored']]
-const BREAK_LINES = [[['CRITICAL_PERFECT'], ['HIGH_PERFECT'], ['LOW_PERFECT']], [['CRITICAL_GREAT'], ['HIGH_GREAT'], ['LOW_GREAT']], [['GOOD'], ['MISS', 'unscored']]]
+const NOTE_COLUMNS = [
+    ['CRITICAL_PERFECT'],
+    ['HIGH_PERFECT', 'LOW_PERFECT'],
+    ['CRITICAL_GREAT', 'HIGH_GREAT', 'LOW_GREAT'],
+    ['GOOD'],
+    ['MISS', 'unscored'],
+]
+const BREAK_LINES = [
+    [['CRITICAL_PERFECT'], ['HIGH_PERFECT'], ['LOW_PERFECT']],
+    [['CRITICAL_GREAT'], ['HIGH_GREAT'], ['LOW_GREAT']],
+    [['GOOD'], ['MISS', 'unscored']],
+]
 
 /** `Tap: 300 | 20 | 5 | 1 | 0`, one row per kind of note the chart has; break over three lines. */
 export const judgmentTable = (byKind: Partial<Record<string, Record<string, number>>>) =>
@@ -42,12 +52,16 @@ export const judgmentTable = (byKind: Partial<Record<string, Record<string, numb
     })
 
 /** `Ranking: Disqualified (reason)` for a play kept but not ranked. */
-const disqualified = (reason: string | undefined) => labelledText('#RANKING', reason ? withNote('#DISQUALIFIED', literal(reason)) : '#DISQUALIFIED')
+const disqualified = (reason: string | undefined) =>
+    labelledText('#RANKING', reason ? withNote('#DISQUALIFIED', literal(reason)) : '#DISQUALIFIED')
 
 /** A deleted replay's first lines (only moderators see one): when, and why. */
 const deletedLines = (r: ListedReplay) =>
     r.deleted
-        ? [labelledText('#DELETED', `##TIME_FULL:${r.deleted.at.getTime()}`), ...(r.deleted.reason ? [labelledText('#REASON', literal(r.deleted.reason))] : [])]
+        ? [
+              labelledText('#DELETED', `##TIME_FULL:${r.deleted.at.getTime()}`),
+              ...(r.deleted.reason ? [labelledText('#REASON', literal(r.deleted.reason))] : []),
+          ]
         : []
 
 export const replayDescription = (r: ListedReplay) => {
@@ -80,8 +94,14 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         author: `${r.playerName}#${r.playerHandle}`,
         tags: [...(r.deleted ? [{ title: '#DELETED', icon: 'delete' as const }] : []), ...tags.map((title) => ({ title }))],
         description: replayDescription(r),
-        level: { ...toLevelModel(entry, deps, bests), data: { url: fileUrl(deps, 'level_data', r.levelDataKey, r.rescObjects.levelData), hash: r.levelDataHash } },
+        level: {
+            ...toLevelModel(entry, deps, bests),
+            data: { url: fileUrl(deps, 'level_data', r.levelDataKey, r.rescObjects.levelData), hash: r.levelDataHash },
+        },
         data: { url: fileUrl(deps, 'replay_data', r.dataKey, r.rescObjects.data), hash: r.dataHash },
-        configuration: { url: fileUrl(deps, 'replay_configuration', r.configurationKey, r.rescObjects.configuration), hash: r.configurationHash },
+        configuration: {
+            url: fileUrl(deps, 'replay_configuration', r.configurationKey, r.rescObjects.configuration),
+            hash: r.configurationHash,
+        },
     }
 }

@@ -75,7 +75,17 @@ export const insertActivity = async (db: Queryable, a: NewActivity) =>
             await db.query<{ id: string | number }>(
                 `insert into activity (actor_kind, actor_id, kind, target, title, summary, detail, ok, finished_at)
                  values ($1, $2, $3, $4, $5, $6, $7, $8, case when $9 then null else now() end) returning id`,
-                [a.actorKind, a.actorId ?? null, a.kind, a.target ?? null, a.title, a.summary ?? null, JSON.stringify(a.detail ?? {}), a.ok ?? null, a.running ?? false],
+                [
+                    a.actorKind,
+                    a.actorId ?? null,
+                    a.kind,
+                    a.target ?? null,
+                    a.title,
+                    a.summary ?? null,
+                    JSON.stringify(a.detail ?? {}),
+                    a.ok ?? null,
+                    a.running ?? false,
+                ],
             )
         )[0]!.id,
     )
@@ -111,13 +121,22 @@ export const listActivity = async (db: Queryable, o: ActivityFilter & { limit: n
     const params: unknown[] = []
     const where = filterSql(o, params)
     params.push(o.limit, o.offset ?? 0)
-    return (await db.query<Row>(`${SELECT} ${where} order by a.at desc, a.id desc limit $${params.length - 1} offset $${params.length}`, params)).map(toRow)
+    return (
+        await db.query<Row>(`${SELECT} ${where} order by a.at desc, a.id desc limit $${params.length - 1} offset $${params.length}`, params)
+    ).map(toRow)
 }
 
 export const countActivity = async (db: Queryable, f: ActivityFilter = {}) => {
     const params: unknown[] = []
     const where = filterSql(f, params)
-    return Number((await db.query<{ n: string | number }>(`select count(*) as n from activity a left join players p on p.id = a.actor_id ${where}`, params))[0]!.n)
+    return Number(
+        (
+            await db.query<{ n: string | number }>(
+                `select count(*) as n from activity a left join players p on p.id = a.actor_id ${where}`,
+                params,
+            )
+        )[0]!.n,
+    )
 }
 
 export const activityById = async (db: Queryable, id: number) => {
@@ -128,6 +147,8 @@ export const activityById = async (db: Queryable, id: number) => {
 /** Rows kept a year; a run's log lines (`detail.log`) 90 days. Returns how many rows went, and how many lost their log. */
 export const trimActivity = async (db: Queryable) => {
     const deleted = await db.query(`delete from activity where at < now() - interval '1 year' returning 1`)
-    const trimmed = await db.query(`update activity set detail = detail - 'log' where at < now() - interval '90 days' and detail ? 'log' returning 1`)
+    const trimmed = await db.query(
+        `update activity set detail = detail - 'log' where at < now() - interval '90 days' and detail ? 'log' returning 1`,
+    )
     return { deleted: deleted.length, trimmed: trimmed.length }
 }

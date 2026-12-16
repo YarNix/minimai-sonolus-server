@@ -32,7 +32,20 @@ import { type RatedBest, playerRating } from '../scoring/rating.js'
 import { ratingInputs } from './ratings.js'
 import { statsLines } from '../scoring/stats.js'
 import { REPLAY_ADVANCED } from './forms.js'
-import { BAN, BANNED_FOR_GOOD, BAN_DURATION, BAN_DURATIONS, BANNED_PERMANENTLY, DELETE_REPLAY, PLAY_SIGNED_OUT, REMOVE_RECORD, RESTORE_REPLAY, UNBAN, bannedUntil, bannedUntilLine } from './localization.js'
+import {
+    BAN,
+    BANNED_FOR_GOOD,
+    BAN_DURATION,
+    BAN_DURATIONS,
+    BANNED_PERMANENTLY,
+    DELETE_REPLAY,
+    PLAY_SIGNED_OUT,
+    REMOVE_RECORD,
+    RESTORE_REPLAY,
+    UNBAN,
+    bannedUntil,
+    bannedUntilLine,
+} from './localization.js'
 import { literal, localized, withNote } from './text.js'
 
 const PER_PAGE = 20
@@ -68,11 +81,24 @@ export const USER_SEARCHES = {
 /** The replay list's searches: Advanced for everyone, Deleted for moderators, and the profile's `player`. */
 export const REPLAY_SEARCHES = {
     advanced: REPLAY_ADVANCED,
-    deleted: { title: '#DELETED', icon: 'delete' as const, requireConfirmation: false, options: { author: REPLAY_ADVANCED.options.author } },
+    deleted: {
+        title: '#DELETED',
+        icon: 'delete' as const,
+        requireConfirmation: false,
+        options: { author: REPLAY_ADVANCED.options.author },
+    },
     player: PLAYER_SEARCH,
 }
 
-const reasonOption = { name: '#REASON', required: false, type: 'textArea' as const, def: '', placeholder: '#REASON', limit: 500, shortcuts: [] }
+const reasonOption = {
+    name: '#REASON',
+    required: false,
+    type: 'textArea' as const,
+    def: '',
+    placeholder: '#REASON',
+    limit: 500,
+    shortcuts: [],
+}
 
 /** A replay's actions, for moderators: Delete on a watchable one, Restore on a deleted one. */
 export const REPLAY_ACTIONS = {
@@ -81,7 +107,8 @@ export const REPLAY_ACTIONS = {
 }
 
 /** A reason as kept: one line, at most 500 characters; undefined when empty. */
-export const reasonOf = (raw: unknown) => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, REASON_LIMIT) : '') || undefined
+export const reasonOf = (raw: unknown) =>
+    (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, REASON_LIMIT) : '') || undefined
 
 /** A record's value in Remove Record: `b` and its board id (a select's values are an object, where integer-like keys would go before None). */
 const RECORD_PREFIX = 'b'
@@ -192,7 +219,10 @@ export type UsersDeps = {
 }
 
 /** Whose replays a viewer sees of a player: all of their own, only the accepted ones of anyone else's. */
-export const replayFilterFor = (playerId: string, viewerId: string | undefined): ReplayFilter => ({ playerId, acceptedOnly: playerId !== viewerId })
+export const replayFilterFor = (playerId: string, viewerId: string | undefined): ReplayFilter => ({
+    playerId,
+    acceptedOnly: playerId !== viewerId,
+})
 
 /** A player a moderator may ban: none with a role, and not yourself. */
 const bannable = (player: Player, viewer: SessionUser) => player.roles.length === 0 && player.id !== viewer.id
@@ -202,7 +232,11 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
     /** The signed-in player and whether they may ban, and moderate replays. */
     const viewerOf = async (session: string | undefined) => {
         const viewer = session ? await sessions.user(session) : undefined
-        return { viewer, mayBan: !!viewer && deps.may(viewer, 'players.ban'), mayModerate: !!viewer && deps.may(viewer, 'replays.moderate') }
+        return {
+            viewer,
+            mayBan: !!viewer && deps.may(viewer, 'players.ban'),
+            mayModerate: !!viewer && deps.may(viewer, 'replays.moderate'),
+        }
     }
     /** `Song [Master 13+]`, by board id: the records Remove Record offers, of levels still served. */
     const removableRecords = async (playerId: string) => {
@@ -210,7 +244,14 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
         return Object.fromEntries(
             (await recordsWithoutReplay(db, playerId)).flatMap(({ boardId, levelName }) => {
                 const entry = levels.get(levelName)
-                return entry ? [[`${RECORD_PREFIX}${boardId}`, `${entry.song.title} [${difficultyLabel(entry.song, entry.chart)} ${entry.chart.level}]`]] : []
+                return entry
+                    ? [
+                          [
+                              `${RECORD_PREFIX}${boardId}`,
+                              `${entry.song.title} [${difficultyLabel(entry.song, entry.chart)} ${entry.chart.level}]`,
+                          ],
+                      ]
+                    : []
             }),
         )
     }
@@ -239,7 +280,9 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                 ...(me ? [section('#USER', [me])] : []),
                 ...(developers.length ? [section('#DEVELOPER', developers, 'settings')] : []),
                 ...(moderators.length ? [section('#MODERATOR', moderators, 'star')] : []),
-                ...(banned.length ? [{ ...section('#BANNED', banned, 'lock'), search: { value: { type: 'banned', rawOptions: {} } } }] : []),
+                ...(banned.length
+                    ? [{ ...section('#BANNED', banned, 'lock'), search: { value: { type: 'banned', rawOptions: {} } } }]
+                    : []),
                 { ...section('#NEWEST', newest), search: { value: { type: 'joined', rawOptions: {} } } },
                 ...(ranked.length
                     ? [
@@ -260,7 +303,10 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
         const { mayBan } = await viewerOf(session)
         const offset = page * PER_PAGE
         if (search.type === 'rating') {
-            const [players, count] = await Promise.all([rankedPlayers(db, { limit: PER_PAGE, offset, withBanned: mayBan }), countRanked(db, mayBan)])
+            const [players, count] = await Promise.all([
+                rankedPlayers(db, { limit: PER_PAGE, offset, withBanned: mayBan }),
+                countRanked(db, mayBan),
+            ])
             return { searches: searchesFor(mayBan), pageCount: pageCount(count), items: players.map((p) => toUserModel(p, mayBan, true)) }
         }
         if (search.type === 'banned') {
@@ -300,7 +346,11 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                           icon: 'ranking' as const,
                           itemType: 'level' as const,
                           items: counted.map((r) =>
-                              deps.levelItem(levels.get(r.levelName)!, { achievementUnits: r.achievementUnits, dxScore: dxOf.get(r.levelName) ?? 0, grade: r.topGrade }, r.rating),
+                              deps.levelItem(
+                                  levels.get(r.levelName)!,
+                                  { achievementUnits: r.achievementUnits, dxScore: dxOf.get(r.levelName) ?? 0, grade: r.topGrade },
+                                  r.rating,
+                              ),
                           ),
                       },
                   ]
@@ -338,7 +388,12 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             const raw = value.options.record
             const boardId = typeof raw === 'string' && raw.startsWith(RECORD_PREFIX) ? Number(raw.slice(RECORD_PREFIX.length)) : NaN
             if (!Number.isSafeInteger(boardId) || !(await removeRecord(db, player.id, boardId))) return 400
-            deps.onModerated(`${who} removed the record of ${whom} on board ${boardId}`, { actor: viewer, kind: 'record.remove', target: player.id, detail: { board: boardId } })
+            deps.onModerated(`${who} removed the record of ${whom} on board ${boardId}`, {
+                actor: viewer,
+                kind: 'record.remove',
+                target: player.id,
+                detail: { board: boardId },
+            })
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
         if (!bannable(player, viewer)) return 400
@@ -362,7 +417,10 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             const at = new Date()
             const until = days === undefined ? undefined : new Date(at.getTime() + days * 24 * 60 * 60 * 1000)
             await banPlayer(db, { playerId: player.id, by: viewer.id, at, ...(reason ? { reason } : {}), ...(until ? { until } : {}) })
-            const deleted = value.options.deleteReplays === true && mayModerate ? await deletePlayerReplays(db, { playerId: player.id, by: viewer.id, reason, at }) : 0
+            const deleted =
+                value.options.deleteReplays === true && mayModerate
+                    ? await deletePlayerReplays(db, { playerId: player.id, by: viewer.id, reason, at })
+                    : 0
             deps.onModerated(
                 `${who} banned ${whom} ${until ? `until ${utc(until)}` : 'until unbanned'}${reason ? `: ${reason}` : ''}` +
                     (deleted ? `; ${deleted} replays deleted` : ''),

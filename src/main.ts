@@ -38,11 +38,13 @@ const config = loadConfig()
 const store = await createStore(config)
 const sources = new SourceCache(store, createDrive(config))
 const catalog = await loadCatalog(config.catalogPath)
-if (!(await hasFfmpeg(config.ffmpeg))) console.warn(`ffmpeg not found (${config.ffmpeg}): set ffmpeg in config.json, or ogg tracks and previews fail to build`)
+if (!(await hasFfmpeg(config.ffmpeg)))
+    console.warn(`ffmpeg not found (${config.ffmpeg}): set ffmpeg in config.json, or ogg tracks and previews fail to build`)
 const weekly = config.maintenanceSchedule ? parseWeekly(config.maintenanceSchedule) : undefined
 
 const db = await openConfiguredDatabase(config)
-const dbError = (what: string) => (error: unknown) => console.error(`database: ${what} failed:`, error instanceof Error ? error.message : error)
+const dbError = (what: string) => (error: unknown) =>
+    console.error(`database: ${what} failed:`, error instanceof Error ? error.message : error)
 const resources = new ResourceIndex(db && ((entry) => void saveResource(db, entry).catch(dbError('saving a resource'))))
 if (db) {
     resources.load(await loadResources(db))
@@ -69,9 +71,15 @@ const publisher =
             resources.setRescObject(kind, key, object)
             return true
         },
-        onError: (error, object) => console.error(`copying ${object} to the bucket failed:`, error instanceof Error ? error.message : error),
+        onError: (error, object) =>
+            console.error(`copying ${object} to the bucket failed:`, error instanceof Error ? error.message : error),
     })
-if (bucket) console.log(publisher ? `bucket: files copied to ${bucket.publicUrl} when first served, and served from there` : 'bucket: not used without a database')
+if (bucket)
+    console.log(
+        publisher
+            ? `bucket: files copied to ${bucket.publicUrl} when first served, and served from there`
+            : 'bucket: not used without a database',
+    )
 
 // The activity log (nothing without a database), and the day's counts for its daily report.
 const activity = createActivity(db)
@@ -135,7 +143,10 @@ const status = createStatus({
     ...(db ? { db } : {}),
     ...(bucket ? { bucket: { publicUrl: bucket.publicUrl, store: bucket.store } } : {}),
     catalog: () => counts(),
-    disks: [...(config.storage.kind === 'disk' ? [{ label: 'store', path: config.storage.dir }] : []), { label: 'catalog', path: dirname(config.catalogPath) }],
+    disks: [
+        ...(config.storage.kind === 'disk' ? [{ label: 'store', path: config.storage.dir }] : []),
+        { label: 'catalog', path: dirname(config.catalogPath) },
+    ],
     limits: config.limits,
     maintenance,
     ffmpeg: () => hasFfmpeg(config.ffmpeg),
@@ -143,7 +154,12 @@ const status = createStatus({
     activity,
     ...(version ? { version } : {}),
 })
-const { app, reload, catalog: served, counts: servedCounts } = createApp({
+const {
+    app,
+    reload,
+    catalog: served,
+    counts: servedCounts,
+} = createApp({
     config,
     catalog,
     store,
@@ -163,7 +179,11 @@ const { app, reload, catalog: served, counts: servedCounts } = createApp({
                   maintenance,
                   reloadCatalog,
                   log: (line) => console.log(`admin: ${line}`),
-                  catalog: { staged: () => readStaged(catalogs), applied: () => listApplied(catalogs), discard: () => discardStaged(catalogs) },
+                  catalog: {
+                      staged: () => readStaged(catalogs),
+                      applied: () => listApplied(catalogs),
+                      discard: () => discardStaged(catalogs),
+                  },
               }
             : undefined,
     hiddenSongs: db ? await hiddenSongs(db) : undefined,
@@ -190,13 +210,19 @@ app.use(createAdminRouter(config.adminToken, { maintenance, reloadCatalog, statu
 if (weekly) startWeekly(weekly, () => maintenance.start('schedule'), { onNext: (at) => maintenance.setNextRun(at) })
 
 // Nightly: replays past the cap or the age, expired sessions, stale pending uploads.
-if (db) scheduleCleanup({ db, store, bucket: bucket?.store, catalog: served, retention: RETENTION, log: (line) => console.log(line), activity })
+if (db)
+    scheduleCleanup({ db, store, bucket: bucket?.store, catalog: served, retention: RETENTION, log: (line) => console.log(line), activity })
 // Daily, at midnight UTC: the day's report in the activity log.
 if (db) scheduleDailyReport({ db, activity, counters, onError: (error) => console.error('daily report failed:', error) })
 
 const listening = () => {
     console.log(`${catalog.songs.length} songs, listening on ${config.host ?? ''}:${config.port} as ${config.address}`)
-    void activity.write({ actor: 'server', kind: 'server.start', title: `Server started${version ? ` (${version})` : ''}`, detail: { songs: catalog.songs.length } })
+    void activity.write({
+        actor: 'server',
+        kind: 'server.start',
+        title: `Server started${version ? ` (${version})` : ''}`,
+        detail: { songs: catalog.songs.length },
+    })
 }
 if (config.host) app.listen(config.port, config.host, listening)
 else app.listen(config.port, listening)

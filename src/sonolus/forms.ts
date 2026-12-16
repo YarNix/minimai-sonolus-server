@@ -20,7 +20,19 @@ import {
     toEntries,
 } from '../catalog/search.js'
 import { REPLAY_SORTS, type ReplaySort } from '../db/results.js'
-import { BPM_FROM, BPM_TO, DX_SCORE_HIGH, DX_SCORE_LOW, NOTES_DIFF, REGION_NAMES, UNBUILDABLE, UTAGE_TYPE, categoryName, inRegion, notInRegion } from './localization.js'
+import {
+    BPM_FROM,
+    BPM_TO,
+    DX_SCORE_HIGH,
+    DX_SCORE_LOW,
+    NOTES_DIFF,
+    REGION_NAMES,
+    UNBUILDABLE,
+    UTAGE_TYPE,
+    categoryName,
+    inRegion,
+    notInRegion,
+} from './localization.js'
 import { localized, withNote } from './text.js'
 
 // Texts are Sonolus keys where Sonolus has one, so the app shows them in the player's language
@@ -112,8 +124,14 @@ export const createSearches = (catalog: Catalog) => {
                         .sort(inOrder(CATEGORY_ORDER))
                         .map((c) => ({ name: c, title: categoryName(c) ?? c })),
                 ),
-                version: multi('#VERSION', versions.map((v) => ({ name: v, title: v }))),
-                chartType: multi('#TYPE', TYPES.map((t) => ({ name: t, title: t === 'utage' ? UTAGE_TYPE : TYPE_LABELS[t] }))),
+                version: multi(
+                    '#VERSION',
+                    versions.map((v) => ({ name: v, title: v })),
+                ),
+                chartType: multi(
+                    '#TYPE',
+                    TYPES.map((t) => ({ name: t, title: t === 'utage' ? UTAGE_TYPE : TYPE_LABELS[t] })),
+                ),
                 difficulty: multi('#DIFFICULTY', [
                     ...SLOT_NAMES.flatMap((name, slot) => (difficulties.has(name) ? [{ name, title: SLOT_LABELS[slot]! }] : [])),
                     ...utageKinds.map((kind) => ({ name: kind, title: kind })),
@@ -230,14 +248,18 @@ const oneOf = <T extends string>(allowed: readonly T[], value: unknown, fallback
     allowed.includes(value as T) ? (value as T) : fallback
 
 const chosen = (value: unknown) =>
-    value && typeof value === 'object' ? Object.entries(value as Record<string, unknown>).flatMap(([name, on]) => (on === true ? [name] : [])) : []
+    value && typeof value === 'object'
+        ? Object.entries(value as Record<string, unknown>).flatMap(([name, on]) => (on === true ? [name] : []))
+        : []
 
 const number = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
 const string = (value: unknown) => (typeof value === 'string' ? value : '')
 
 /** The kinds chosen in the #MISCELLANEOUS search; every kind when none is. */
 export const toProblems = (options: unknown): Problem[] => {
-    const kinds = chosen((options as { kind?: unknown } | undefined)?.kind).filter((k): k is Problem => (PROBLEMS as readonly string[]).includes(k))
+    const kinds = chosen((options as { kind?: unknown } | undefined)?.kind).filter((k): k is Problem =>
+        (PROBLEMS as readonly string[]).includes(k),
+    )
     return kinds.length ? kinds : [...PROBLEMS]
 }
 
@@ -263,4 +285,3 @@ export const toQuery = (search: { type: string; options: unknown }): Query => {
         region: oneOf<RegionFilter>(REGION_FILTERS, o.region, 'any'),
     }
 }
-

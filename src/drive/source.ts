@@ -106,7 +106,8 @@ export const normalizeModified = (text: string, now: Date) => {
 /** Reads the files, or with `kind` 'folder' the subfolders, of a `drive.google.com/embeddedfolderview` page. */
 export const parseFolderView = (html: string, now: Date, kind: 'file' | 'folder' = 'file'): DriveFile[] => {
     const files: DriveFile[] = []
-    const entry = /<div class="flip-entry" id="entry-([\w-]+)"[\s\S]*?<a href="([^"]*)"[\s\S]*?<div class="flip-entry-title">([^<]*)<\/div>[\s\S]*?<div class="flip-entry-last-modified"><div>([^<]*)<\/div>/g
+    const entry =
+        /<div class="flip-entry" id="entry-([\w-]+)"[\s\S]*?<a href="([^"]*)"[\s\S]*?<div class="flip-entry-title">([^<]*)<\/div>[\s\S]*?<div class="flip-entry-last-modified"><div>([^<]*)<\/div>/g
     for (const m of html.matchAll(entry)) {
         if (!m[2]!.includes(kind === 'file' ? '/file/d/' : '/drive/folders/')) continue
         files.push({ id: m[1]!, name: decode(m[3]!), modified: normalizeModified(decode(m[4]!), now) })
@@ -114,8 +115,7 @@ export const parseFolderView = (html: string, now: Date, kind: 'file' | 'folder'
     return files
 }
 
-const failure = (what: string, status: number) =>
-    new DriveError(`${what}: HTTP ${status}`, status === 429 || status >= 500)
+const failure = (what: string, status: number) => new DriveError(`${what}: HTTP ${status}`, status === 429 || status >= 500)
 
 /** Public Drive folders without an API key: the embedded folder view to list, drive.usercontent to download. */
 export class HttpDriveSource implements DriveSource, DriveTree {
@@ -133,7 +133,10 @@ export class HttpDriveSource implements DriveSource, DriveTree {
     }
 
     private async folderView(folderId: string) {
-        const response = await this.get(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}&hl=en`, `folder ${folderId}`)
+        const response = await this.get(
+            `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}&hl=en`,
+            `folder ${folderId}`,
+        )
         const html = await response.text()
         if (!html.includes('flip-entries')) throw new DriveError(`folder ${folderId}: not a folder view (private or removed?)`, false)
         return html

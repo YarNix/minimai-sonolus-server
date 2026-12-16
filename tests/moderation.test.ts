@@ -3,9 +3,26 @@ import { describe, it } from 'node:test'
 
 import { openDatabase } from '../src/db/database.js'
 import { migrate } from '../src/db/migrations.js'
-import { deletePlayerReplays, deleteReplay, recordsWithoutReplay, removeRecord, restorePlayerReplays, restoreReplay } from '../src/db/moderation.js'
+import {
+    deletePlayerReplays,
+    deleteReplay,
+    recordsWithoutReplay,
+    removeRecord,
+    restorePlayerReplays,
+    restoreReplay,
+} from '../src/db/moderation.js'
 import { saveResources } from '../src/db/resources.js'
-import { bestScore, countDeletedReplays, deletedReplays, dropBestFrom, insertReplay, raiseBest, recentReplays, saveReplayFiles, watchableReplay } from '../src/db/results.js'
+import {
+    bestScore,
+    countDeletedReplays,
+    deletedReplays,
+    dropBestFrom,
+    insertReplay,
+    raiseBest,
+    recentReplays,
+    saveReplayFiles,
+    watchableReplay,
+} from '../src/db/results.js'
 import type { Retention } from '../src/db/retention.js'
 import { evictReplays, runCleanup } from '../src/results/retention.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
@@ -22,7 +39,10 @@ const setUp = async () => {
     const boards: Record<string, number> = {}
     for (const level of ['a', 'b']) {
         await db.query(`insert into levels (name, song_key, slot, inote, data_key) values ($1, 's', 4, 5, 'level')`, [level])
-        const rows = await db.query<{ id: string }>(`insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, 'n', 'r', '{}') returning id`, [level])
+        const rows = await db.query<{ id: string }>(
+            `insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, 'n', 'r', '{}') returning id`,
+            [level],
+        )
         boards[level] = Number(rows[0]!.id)
     }
     await db.query(`update leaderboards set archived = true where level_name = 'b'`)
@@ -34,11 +54,29 @@ const setUp = async () => {
         const [dataKey, configurationKey] = [`d${n}`, `c${n}`]
         await store.put(`replay/data/${dataKey}`, Buffer.from('d'))
         await store.put(`replay/configuration/${configurationKey}`, Buffer.from('c'))
-        await saveReplayFiles(db, [{ kind: 'replay_data', key: dataKey, size: 1, sha1: dataKey }, { kind: 'replay_configuration', key: configurationKey, size: 1, sha1: configurationKey }], playerId)
+        await saveReplayFiles(
+            db,
+            [
+                { kind: 'replay_data', key: dataKey, size: 1, sha1: dataKey },
+                { kind: 'replay_configuration', key: configurationKey, size: 1, sha1: configurationKey },
+            ],
+            playerId,
+        )
         const leaderboardId = boards[o.level ?? 'a']!
         const score = { achievementUnits: units, dxScore: o.dx ?? 0, maxCombo: 0, grade: o.grade ?? 'NONE' }
-        const id = await insertReplay(db, { playerId, leaderboardId, levelDataKey: 'level', dataKey, configurationKey, accepted: true, score: { ...score, judgments: {}, endedByChallenge: false } })
-        await db.query(`update replays set created_at = now() - $2 * interval '1 day' + $1 * interval '1 second' where id = $1`, [id, o.days ?? 0])
+        const id = await insertReplay(db, {
+            playerId,
+            leaderboardId,
+            levelDataKey: 'level',
+            dataKey,
+            configurationKey,
+            accepted: true,
+            score: { ...score, judgments: {}, endedByChallenge: false },
+        })
+        await db.query(`update replays set created_at = now() - $2 * interval '1 day' + $1 * interval '1 second' where id = $1`, [
+            id,
+            o.days ?? 0,
+        ])
         await raiseBest(db, { playerId, leaderboardId, ...score, replayId: id })
         return id
     }
@@ -112,12 +150,22 @@ describe('deleting and restoring replays', () => {
         assert.deepEqual(await recentReplays(db, { playerId: 'p1', limit: 10 }), [])
         assert.equal(await watchableReplay(db, one), undefined)
         const listed = await deletedReplays(db, { limit: 10 })
-        assert.deepEqual(listed.map((r) => [r.id, r.deleted?.reason, r.deleted?.by]), [[two, undefined, MOD], [one, 'cheating', MOD]])
+        assert.deepEqual(
+            listed.map((r) => [r.id, r.deleted?.reason, r.deleted?.by]),
+            [
+                [two, undefined, MOD],
+                [one, 'cheating', MOD],
+            ],
+        )
         assert.equal(await countDeletedReplays(db), 2)
         // By author, as the Advanced search finds one: name, handle, or both.
         await db.query(`update players set name = 'Cheat' where id = 'p1'`)
         for (const author of ['cheat', 'P1', 'Cheat#p1']) {
-            assert.deepEqual((await deletedReplays(db, { limit: 10, author })).map((r) => r.id), [one], author)
+            assert.deepEqual(
+                (await deletedReplays(db, { limit: 10, author })).map((r) => r.id),
+                [one],
+                author,
+            )
             assert.equal(await countDeletedReplays(db, author), 1)
         }
         assert.deepEqual(await deletedReplays(db, { limit: 10, author: 'Cheat#p2' }), [])
@@ -150,7 +198,10 @@ describe('restoring the replays a ban deleted', () => {
         assert.equal(await restorePlayerReplays(db, { playerId: 'p1', by: MOD, deletedAt: at }), 2)
         assert.equal((await best())?.replay, one, 'the best of those two; the one deleted on its own stays deleted')
         const deleted = await db.query<{ id: string }>('select id from replays where deleted_at is not null')
-        assert.deepEqual(deleted.map((r) => Number(r.id)), [alone])
+        assert.deepEqual(
+            deleted.map((r) => Number(r.id)),
+            [alone],
+        )
         assert.ok(two)
         await db.close()
     })

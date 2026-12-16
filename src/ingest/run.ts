@@ -43,7 +43,11 @@ export type IngestPaths = Pick<Config, 'songsJson' | 'zetarakuJson' | 'devSongs'
  * stored as it is built (a key already stored is skipped). With a database, the level data's rows, the songs and
  * levels and the settled boards are recorded first, so a failure there keeps the old catalog.
  */
-export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; store: ObjectStore; db?: Database }, options: IngestOptions) => {
+export const runIngest = async (
+    paths: IngestPaths,
+    deps: { drive: DriveSource; store: ObjectStore; db?: Database },
+    options: IngestOptions,
+) => {
     const log = options.log ?? console.log
     const rows = JSON.parse(await readFile(paths.songsJson, 'utf8')) as SongRow[]
     const selected = options.only
@@ -72,7 +76,10 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
     }
     let drive = deps.drive
     if (hasBatch(drive)) {
-        const { listings, requests } = await listAll(drive, selected.map((row) => row.id))
+        const { listings, requests } = await listAll(
+            drive,
+            selected.map((row) => row.id),
+        )
         log(`listed ${listings.size} song folders in ${requests} Drive API requests`)
         drive = new ListedDrive(drive, listings)
     }
@@ -96,7 +103,16 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
     if (errors.length > 0) throw new Error(`the new catalog is invalid, kept the old one: ${errors.slice(0, 5).join('; ')}`)
     if (options.apply === false || options.only) {
         log(`built ${catalog.songs.length} songs, ${sources.downloads} Drive downloads, ${storedData} level data files stored; not applied`)
-        return { catalog, report, notesCheck, versions: diffVersions(versionsOfCatalog(previous), catalog), settled: undefined, downloads: sources.downloads, storedData, levelData }
+        return {
+            catalog,
+            report,
+            notesCheck,
+            versions: diffVersions(versionsOfCatalog(previous), catalog),
+            settled: undefined,
+            downloads: sources.downloads,
+            storedData,
+            levelData,
+        }
     }
     let settled: Settled | undefined
     if (deps.db) {
@@ -106,9 +122,13 @@ export const runIngest = async (paths: IngestPaths, deps: { drive: DriveSource; 
     const versions = diffVersions(versionsOfCatalog(previous), catalog)
     await mkdir(dirname(paths.catalogPath), { recursive: true })
     await writeFile(paths.catalogPath, JSON.stringify(catalog, null, 2))
-    log(`wrote ${paths.catalogPath}: ${catalog.songs.length} songs, ${sources.downloads} Drive downloads, ${storedData} level data files stored`)
+    log(
+        `wrote ${paths.catalogPath}: ${catalog.songs.length} songs, ${sources.downloads} Drive downloads, ${storedData} level data files stored`,
+    )
     const { exact, differs, noOfficial, unbuildable } = notesCheck
-    log(`note counts against zetaraku: ${exact} exact, ${differs} differ (npm run charts:notes-diff), ${noOfficial} without official counts, ${unbuildable} unbuildable`)
+    log(
+        `note counts against zetaraku: ${exact} exact, ${differs} differ (npm run charts:notes-diff), ${noOfficial} without official counts, ${unbuildable} unbuildable`,
+    )
     log(describeDiff(versions))
     for (const line of changedLines(versions)) log(line)
     if (settled) log(`boards: ${settled.archived.length} archived, ${settled.reopened.length} reopened`)

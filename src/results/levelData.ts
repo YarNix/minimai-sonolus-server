@@ -20,10 +20,13 @@ export const levelDataFrom =
     }
 
 /** A level as a catalog serves it: its data key and notes hash, or undefined when it does not build. */
-export const servedLevelIn = (catalog: () => Catalog) => (levelName: string): ServedLevel | undefined => {
-    for (const song of catalog().songs) {
-        const chart = song.charts.find((c) => c.name === levelName)
-        if (chart) return !chart.unbuildable && chart.notesHash ? { dataKey: dataKey(song, chart), notesHash: chart.notesHash } : undefined
+export const servedLevelIn =
+    (catalog: () => Catalog) =>
+    (levelName: string): ServedLevel | undefined => {
+        for (const song of catalog().songs) {
+            const chart = song.charts.find((c) => c.name === levelName)
+            if (chart)
+                return !chart.unbuildable && chart.notesHash ? { dataKey: dataKey(song, chart), notesHash: chart.notesHash } : undefined
+        }
+        return undefined
     }
-    return undefined
-}

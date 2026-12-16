@@ -26,11 +26,22 @@ const assertServerInfo = (info: unknown) => assert.ok(Value.Check(SERVER_INFO, i
 /** The backgrounds the server loads: the test pack's, then free-pack's of other names. */
 const packBackgrounds = [
     ...new Set(
-        [join(FIXTURES, 'pack'), freePackPath].flatMap((dir) => (JSON.parse(readFileSync(join(dir, 'db.json'), 'utf8')) as { backgrounds: { name: string }[] }).backgrounds.map((b) => b.name)),
+        [join(FIXTURES, 'pack'), freePackPath].flatMap((dir) =>
+            (JSON.parse(readFileSync(join(dir, 'db.json'), 'utf8')) as { backgrounds: { name: string }[] }).backgrounds.map((b) => b.name),
+        ),
     ),
 ].sort()
 
-type Item = { name: string; title: string; rating: number; tags: { title: unknown }[]; cover: { url: string; hash?: string }; data: { url: string }; bgm: { url: string }; preview?: { url: string } }
+type Item = {
+    name: string
+    title: string
+    rating: number
+    tags: { title: unknown }[]
+    cover: { url: string; hash?: string }
+    data: { url: string }
+    bgm: { url: string }
+    preview?: { url: string }
+}
 type List = { pageCount: number; items: Item[] }
 
 describe('Sonolus server over the sample catalog', async () => {
@@ -78,7 +89,10 @@ describe('Sonolus server over the sample catalog', async () => {
     it('sorts and filters by the form options', async () => {
         assert.equal((await list('?type=search&sort=levelHigh')).items[0]?.rating, 12)
         assert.equal((await list('?type=search&difficulty=master')).items.length, 1)
-        assert.deepEqual((await list('?type=search&levelFrom=10')).items.map((i) => i.rating).sort((a, b) => a - b), [11.4, 12])
+        assert.deepEqual(
+            (await list('?type=search&levelFrom=10')).items.map((i) => i.rating).sort((a, b) => a - b),
+            [11.4, 12],
+        )
     })
 
     it('falls back to defaults for a bad option', async () => assert.equal((await list('?type=search&sort=nonsense')).items.length, 10))
@@ -90,7 +104,10 @@ describe('Sonolus server over the sample catalog', async () => {
 
     it('shows Random (five songs, each at its hardest), Newest (the versions the rating counts new, never utage) and Oldest (the others)', async () => {
         const info = await json<{ sections: Section[] }>('/sonolus/levels/info')
-        assert.deepEqual(info.sections.map((s) => s.title), ['#RANDOM', '#NEWEST', '#OLDEST'])
+        assert.deepEqual(
+            info.sections.map((s) => s.title),
+            ['#RANDOM', '#NEWEST', '#OLDEST'],
+        )
         const [random, newest, oldest] = info.sections
         assert.equal(random!.items.length, 5)
         assert.equal(new Set(random!.items.map((i) => i.title + i.rating)).size, 5)
@@ -101,19 +118,30 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.deepEqual(levels(newest), [level('おぐ', '6')])
         assert.deepEqual(searchOf(newest), { type: 'newest' })
         const linked = await list(`?${newest!.searchValues}`)
-        assert.deepEqual(linked.items.map((i) => level(i.title, String(i.tags[1]?.title))), [level('おぐ', '6')], 'the link lists all of them, each song at its hardest')
+        assert.deepEqual(
+            linked.items.map((i) => level(i.title, String(i.tags[1]?.title))),
+            [level('おぐ', '6')],
+            'the link lists all of them, each song at its hardest',
+        )
         // The sample has no CiRCLE, so only its current version (Two+) is new; the older songs are Oldest, utage aside.
         assert.ok(levels(oldest).includes(level('Plain Song', '11')), 'Plain Song at its Master')
         assert.ok(!oldest!.items.some((i) => i.title === 'おぐ' || i.title.startsWith('[')), 'no new song, no utage')
         assert.deepEqual(searchOf(oldest), { type: 'oldest' })
         const linkedOld = await list(`?${oldest!.searchValues}`)
-        assert.deepEqual(linkedOld.items.map((i) => i.name).sort(), oldest!.items.map((i) => i.name).sort(), 'the link lists all of them (the sample has fewer than a section holds)')
+        assert.deepEqual(
+            linkedOld.items.map((i) => i.name).sort(),
+            oldest!.items.map((i) => i.name).sort(),
+            'the link lists all of them (the sample has fewer than a section holds)',
+        )
     })
 
     it('shows the related levels on level details', async () => {
         const plainMaster = (await list('?type=search&difficulty=master')).items[0]!
         const details = await json<{ sections: Section[] }>(`/sonolus/levels/${plainMaster.name}`)
-        assert.deepEqual(details.sections.map((s) => s.title), ['#OTHER_DIFFICULTIES', '#RANDOM'])
+        assert.deepEqual(
+            details.sections.map((s) => s.title),
+            ['#OTHER_DIFFICULTIES', '#RANDOM'],
+        )
         assert.deepEqual(levels(details.sections[0]), [level('Plain Song', '8+'), level('Plain Song', '5'), level('Plain Song', '2')])
         const random = details.sections[1]!
         assert.equal(random.icon, 'shuffle')
@@ -123,25 +151,44 @@ describe('Sonolus server over the sample catalog', async () => {
         const shared = (await list('?type=search&chartType=utage')).items[0]!
         const utage = await json<{ sections: Section[] }>(`/sonolus/levels/${shared.name}`)
         assert.equal(utage.sections[0]?.title, '#OTHER_DIFFICULTIES', "an utage chart's variants")
-        assert.deepEqual(utage.sections[0]?.items.map((i) => i.title), ['[協] Shared'])
+        assert.deepEqual(
+            utage.sections[0]?.items.map((i) => i.title),
+            ['[協] Shared'],
+        )
         assert.notEqual(utage.sections[0]?.items[0]?.name, shared.name)
     })
 
     it('shows Random, Newest and Oldest playlists, and a Random section on playlist details', async () => {
         const info = await json<{ sections: Section[] }>('/sonolus/playlists/info')
-        assert.deepEqual(info.sections.map((s) => [s.title, s.icon]), [['#RANDOM', 'shuffle'], ['#NEWEST', undefined], ['#OLDEST', undefined]])
+        assert.deepEqual(
+            info.sections.map((s) => [s.title, s.icon]),
+            [
+                ['#RANDOM', 'shuffle'],
+                ['#NEWEST', undefined],
+                ['#OLDEST', undefined],
+            ],
+        )
         const [random, newest, oldest] = info.sections
         assert.ok(oldest!.items.some((i) => i.title === 'Plain Song'))
         assert.ok(!oldest!.items.some((i) => i.title === 'おぐ' || i.title.startsWith('[')), 'no new song, no utage')
         assert.deepEqual(searchOf(oldest), { type: 'oldest' })
         assert.equal(new Set(random!.items.map((i) => i.name)).size, random!.items.length)
-        assert.deepEqual(newest!.items.map((i) => i.title), ['おぐ'])
+        assert.deepEqual(
+            newest!.items.map((i) => i.title),
+            ['おぐ'],
+        )
         assert.deepEqual(searchOf(newest), { type: 'newest' })
         const linked = await json<List>(`/sonolus/playlists/list?${newest!.searchValues}`)
-        assert.deepEqual(linked.items.map((i) => i.title), ['おぐ'])
+        assert.deepEqual(
+            linked.items.map((i) => i.title),
+            ['おぐ'],
+        )
         const song = newest!.items[0]!
         const details = await json<{ sections: Section[] }>(`/sonolus/playlists/${song.name}`)
-        assert.deepEqual(details.sections.map((s) => [s.title, s.icon]), [['#RANDOM', 'shuffle']])
+        assert.deepEqual(
+            details.sections.map((s) => [s.title, s.icon]),
+            [['#RANDOM', 'shuffle']],
+        )
         assert.ok(!details.sections[0]!.items.some((i) => i.name === song.name), 'never the song itself')
     })
 
@@ -174,7 +221,10 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.equal(playlists.items.length, 4)
         assert.equal(playlists.items.find((p) => p.title === '[協] Shared')?.levels.length, 2, 'the two [協] Shared songs')
         const plain = playlists.items.find((p) => p.levels[0]?.title === 'Plain Song')!
-        assert.deepEqual(plain.levels.map((l) => l.rating), [11.4, 8.7, 5, 2])
+        assert.deepEqual(
+            plain.levels.map((l) => l.rating),
+            [11.4, 8.7, 5, 2],
+        )
         const details = await json<{ item: { name: string; levels: Item[] } }>(`/sonolus/playlists/${encodeURIComponent(plain.name)}`)
         assert.equal(details.item.levels.length, 4)
         assert.equal((await fetch(`${base()}/sonolus/playlists/nope`)).status, 404)
@@ -182,7 +232,10 @@ describe('Sonolus server over the sample catalog', async () => {
 
     it('searches playlists with the level form, ranking a song by its best matching level', async () => {
         const high = await json<{ items: { levels: Item[] }[] }>('/sonolus/playlists/list?type=search&sort=levelHigh')
-        assert.deepEqual(high.items.slice(0, 2).map((p) => p.levels[0]!.title), ['[協] Shared', 'Plain Song'])
+        assert.deepEqual(
+            high.items.slice(0, 2).map((p) => p.levels[0]!.title),
+            ['[協] Shared', 'Plain Song'],
+        )
         const ogu = await json<{ items: unknown[] }>('/sonolus/playlists/list?type=quick&keywords=ogu')
         assert.equal(ogu.items.length, 1)
     })
@@ -191,19 +244,46 @@ describe('Sonolus server over the sample catalog', async () => {
         type Option = { query: string; type: string; values?: { name: string; title: string }[] }
         const info = await json<{ searches: { type: string; options: Option[] }[] }>('/sonolus/levels/info')
         const options = info.searches[0]!.options
-        assert.deepEqual(options.map((o) => o.query), [
-            'keywords', 'random', 'sort', 'artist', 'designer', 'category', 'version', 'chartType', 'difficulty', 'level',
-            'levelFrom', 'levelTo', 'bpmFrom', 'bpmTo', 'region',
-        ])
+        assert.deepEqual(
+            options.map((o) => o.query),
+            [
+                'keywords',
+                'random',
+                'sort',
+                'artist',
+                'designer',
+                'category',
+                'version',
+                'chartType',
+                'difficulty',
+                'level',
+                'levelFrom',
+                'levelTo',
+                'bpmFrom',
+                'bpmTo',
+                'region',
+            ],
+        )
         const values = (query: string) => options.find((o) => o.query === query)!.values!.map((v) => v.name)
         assert.deepEqual(values('level'), ['lv2', 'lv3', 'lv4', 'lv5', 'lv6', 'lv7', 'lv8+', 'lv11', 'lv12?', 'lv*'])
         assert.deepEqual(values('version'), ['One', 'Two+'])
         assert.deepEqual(values('difficulty'), ['basic', 'advanced', 'expert', 'master', '【協】', '【宴】'])
         type Form = { type: string; title: string; options: { name: string }[] }
         const forms = (await json<{ searches: Form[] }>('/sonolus/levels/info')).searches
-        assert.deepEqual(forms.map((s) => [s.type, s.title]), [['search', '#ADVANCED'], ['newest', '#NEWEST'], ['oldest', '#OLDEST']], 'in Sonolus text keys')
+        assert.deepEqual(
+            forms.map((s) => [s.type, s.title]),
+            [
+                ['search', '#ADVANCED'],
+                ['newest', '#NEWEST'],
+                ['oldest', '#OLDEST'],
+            ],
+            'in Sonolus text keys',
+        )
         assert.equal((forms[0] as Form & { icon?: string }).icon, 'advanced')
-        assert.deepEqual(forms[0]!.options.slice(0, 3).map((o) => o.name), ['#KEYWORDS', '#RANDOM', '#SORT'])
+        assert.deepEqual(
+            forms[0]!.options.slice(0, 3).map((o) => o.name),
+            ['#KEYWORDS', '#RANDOM', '#SORT'],
+        )
         const playlistInfo = await json<{ searches: { options: Option[] }[] }>('/sonolus/playlists/info')
         assert.equal(playlistInfo.searches[0]!.options.length, options.length)
     })
@@ -212,8 +292,14 @@ describe('Sonolus server over the sample catalog', async () => {
         assert.equal((await list('?type=search&difficulty=master,expert')).items.length, 2)
         assert.equal((await list(`?type=search&chartType=dx&level=${encodeURIComponent('lv3,lv6')}`)).items.length, 2)
         const shuffled = (await list('?type=search&random=1')).items.map((i) => i.name)
-        assert.deepEqual((await list('?type=search&random=1')).items.map((i) => i.name), shuffled)
-        assert.notDeepEqual(shuffled, (await list('?type=search&sort=newest')).items.map((i) => i.name))
+        assert.deepEqual(
+            (await list('?type=search&random=1')).items.map((i) => i.name),
+            shuffled,
+        )
+        assert.notDeepEqual(
+            shuffled,
+            (await list('?type=search&sort=newest')).items.map((i) => i.name),
+        )
     })
 
     it('answers 502 for files that need ffmpeg, which is not wired yet', async () => {
@@ -235,7 +321,16 @@ describe('song backgrounds', async () => {
     const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     const get = (path: string) => fetch(`${base()}${path}`)
     type Srl = { url: string; hash?: string }
-    type Background = { name: string; title: string; subtitle: string; author: string; thumbnail: Srl; data: Srl; image: Srl; configuration: Srl }
+    type Background = {
+        name: string
+        title: string
+        subtitle: string
+        author: string
+        thumbnail: Srl
+        data: Srl
+        image: Srl
+        configuration: Srl
+    }
     type Level = { useBackground: { useDefault: boolean; item?: Background } }
     const song = catalog.songs.find((s) => s.title === 'Plain Song')!
     const level = async () => ((await (await get(`/sonolus/levels/${song.charts[0]!.name}`)).json()) as { item: Level }).item
@@ -253,7 +348,10 @@ describe('song backgrounds', async () => {
     })
     it("carries the song's background: named for the song, its title, artist and designer, every file with its hash", async () => {
         const background = (await level()).useBackground.item!
-        assert.deepEqual([background.name, background.title, background.subtitle, background.author], [`background-${song.songKey}`, song.title, song.artist, song.designer ?? 'Unknown'])
+        assert.deepEqual(
+            [background.name, background.title, background.subtitle, background.author],
+            [`background-${song.songKey}`, song.title, song.artist, song.designer ?? 'Unknown'],
+        )
         assert.match(background.image.url, /^\/files\/background\/image\/[0-9a-f]{40}$/)
         assert.match(background.thumbnail.url, /^\/files\/level\/cover\/[0-9a-f]{40}$/)
         for (const srl of [background.thumbnail, background.data, background.image, background.configuration]) {
@@ -279,7 +377,13 @@ describe('the web UI', async () => {
     await writeFile(join(webDir, 'favicon.ico'), 'icon')
     const { catalog, store, sources } = await ingestSample()
     const builders = createBuilders(sources, async (text, inote) => Buffer.from(`level:${inote}:${text.length}`))
-    const { app } = createApp({ config: { address: 'http://localhost', packDir: await copyPack() }, catalog, store, builders, share: { mode: 'spa', publicPath: webDir } })
+    const { app } = createApp({
+        config: { address: 'http://localhost', packDir: await copyPack() },
+        catalog,
+        store,
+        builders,
+        share: { mode: 'spa', publicPath: webDir },
+    })
     const server = app.listen(0)
     const get = (path: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)
     after(() => server.close())

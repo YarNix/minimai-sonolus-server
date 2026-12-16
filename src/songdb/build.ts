@@ -11,7 +11,9 @@ export type SongDbReport = MatchReport & { folders: number; rows: number; byHow:
 /** The song folders under `root` (`drive.root`): one subfolder per game version, song folders in each. */
 export const listSongFolders = async (drive: DriveTree, root: string): Promise<SongFolder[]> => {
     const versions = await drive.listSubfolders(root)
-    const lists = await Promise.all(versions.map(async (v) => (await drive.listSubfolders(v.id)).map((f) => ({ id: f.id, name: f.name, version: v.name }))))
+    const lists = await Promise.all(
+        versions.map(async (v) => (await drive.listSubfolders(v.id)).map((f) => ({ id: f.id, name: f.name, version: v.name }))),
+    )
     return lists.flat()
 }
 
@@ -100,6 +102,7 @@ export const createRomanizer = async (): Promise<Romanizer> => {
     await kuroshiro.init(new KuromojiAnalyzer())
     return {
         hasJapanese: (text) => Kuroshiro.Util.hasJapanese(text),
-        romanize: async (text) => (await kuroshiro.convert(text, { to: 'romaji', romajiSystem: 'passport', mode: 'spaced' })).replace(/ {2,}/g, ' '),
+        romanize: async (text) =>
+            (await kuroshiro.convert(text, { to: 'romaji', romajiSystem: 'passport', mode: 'spaced' })).replace(/ {2,}/g, ' '),
     }
 }

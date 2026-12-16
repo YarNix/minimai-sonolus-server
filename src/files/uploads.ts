@@ -44,7 +44,8 @@ export const readLevelData = (body: Buffer): LevelFacts => {
     for (const entity of entities as unknown[]) {
         const archetype = (entity as { archetype?: unknown } | null)?.archetype
         if (typeof archetype !== 'string') throw new UploadError('data: an entity without an archetype')
-        if (!isArchetype(archetype) && !BUILT_IN_ARCHETYPES.has(archetype)) throw new UploadError(`data: the engine has no archetype ${archetype}`)
+        if (!isArchetype(archetype) && !BUILT_IN_ARCHETYPES.has(archetype))
+            throw new UploadError(`data: the engine has no archetype ${archetype}`)
         const data = (entity as { data?: unknown }).data
         if (data !== undefined && !Array.isArray(data)) throw new UploadError(`data: a ${archetype} with data that is not a list`)
     }

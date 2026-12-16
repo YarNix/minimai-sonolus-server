@@ -61,7 +61,13 @@ const toRecord = (r: RecordRow): BoardRecord => ({
 
 /** A page of a board's records, in list order. */
 export const boardRecords = async (db: Queryable, boardId: number, page: { limit: number; offset?: number }) =>
-    (await db.query<RecordRow>(`select * from (${RANKED}) r order by position limit $2 offset $3`, [boardId, page.limit, page.offset ?? 0])).map(toRecord)
+    (
+        await db.query<RecordRow>(`select * from (${RANKED}) r order by position limit $2 offset $3`, [
+            boardId,
+            page.limit,
+            page.offset ?? 0,
+        ])
+    ).map(toRecord)
 
 export const countBoardRecords = async (db: Queryable, boardId: number) =>
     Number(
@@ -89,13 +95,23 @@ export const recordsAround = async (db: Queryable, boardId: number, playerId: st
     const count = await countBoardRecords(db, boardId)
     const first = Math.max(1, Math.min(own.position - Math.floor((size - 1) / 2), count - size + 1))
     return (
-        await db.query<RecordRow>(`select * from (${RANKED}) r where position between $2 and $3 order by position`, [boardId, first, first + size - 1])
+        await db.query<RecordRow>(`select * from (${RANKED}) r where position between $2 and $3 order by position`, [
+            boardId,
+            first,
+            first + size - 1,
+        ])
     ).map(toRecord)
 }
 
 export type Board = { id: number; levelName: string; notes: NoteCounts; archived: boolean; archivedAt?: Date }
 
-type BoardDbRow = { id: string | number; level_name: string; notes: NoteCounts | string; archived: boolean; archived_at: Date | string | null }
+type BoardDbRow = {
+    id: string | number
+    level_name: string
+    notes: NoteCounts | string
+    archived: boolean
+    archived_at: Date | string | null
+}
 
 const toBoard = (r: BoardDbRow): Board => ({
     id: Number(r.id),
@@ -121,9 +137,10 @@ export const openBoardOf = async (db: Queryable, levelName: string) => {
 /** A level's archived boards, the latest archived first. */
 export const archivedBoardsOf = async (db: Queryable, levelName: string) =>
     (
-        await db.query<BoardDbRow>(`select ${BOARD_COLUMNS} from leaderboards where level_name = $1 and archived order by archived_at desc nulls last, id desc`, [
-            levelName,
-        ])
+        await db.query<BoardDbRow>(
+            `select ${BOARD_COLUMNS} from leaderboards where level_name = $1 and archived order by archived_at desc nulls last, id desc`,
+            [levelName],
+        )
     ).map(toBoard)
 
 /** Archives a level's open board by hand (`boards.archive`): no play or ingest reopens it. Returns its id; none when no board is open. */

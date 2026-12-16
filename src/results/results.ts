@@ -82,7 +82,14 @@ export const createResults = (deps: ResultDeps) => {
         const body = await deps.levelData(key)
         if (!body) return undefined
         const level = parse(body) as LevelEntities
-        return { key, entities: level.entities, notesHash: notesHash(level), notes: countNotes(level.entities), size: body.length, sha1: sha1(body) }
+        return {
+            key,
+            entities: level.entities,
+            notesHash: notesHash(level),
+            notes: countNotes(level.entities),
+            size: body.length,
+            sha1: sha1(body),
+        }
     }
 
     /**
@@ -113,7 +120,8 @@ export const createResults = (deps: ResultDeps) => {
         if (!levelDataKey) return refuse(`${replay.level.name}: level data ${levelHash} is not ours`)
         const data = await played(levelDataKey)
         if (!data) return refuse(`${replay.level.name}: no level data for ${levelDataKey}`)
-        if (data.notesHash !== level.notesHash) return refuse(`${replay.level.name}: played on notes the level no longer serves (board-not-current)`)
+        if (data.notesHash !== level.notesHash)
+            return refuse(`${replay.level.name}: played on notes the level no longer serves (board-not-current)`)
         await saveResources(db, [{ kind: 'level_data', key: levelDataKey, size: data.size, sha1: data.sha1 }])
         const key = (deps.newKey ?? randomUUID)()
         await addPending(db, { key, playerId: user.id, levelName: replay.level.name, levelDataKey, dataHash, configurationHash })
@@ -141,7 +149,15 @@ export const createResults = (deps: ResultDeps) => {
         }
     }
 
-    const upload = async ({ session, key, files }: { session: string | undefined; key: string; files: { originalname: string; buffer: Buffer }[] }) => {
+    const upload = async ({
+        session,
+        key,
+        files,
+    }: {
+        session: string | undefined
+        key: string
+        files: { originalname: string; buffer: Buffer }[]
+    }) => {
         const user = await deps.sessions.user(session)
         if (!user) return 401
         const pending = await findPending(db, key)
@@ -166,7 +182,8 @@ export const createResults = (deps: ResultDeps) => {
         // The notes again: ingest may have changed what the level serves since the submit.
         const level = await played(pending.levelDataKey)
         if (!level) return refuse(`no level data for ${pending.levelDataKey}`)
-        if (level.notesHash !== deps.servedLevel(pending.levelName)?.notesHash) return refuse('the level serves other notes now (board-not-current)')
+        if (level.notesHash !== deps.servedLevel(pending.levelName)?.notesHash)
+            return refuse('the level serves other notes now (board-not-current)')
         const verdict = check(level.entities, data, configuration)
         if (!verdict.accepted && mode === 'enforce') return refuse(`rejected, ${verdict.reason} (${verdict.detail})`)
 
@@ -178,7 +195,11 @@ export const createResults = (deps: ResultDeps) => {
             // Stored under the lock the replay file cleanup takes, so a shared file can't be deleted in between.
             await tx.query(`select pg_advisory_xact_lock(${REPLAY_FILES_LOCK})`)
             for (const f of replayFiles) await store.put(replayObject(f.kind, f.key), f.body, { contentType: 'application/octet-stream' })
-            await saveReplayFiles(tx, replayFiles.map((f) => ({ kind: f.kind, key: f.key, size: f.body.length, sha1: f.key })), user.id)
+            await saveReplayFiles(
+                tx,
+                replayFiles.map((f) => ({ kind: f.kind, key: f.key, size: f.body.length, sha1: f.key })),
+                user.id,
+            )
             const boardId = await boardForPlay(tx, pending.levelName, level.notesHash, rules, level.notes)
             const replayId = await insertReplay(tx, {
                 playerId: user.id,
@@ -191,7 +212,18 @@ export const createResults = (deps: ResultDeps) => {
             await deletePending(tx, key)
             if (!verdict.accepted) return { board: boardId, raised: false }
             const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
-            return { board: boardId, raised: await raiseBest(tx, { playerId: user.id, leaderboardId: boardId, achievementUnits, dxScore, maxCombo, grade, replayId }) }
+            return {
+                board: boardId,
+                raised: await raiseBest(tx, {
+                    playerId: user.id,
+                    leaderboardId: boardId,
+                    achievementUnits,
+                    dxScore,
+                    maxCombo,
+                    grade,
+                    replayId,
+                }),
+            }
         })
         if (raised) deps.onBestRaised?.(board, user.id)
         for (const f of replayFiles) void deps.publish?.(f.kind, f.key)

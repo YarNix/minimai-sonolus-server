@@ -3,7 +3,18 @@ import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { gunzipSync } from 'node:zlib'
 
-import { type ArchetypeName, ARCHETYPES, buildLevelData, countNotes, KIND_WEIGHTS, kindOf, levelHash, SCORE_RULES_VERSION, scoreRule, scoreTotals } from 'sonolus-minimai-engine'
+import {
+    type ArchetypeName,
+    ARCHETYPES,
+    buildLevelData,
+    countNotes,
+    KIND_WEIGHTS,
+    kindOf,
+    levelHash,
+    SCORE_RULES_VERSION,
+    scoreRule,
+    scoreTotals,
+} from 'sonolus-minimai-engine'
 import { simaiConverter } from '../src/converter/index.js'
 import { createBuilders } from '../src/files/builders.js'
 import { ingestSample } from './support.js'
@@ -46,7 +57,8 @@ describe('score totals', () => {
         assert.deepEqual(notes, { tap: 1, hold: 0, slide: 0, touch: 0, break: 3 })
         assert.deepEqual(scoreTotals(notes), { base: 8000, bonus: 300, dx: 12 })
     })
-    it('gives a chart without notes nothing', () => assert.deepEqual(scoreTotals({ tap: 0, hold: 0, slide: 0, touch: 0, break: 0 }), { base: 0, bonus: 0, dx: 0 }))
+    it('gives a chart without notes nothing', () =>
+        assert.deepEqual(scoreTotals({ tap: 0, hold: 0, slide: 0, touch: 0, break: 0 }), { base: 0, bonus: 0, dx: 0 }))
 })
 
 describe('content hash', async () => {

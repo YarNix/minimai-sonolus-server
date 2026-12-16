@@ -18,7 +18,8 @@ describe('readMaidata', () => {
 
 describe('songFields and chartDesigner', () => {
     const md = readMaidata('&genre= Pop \n&wholebpm=151.5\n&demo_seek=abc\n&des=Song Des\n&des_5=Chart Des\n')
-    it('reads genre and bpm, ignores a bad number', () => assert.deepEqual(songFields(md), { genre: 'Pop', wholeBpm: 151.5, demoSeek: undefined }))
+    it('reads genre and bpm, ignores a bad number', () =>
+        assert.deepEqual(songFields(md), { genre: 'Pop', wholeBpm: 151.5, demoSeek: undefined }))
     it('prefers the chart designer, then the song designer', () => {
         assert.equal(chartDesigner(md, 5), 'Chart Des')
         assert.equal(chartDesigner(md, 3), 'Song Des')
@@ -46,21 +47,37 @@ describe('matchCharts', () => {
     it('never gives a difficulty the chart of another that shares its level today (awake, Endless World)', () => {
         // awake: Advanced and Expert are both 9 today; the maidata has 8 and 9.
         const awake = readMaidata('&lv_2=4\n&inote_2=1,\n&lv_3=8\n&inote_3=1,\n&lv_4=9\n&inote_4=1,\n&lv_5=13\n&inote_5=1,\n')
-        assert.deepEqual(matchCharts(['4', '9', '9', '13'], awake).map((m) => m.inote), [2, 3, 4, 5])
+        assert.deepEqual(
+            matchCharts(['4', '9', '9', '13'], awake).map((m) => m.inote),
+            [2, 3, 4, 5],
+        )
         // Endless World: Master and Re:Master are both 13 today; the maidata has 12+ and 13.
         const endless = readMaidata('&lv_5=12+\n&inote_5=1,\n&lv_6=13\n&inote_6=1,\n')
-        assert.deepEqual(matchCharts([null, null, null, '13', '13'], endless).map((m) => [m.index, m.inote]), [[3, 5], [4, 6]])
+        assert.deepEqual(
+            matchCharts([null, null, null, '13', '13'], endless).map((m) => [m.index, m.inote]),
+            [
+                [3, 5],
+                [4, 6],
+            ],
+        )
     })
     it("gives a difficulty no chart when its position is empty, rather than a neighbour's", () => {
         // Can Do's folder has only Expert, Master and Re:Master.
         const md = readMaidata('&lv_4=9\n&inote_4=1,\n&lv_5=11+\n&inote_5=1,\n&lv_6=13+\n&inote_6=1,\n')
-        assert.deepEqual(matchCharts(['4', '7+', '10+', '13', '13+'], md).map((m) => [m.index, m.inote]), [[2, 4], [3, 5], [4, 6]])
+        assert.deepEqual(
+            matchCharts(['4', '7+', '10+', '13', '13+'], md).map((m) => [m.index, m.inote]),
+            [
+                [2, 4],
+                [3, 5],
+                [4, 6],
+            ],
+        )
     })
     it('takes the only chart for a single-chart song whatever its number', () => {
         const md = readMaidata('&inote_7=1,\n')
         assert.deepEqual(matchCharts(['*'], md), [{ index: 0, inote: 7, guessed: true }])
     })
-    it("confirms an utage chart whose &lv_N holds one of its kinds in place of the level", () => {
+    it('confirms an utage chart whose &lv_N holds one of its kinds in place of the level', () => {
         const md = readMaidata('&lv_7=藍\n&inote_7=1,\n')
         assert.deepEqual(matchCharts(['13?'], md, ['藍']), [{ index: 0, inote: 7, guessed: false }])
         assert.deepEqual(matchCharts(['13?'], md, ['協']), [{ index: 0, inote: 7, guessed: true }], 'another kind is still a guess')
@@ -69,6 +86,9 @@ describe('matchCharts', () => {
     })
     it('skips levels that have no chart and empty slots', () => {
         const md = readMaidata('&lv_2=1\n&inote_2=1,\n')
-        assert.deepEqual(matchCharts(['1', null, '9'], md).map((m) => m.index), [0])
+        assert.deepEqual(
+            matchCharts(['1', null, '9'], md).map((m) => m.index),
+            [0],
+        )
     })
 })

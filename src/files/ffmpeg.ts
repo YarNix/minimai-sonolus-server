@@ -42,8 +42,21 @@ export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
                 const target = join(dir, 'out.mp3')
                 await writeFile(source, input)
                 await new Promise<void>((resolve, reject) =>
-                    execFile(exe, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args.flatMap((a) => (a === '$IN' ? [source] : [a])), '-vn', ...encode, '-y', target], (error, _stdout, stderr) =>
-                        error ? reject(new Error(`ffmpeg failed: ${stderr.trim().split('\n').at(-1) || error.message}`)) : resolve(),
+                    execFile(
+                        exe,
+                        [
+                            '-hide_banner',
+                            '-loglevel',
+                            'error',
+                            '-nostdin',
+                            ...args.flatMap((a) => (a === '$IN' ? [source] : [a])),
+                            '-vn',
+                            ...encode,
+                            '-y',
+                            target,
+                        ],
+                        (error, _stdout, stderr) =>
+                            error ? reject(new Error(`ffmpeg failed: ${stderr.trim().split('\n').at(-1) || error.message}`)) : resolve(),
                     ),
                 )
                 return await readFile(target)
@@ -55,11 +68,18 @@ export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
     return {
         toMp3: (track, ext) => run(track, ext, ['-i', '$IN']),
         preview: (track, ext, seek) =>
-                run(track, ext, [
-                    '-ss', String(Math.max(0, seek)),
-                    '-t', String(PREVIEW_SECONDS),
-                    '-i', '$IN',
-                    '-af', `afade=t=out:st=${PREVIEW_SECONDS - PREVIEW_FADE_SECONDS}:d=${PREVIEW_FADE_SECONDS}`,
+            run(
+                track,
+                ext,
+                [
+                    '-ss',
+                    String(Math.max(0, seek)),
+                    '-t',
+                    String(PREVIEW_SECONDS),
+                    '-i',
+                    '$IN',
+                    '-af',
+                    `afade=t=out:st=${PREVIEW_SECONDS - PREVIEW_FADE_SECONDS}:d=${PREVIEW_FADE_SECONDS}`,
                 ],
                 PREVIEW_MP3,
             ),

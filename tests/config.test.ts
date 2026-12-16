@@ -34,22 +34,40 @@ describe('config.json', () => {
         for (const source of ['folder:./fixtures/drive', 'fixture:./fixtures/drive']) {
             const config = loadConfig({ drive: { source } })
             assert.equal(config.driveRoot, '', source)
-            assert.ok((await createDrive(config).listSubfolders(config.driveRoot)).some((f) => f.name === 'f-plain'), source)
+            assert.ok(
+                (await createDrive(config).listSubfolders(config.driveRoot)).some((f) => f.name === 'f-plain'),
+                source,
+            )
         }
         assert.equal(loadConfig({ drive: { source: 'folder:./fixtures', root: 'drive' } }).driveRoot, 'drive')
         assert.equal(loadConfig({}).driveRoot, undefined, 'Drive has no default folder')
     })
     it('redirects to open.sonolus.com', () => {
-        assert.deepEqual(loadConfig({ sonolusShare: { mode: 'redirect', root: 'example.com' } }).share, { mode: 'redirect', root: 'example.com' })
+        assert.deepEqual(loadConfig({ sonolusShare: { mode: 'redirect', root: 'example.com' } }).share, {
+            mode: 'redirect',
+            root: 'example.com',
+        })
     })
     it('takes an S3 working store, us-east-1 by default', () => {
-        const { storage } = loadConfig({ storage: { kind: 's3', endpoint: 'http://localhost:9000', accessKeyId: 'a', secretAccessKey: 'b', bucket: 'c' } })
-        assert.deepEqual(storage, { kind: 's3', ensureBucket: false, s3: { endpoint: 'http://localhost:9000', region: 'us-east-1', accessKeyId: 'a', secretAccessKey: 'b', bucket: 'c' } })
+        const { storage } = loadConfig({
+            storage: { kind: 's3', endpoint: 'http://localhost:9000', accessKeyId: 'a', secretAccessKey: 'b', bucket: 'c' },
+        })
+        assert.deepEqual(storage, {
+            kind: 's3',
+            ensureBucket: false,
+            s3: { endpoint: 'http://localhost:9000', region: 'us-east-1', accessKeyId: 'a', secretAccessKey: 'b', bucket: 'c' },
+        })
     })
     it('names every wrong key', () => {
         assert.throws(
             () => loadConfig({ port: '3000', adress: 'x', sonolusShare: { mode: 'spa' }, admin: { maintenanceScope: 'some' } }),
-            (error: Error) => ['/port must be number', '/adress is not a setting', '/sonolusShare must have required properties publicPath', '/admin/maintenanceScope is not one of its values'].every((part) => error.message.includes(part)),
+            (error: Error) =>
+                [
+                    '/port must be number',
+                    '/adress is not a setting',
+                    '/sonolusShare must have required properties publicPath',
+                    '/admin/maintenanceScope is not one of its values',
+                ].every((part) => error.message.includes(part)),
         )
     })
 })

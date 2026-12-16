@@ -30,7 +30,10 @@ describe('audio builders', () => {
     it('cuts the preview from the preview start', async () => {
         calls.length = 0
         const withSeek = { ...plain, demoSeek: 12.5 }
-        assert.equal((await createBuilders(sources, convert, { audio }).preview(request('level_preview', withSeek))).body.toString(), 'preview')
+        assert.equal(
+            (await createBuilders(sources, convert, { audio }).preview(request('level_preview', withSeek))).body.toString(),
+            'preview',
+        )
         assert.deepEqual(calls, [`preview ${plain.files.track.ext} 12.5`])
     })
     it('fails without ffmpeg', async () => {
@@ -59,11 +62,19 @@ describe('background builder', () => {
     it('makes the background from the Drive cover, as PNG', async () => {
         const background = async (image: Buffer) => Buffer.concat([Buffer.from('bg:'), image])
         const built = await createBuilders(sources, convert, { background }).background(request('background_image', plain))
-        assert.deepEqual(built, { body: Buffer.concat([Buffer.from('bg:'), await sources.get(plain.files.cover!)]), contentType: 'image/png' })
+        assert.deepEqual(built, {
+            body: Buffer.concat([Buffer.from('bg:'), await sources.get(plain.files.cover!)]),
+            contentType: 'image/png',
+        })
     })
     it('fails without an image tool, and for a song without a cover', async () => {
         await assert.rejects(createBuilders(sources, convert).background(request('background_image', plain)), NotImplementedError)
         const background = async (image: Buffer) => image
-        await assert.rejects(createBuilders(sources, convert, { background }).background(request('background_image', { ...plain, files: { ...plain.files, cover: undefined } })), /no cover/)
+        await assert.rejects(
+            createBuilders(sources, convert, { background }).background(
+                request('background_image', { ...plain, files: { ...plain.files, cover: undefined } }),
+            ),
+            /no cover/,
+        )
     })
 })

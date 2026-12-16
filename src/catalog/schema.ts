@@ -96,4 +96,12 @@ export const difficultyLabel = (song: Pick<Song, 'charts' | 'type'>, chart: Pick
     chart.label ?? (isSpecial(song) ? 'Special' : (SLOT_LABELS[chart.slot] ?? `Slot ${chart.slot}`))
 
 /** The game's categories in its own order (the search form lists them so; others follow). */
-export const CATEGORY_ORDER = ['POPS＆アニメ', 'niconico＆ボーカロイド', '東方Project', 'ゲーム＆バラエティ', 'maimai', 'オンゲキ＆CHUNITHM', '宴会場']
+export const CATEGORY_ORDER = [
+    'POPS＆アニメ',
+    'niconico＆ボーカロイド',
+    '東方Project',
+    'ゲーム＆バラエティ',
+    'maimai',
+    'オンゲキ＆CHUNITHM',
+    '宴会場',
+]

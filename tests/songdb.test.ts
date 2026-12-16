@@ -32,9 +32,18 @@ const utage = (songId: string, kind: string, level = '13?', comment: string | nu
     song(songId, [sheet('utage', `【${kind}】`, level)], { category: '宴会場', comment })
 let ids = 0
 const folder = (name: string): SongFolder => ({ id: `f${++ids}`, name, version: '01. test' })
-const pairsOf = (folders: SongFolder[], songs: ZetarakuSong[], overrides: Record<string, string> = {}, folds: Record<string, string> = {}) => {
+const pairsOf = (
+    folders: SongFolder[],
+    songs: ZetarakuSong[],
+    overrides: Record<string, string> = {},
+    folds: Record<string, string> = {},
+) => {
     const { pairs, report } = matchFolders(folders, songs, overrides, folds)
-    return { map: Object.fromEntries(pairs.map((p) => [p.folder.name, p.song.songId])), how: Object.fromEntries(pairs.map((p) => [p.folder.name, p.how])), report }
+    return {
+        map: Object.fromEntries(pairs.map((p) => [p.folder.name, p.song.songId])),
+        how: Object.fromEntries(pairs.map((p) => [p.folder.name, p.how])),
+        report,
+    }
 }
 
 describe('names', () => {
@@ -45,13 +54,28 @@ describe('names', () => {
         assert.notEqual(nameKey('∀'), '')
     })
     it('reads type, kind, number and variant tags off folder names', () => {
-        assert.deepEqual(parseFolderName('Oshama Scramble! [DX]'), { name: 'Oshama Scramble! [DX]', plain: 'Oshama Scramble!', key: 'oshamascramble', type: 'dx' })
-        assert.deepEqual(parseFolderName('[宴 NO.3] Garakuta Doll Play').utage, { key: 'garakutadollplay', kind: '宴', ordinal: 3, variants: [] })
+        assert.deepEqual(parseFolderName('Oshama Scramble! [DX]'), {
+            name: 'Oshama Scramble! [DX]',
+            plain: 'Oshama Scramble!',
+            key: 'oshamascramble',
+            type: 'dx',
+        })
+        assert.deepEqual(parseFolderName('[宴 NO.3] Garakuta Doll Play').utage, {
+            key: 'garakutadollplay',
+            kind: '宴',
+            ordinal: 3,
+            variants: [],
+        })
         assert.deepEqual(parseFolderName('[協] 青春コンプレックス [1P] [EASY]').utage?.variants, ['1P', 'EASY'])
         assert.equal(parseFolderName('【東方ニコカラ】秘神マターラ').utage, undefined)
     })
     it("reads zetaraku's utage entries, keeping a song's own parenthesis", () => {
-        assert.deepEqual(parseUtageEntry('(宴) Garakuta Doll Play (3)', '【宴】'), { key: 'garakutadollplay', kind: '宴', ordinal: 3, variant: undefined })
+        assert.deepEqual(parseUtageEntry('(宴) Garakuta Doll Play (3)', '【宴】'), {
+            key: 'garakutadollplay',
+            kind: '宴',
+            ordinal: 3,
+            variant: undefined,
+        })
         assert.equal(parseUtageEntry('(宴) Wonderland Wars オープニング (EXPERT)', '【宴】').ordinal, 4)
         assert.equal(parseUtageEntry('[協]青春コンプレックス（入門編）', '【協】').variant, 'EASY')
         assert.equal(parseUtageEntry('(宴) Oshama Scramble! (Cranky Remix)', '【宴】').key, nameKey('Oshama Scramble! (Cranky Remix)'))
@@ -108,7 +132,10 @@ describe('matching utage charts', () => {
         folder('[宴] 全世界共通'),
         folder('[X]'),
     ]
-    const overrides = { '[宴 NO.1] Garakuta Doll Play': '(宴) Garakuta Doll Play (1)', '03. GreeN/[蛸] 時空を超えて久しぶり！': '(宴) 時空を超えて久しぶり！' }
+    const overrides = {
+        '[宴 NO.1] Garakuta Doll Play': '(宴) Garakuta Doll Play (1)',
+        '03. GreeN/[蛸] 時空を超えて久しぶり！': '(宴) 時空を超えて久しぶり！',
+    }
     const folds = { '(宴) Garakuta Doll Play (1)': '[J]Garakuta Doll Play' }
     const { pairs, report } = matchFolders(folders, [...songs, song('[X]', [sheet('std', 'basic', '5')])], overrides, folds)
     const of = (name: string, version = '01. test') => pairs.find((p) => p.folder.name === name && p.folder.version === version)
@@ -142,7 +169,12 @@ describe('matching utage charts', () => {
         assert.ok(report.unpairedUtage.every((u) => u.removed))
     })
     it('reports folds that no longer apply', () => {
-        const stale = matchFolders([folder('[協] Love You')], songs, {}, { '(宴) LANCE': '[協]Love You', '(宴) Love You': '[協]Love You', Gone: '[J]Garakuta Doll Play' })
+        const stale = matchFolders(
+            [folder('[協] Love You')],
+            songs,
+            {},
+            { '(宴) LANCE': '[協]Love You', '(宴) Love You': '[協]Love You', Gone: '[J]Garakuta Doll Play' },
+        )
         assert.deepEqual(
             stale.report.staleOverrides.map((o) => o.reason),
             ['no folder is paired with it', 'no folder is paired with it', 'no folder is paired with it'],
@@ -169,11 +201,21 @@ describe('buildSongDb', async () => {
     const songs = [
         song(
             'Oshama Scramble!',
-            [sheet('std', 'basic', '4', '-'), sheet('std', 'master', '12', 'Jack'), sheet('dx', 'basic', '5', 'Jack'), sheet('dx', 'master', '13', 'はっぴー')],
+            [
+                sheet('std', 'basic', '4', '-'),
+                sheet('std', 'master', '12', 'Jack'),
+                sheet('dx', 'basic', '5', 'Jack'),
+                sheet('dx', 'master', '13', 'はっぴー'),
+            ],
             { artist: 't+pazolite', releaseDate: '2014-01-01' },
         ),
         song('Link', [sheet('std', 'basic', '2')], { artist: 'ニコ' }),
-        song('Destr0yer', [sheet('dx', 'basic', '2'), sheet('dx', 'master', '12+'), sheet('std', 'basic', '4'), sheet('std', 'master', '14')]),
+        song('Destr0yer', [
+            sheet('dx', 'basic', '2'),
+            sheet('dx', 'master', '12+'),
+            sheet('std', 'basic', '4'),
+            sheet('std', 'master', '14'),
+        ]),
     ]
     const romanizer = { hasJapanese: (t: string) => /[ぁ-ん]/.test(t), romanize: async (t: string) => `romaji(${t})` }
     const { rows } = await buildSongDb({
@@ -193,7 +235,8 @@ describe('buildSongDb', async () => {
         assert.deepEqual(row('Destr0yer').levels, ['2', '12+'])
         assert.deepEqual(row('Destr0yer [ST]').levels, ['4', '14'])
     })
-    it("joins the song's designers once each, without zetaraku's placeholder", () => assert.equal(row('Oshama Scramble!').designer, 'Jack,はっぴー'))
+    it("joins the song's designers once each, without zetaraku's placeholder", () =>
+        assert.equal(row('Oshama Scramble!').designer, 'Jack,はっぴー'))
     it('romanizes Japanese text only, and leaves out empty fields', () => {
         assert.equal(row('Link').romanizedArtist, 'romaji(ニコ)')
         assert.equal('romanizedTitle' in row('Link'), false)
@@ -208,7 +251,10 @@ describe('buildSongDb', async () => {
 describe('listSongFolders', () => {
     it('lists the song folders of every version folder', async () => {
         const tree: Record<string, DriveFile[]> = {
-            root: [{ id: 'v1', name: '01. First Version', modified: '' }, { id: 'v2', name: '02. Second Version', modified: '' }],
+            root: [
+                { id: 'v1', name: '01. First Version', modified: '' },
+                { id: 'v2', name: '02. Second Version', modified: '' },
+            ],
             v1: [{ id: 's1', name: 'Song A', modified: '' }],
             v2: [{ id: 's2', name: 'Song B', modified: '' }],
         }
@@ -221,9 +267,10 @@ describe('listSongFolders', () => {
 })
 
 describe('a local folder of songs', () => {
-    it('lists each version folder\'s song folders from the folder itself', async () => {
+    it("lists each version folder's song folders from the folder itself", async () => {
         const dir = await mkdtemp(join(tmpdir(), 'songs-'))
-        for (const path of ['01 First Version/Song A', '02 Second Version/Song B', '02 Second Version/Song C']) await mkdir(join(dir, path), { recursive: true })
+        for (const path of ['01 First Version/Song A', '02 Second Version/Song B', '02 Second Version/Song C'])
+            await mkdir(join(dir, path), { recursive: true })
         const folders = await listSongFolders(new FolderDriveSource(dir), '')
         assert.deepEqual(
             folders.map((f) => [f.id, f.name, f.version]).sort((a, b) => a.join('|').localeCompare(b.join('|'))),
@@ -236,6 +283,9 @@ describe('a local folder of songs', () => {
     })
     it('names the drive.root setting when Drive has none', async () => {
         const paths = { songsJson: 'x', zetarakuJson: 'x', aliasesTsv: 'x', driveRoot: undefined }
-        await assert.rejects(refreshSongData(paths, new FolderDriveSource('.'), () => undefined), /drive\.root/)
+        await assert.rejects(
+            refreshSongData(paths, new FolderDriveSource('.'), () => undefined),
+            /drive\.root/,
+        )
     })
 })

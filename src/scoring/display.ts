@@ -64,4 +64,8 @@ export const scoreTags = (s: ShownScore, scoredNotes: number | undefined) => {
 
 /** A leaderboard record's score on one line: the grade when there is one, then `100.5000% SSS+`, then `1150/1200 ✧✧`. */
 export const recordScoreText = (s: ShownScore, scoredNotes: number | undefined) =>
-    [...(GRADE_LABELS[s.grade] ? [GRADE_LABELS[s.grade]!] : []), `${achievementText(s.achievementUnits)} ${rankOf(s.achievementUnits)}`, dxText(s.dxScore, scoredNotes)].join(' ')
+    [
+        ...(GRADE_LABELS[s.grade] ? [GRADE_LABELS[s.grade]!] : []),
+        `${achievementText(s.achievementUnits)} ${rankOf(s.achievementUnits)}`,
+        dxText(s.dxScore, scoredNotes),
+    ].join(' ')

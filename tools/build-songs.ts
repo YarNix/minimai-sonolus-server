@@ -18,11 +18,26 @@ const list = (title: string, lines: string[]) => {
     for (const line of lines) console.log(`  ${line}`)
 }
 console.log(`\n${report.folders} folders -> ${report.rows} songs`, report.byHow)
-list('Folders without a song', report.unmatchedFolders.map((f) => `${f.name}  (${f.version}): ${f.reason}`))
-list('Current utage charts without a folder (left out)', report.unpairedUtage.filter((u) => !u.removed).map((u) => u.songId))
-list('Removed utage charts without a folder (left out)', report.unpairedUtage.filter((u) => u.removed).map((u) => u.songId))
-list('Stale overrides and folds (src/songdb/match.ts)', report.staleOverrides.map((o) => `${o.name}: ${o.reason}`))
-list('Duplicate folders (first kept)', report.duplicates.map((d) => `${d.name}  (${d.version})`))
+list(
+    'Folders without a song',
+    report.unmatchedFolders.map((f) => `${f.name}  (${f.version}): ${f.reason}`),
+)
+list(
+    'Current utage charts without a folder (left out)',
+    report.unpairedUtage.filter((u) => !u.removed).map((u) => u.songId),
+)
+list(
+    'Removed utage charts without a folder (left out)',
+    report.unpairedUtage.filter((u) => u.removed).map((u) => u.songId),
+)
+list(
+    'Stale overrides and folds (src/songdb/match.ts)',
+    report.staleOverrides.map((o) => `${o.name}: ${o.reason}`),
+)
+list(
+    'Duplicate folders (first kept)',
+    report.duplicates.map((d) => `${d.name}  (${d.version})`),
+)
 
 if (process.argv.includes('--compare')) {
     const path = join(tmpdir(), 'adx-convert-db-songs.json')
@@ -33,7 +48,9 @@ if (process.argv.includes('--compare')) {
     const ourKeys = new Set(ours.map(key))
     const theirKeys = new Set(theirs.map(key))
     const show = (r: SongRow) => `${r.title} -> ${r.zetarakuId}`
-    console.log(`\nadx-convert-db: ${theirs.length} rows, ours: ${ours.length}, in both: ${ours.filter((r) => theirKeys.has(key(r))).length}`)
+    console.log(
+        `\nadx-convert-db: ${theirs.length} rows, ours: ${ours.length}, in both: ${ours.filter((r) => theirKeys.has(key(r))).length}`,
+    )
     list('Only in ours', ours.filter((r) => !theirKeys.has(key(r))).map(show))
     list('Only in adx-convert-db', theirs.filter((r) => !ourKeys.has(key(r))).map(show))
 }

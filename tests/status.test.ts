@@ -101,16 +101,31 @@ describe('server status', () => {
         up = true
         await status.report({ fresh: true })
         const rows = await listActivity(db, { kinds: ['health.change'], limit: 10 })
-        assert.deepEqual(rows.map((r) => [r.title, r.ok]), [
-            ['Health: Down → OK', true],
-            ['Health: OK → Down', false],
-        ])
+        assert.deepEqual(
+            rows.map((r) => [r.title, r.ok]),
+            [
+                ['Health: Down → OK', true],
+                ['Health: OK → Down', false],
+            ],
+        )
         await db.close()
     })
 })
 
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 describe('the status post and /healthz', () => {
     let db: Database
@@ -150,7 +165,13 @@ describe('the status post and /healthz', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            admin: {
+                sessions,
+                adminIds: new Set(),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: () => undefined,
+            },
             hiddenSongs: new Set(),
             posts: [],
             status,
@@ -168,11 +189,18 @@ describe('the status post and /healthz', () => {
         })
 
     it('shows the status post to moderators and admins, with Check now for admins only', async () => {
-        const seen = (await (await request(`/sonolus/posts/${STATUS_POST}`, mod)).json()) as { item: { title: string; tags: { title: string }[] }; description: string; actions: { type: string }[] }
+        const seen = (await (await request(`/sonolus/posts/${STATUS_POST}`, mod)).json()) as {
+            item: { title: string; tags: { title: string }[] }
+            description: string
+            actions: { type: string }[]
+        }
         assert.deepEqual([seen.item.title, seen.item.tags[0]?.title, seen.actions], ['#STATUS', 'OK', []])
         assert.match(seen.description, /#SERVER/)
         const asAdmin = (await (await request(`/sonolus/posts/${STATUS_POST}`, admin)).json()) as { actions: { type: string }[] }
-        assert.deepEqual(asAdmin.actions.map((a) => a.type), ['refresh'])
+        assert.deepEqual(
+            asAdmin.actions.map((a) => a.type),
+            ['refresh'],
+        )
         assert.equal((await request(`/sonolus/posts/${STATUS_POST}`, player)).status, 404)
         assert.equal((await request(`/sonolus/posts/${STATUS_POST}/submit`, mod, JSON.stringify({ values: 'type=refresh' }))).status, 404)
         assert.equal((await request(`/sonolus/posts/${STATUS_POST}/submit`, admin, JSON.stringify({ values: 'type=refresh' }))).status, 200)

@@ -20,7 +20,9 @@ const read = async (s: NonNullable<Awaited<ReturnType<ObjectStore['get']>>>) => 
 const suite = (name: string, make: () => Promise<ObjectStore>, skip?: string) => {
     describe(name, { skip }, () => {
         let store: ObjectStore
-        before(async () => { store = await make() })
+        before(async () => {
+            store = await make()
+        })
 
         it('round-trips bytes', async () => {
             const body = Buffer.from([0, 1, 2, 250, 251, 255])

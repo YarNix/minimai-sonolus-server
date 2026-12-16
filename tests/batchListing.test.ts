@@ -23,7 +23,10 @@ const batchedFixture = () => {
     const drive: DriveSource & DriveBatch = {
         listFolder: (id) => (counts.listFolder++, inner.listFolder(id)),
         download: (id) => inner.download(id),
-        listFolders: async (ids) => (counts.listFolders++, new Map(await Promise.all(ids.map(async (id) => [id, await inner.listFolder(id)] as const)))),
+        listFolders: async (ids) => (
+            counts.listFolders++,
+            new Map(await Promise.all(ids.map(async (id) => [id, await inner.listFolder(id)] as const)))
+        ),
     }
     return { drive, counts }
 }
@@ -35,17 +38,23 @@ describe('batched listing through the Drive API', () => {
             `--batch_r\r\nContent-Type: application/http\r\nContent-ID: <response-item${i}>\r\n\r\nHTTP/1.1 ${status}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}\r\n`
         const fetch: Fetch = async (url, init) => {
             calls.push({ url, init })
-            const reply = [
-                part(0, '200 OK', {
-                    files: [
-                        { id: 'm1', name: 'maidata.txt', mimeType: 'text/plain', modifiedTime: '2024-05-29T10:00:00Z' },
-                        { id: 'sub', name: 'old', mimeType: 'application/vnd.google-apps.folder', modifiedTime: '2024-05-29T10:00:00Z' },
-                    ],
-                }),
-                part(1, '200 OK', { files: [], nextPageToken: 'more' }),
-                part(2, '403 Forbidden', { error: { errors: [{ reason: 'userRateLimitExceeded' }] } }),
-                part(3, '200 OK', {}),
-            ].join('') + '--batch_r--\r\n'
+            const reply =
+                [
+                    part(0, '200 OK', {
+                        files: [
+                            { id: 'm1', name: 'maidata.txt', mimeType: 'text/plain', modifiedTime: '2024-05-29T10:00:00Z' },
+                            {
+                                id: 'sub',
+                                name: 'old',
+                                mimeType: 'application/vnd.google-apps.folder',
+                                modifiedTime: '2024-05-29T10:00:00Z',
+                            },
+                        ],
+                    }),
+                    part(1, '200 OK', { files: [], nextPageToken: 'more' }),
+                    part(2, '403 Forbidden', { error: { errors: [{ reason: 'userRateLimitExceeded' }] } }),
+                    part(3, '200 OK', {}),
+                ].join('') + '--batch_r--\r\n'
             return new Response(reply, { headers: { 'content-type': 'multipart/mixed; boundary=batch_r' } })
         }
         const listed = await new ApiDriveSource('k', fetch, () => NOW).listFolders(['a', 'b', 'c', "it's"])
@@ -77,7 +86,10 @@ describe('batched listing through the Drive API', () => {
         const ids = Array.from({ length: LIST_BATCH * 2 + 5 }, (_, i) => `f${i}`)
         const { listings, requests } = await listAll(drive, [...ids, 'f0', 'f1'])
         assert.equal(requests, 3)
-        assert.deepEqual(seen.toSorted((a, b) => a - b), [5, LIST_BATCH, LIST_BATCH])
+        assert.deepEqual(
+            seen.toSorted((a, b) => a - b),
+            [5, LIST_BATCH, LIST_BATCH],
+        )
         assert.equal(listings.size, ids.length)
     })
     it('is offered by the retry wrapper only when the inner source has it, and retried there', async () => {
@@ -97,7 +109,10 @@ describe('batched listing through the Drive API', () => {
         assert.equal(calls, 2)
     })
     it('answers listFolder from the listings and asks the inner source for anything else', async () => {
-        const inner: DriveSource = { listFolder: async () => [{ id: 'live', name: 'maidata.txt', modified: 'x' }], download: async (id) => Buffer.from(id) }
+        const inner: DriveSource = {
+            listFolder: async () => [{ id: 'live', name: 'maidata.txt', modified: 'x' }],
+            download: async (id) => Buffer.from(id),
+        }
         const drive = new ListedDrive(inner, new Map([['known', []]]))
         assert.deepEqual(await drive.listFolder('known'), [])
         assert.equal((await drive.listFolder('other'))[0]!.id, 'live')
@@ -106,7 +121,11 @@ describe('batched listing through the Drive API', () => {
     it('lets ingest list every song folder in batches instead of one by one', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
         const config = loadConfig({
-            data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') },
+            data: {
+                songs: join(FIXTURES, 'songs.sample.json'),
+                zetaraku: join(FIXTURES, 'zetaraku.sample.json'),
+                catalog: join(dir, 'catalog.json'),
+            },
         })
         const { drive, counts } = batchedFixture()
         const lines: string[] = []
@@ -115,6 +134,9 @@ describe('batched listing through the Drive API', () => {
         assert.equal(counts.listFolders, 1)
         assert.ok(lines.some((l) => /listed \d+ song folders in 1 Drive API requests/.test(l)))
         const plain = await runIngest(config, { drive: fixtureDrive(), store: new MemoryStore() }, { all: true, log: () => undefined })
-        assert.deepEqual(batched.catalog.songs.map((s) => s.songKey), plain.catalog.songs.map((s) => s.songKey))
+        assert.deepEqual(
+            batched.catalog.songs.map((s) => s.songKey),
+            plain.catalog.songs.map((s) => s.songKey),
+        )
     })
 })

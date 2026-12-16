@@ -38,7 +38,10 @@ const changed = (from: Catalog, name: string, change: (chart: Chart) => void): C
 const TEST_URL = process.env.TEST_DATABASE_URL
 const empty = async () => {
     const db = await openDatabase(TEST_URL ?? 'pglite:memory')
-    if (TEST_URL) await db.exec(`drop schema if exists supabase_migrations cascade; drop view if exists watchable_replays; drop table if exists best_scores, replays, pending_uploads, leaderboards, sessions, players, levels, songs, resources cascade`)
+    if (TEST_URL)
+        await db.exec(
+            `drop schema if exists supabase_migrations cascade; drop view if exists watchable_replays; drop table if exists best_scores, replays, pending_uploads, leaderboards, sessions, players, levels, songs, resources cascade`,
+        )
     return db
 }
 const fresh = async () => {
@@ -48,23 +51,39 @@ const fresh = async () => {
 }
 
 describe('migrations', () => {
-    const history = (db: Database) => db.query<{ version: string; name: string }>('select version, name from supabase_migrations.schema_migrations order by version')
+    const history = (db: Database) =>
+        db.query<{ version: string; name: string }>('select version, name from supabase_migrations.schema_migrations order by version')
 
     it('apply once, then nothing, recorded where the Supabase CLI looks', async () => {
         const db = await empty()
         const files = await loadMigrations()
-        assert.deepEqual(await migrate(db), files.map((m) => m.version))
+        assert.deepEqual(
+            await migrate(db),
+            files.map((m) => m.version),
+        )
         assert.deepEqual(await migrate(db), [])
-        assert.deepEqual(await history(db), files.map(({ version, name }) => ({ version, name })))
-        const tables = await db.query<{ tablename: string; rowsecurity: boolean }>(`select tablename, rowsecurity from pg_tables where schemaname = 'public'`)
+        assert.deepEqual(
+            await history(db),
+            files.map(({ version, name }) => ({ version, name })),
+        )
+        const tables = await db.query<{ tablename: string; rowsecurity: boolean }>(
+            `select tablename, rowsecurity from pg_tables where schemaname = 'public'`,
+        )
         assert.equal(tables.length, 11)
-        assert.ok(tables.every((t) => t.rowsecurity), 'row-level security on every table')
+        assert.ok(
+            tables.every((t) => t.rowsecurity),
+            'row-level security on every table',
+        )
         await db.close()
     })
     it('take a resources row of every kind the code builds or stores, and no other', async () => {
         const db = await fresh()
         const kinds = [...KINDS, 'replay_data', 'replay_configuration'] as const
-        await saveResources(db, kinds.map((kind, i) => ({ kind, key: `k${i}`, size: 1, sha1: 's' })), 'drive')
+        await saveResources(
+            db,
+            kinds.map((kind, i) => ({ kind, key: `k${i}`, size: 1, sha1: 's' })),
+            'drive',
+        )
         assert.equal((await db.query('select 1 from resources')).length, kinds.length)
         await assert.rejects(db.query(`insert into resources (key, kind, source, size, sha1) values ('x', 'video', 'drive', 1, 's')`))
         await db.close()
@@ -74,9 +93,14 @@ describe('migrations', () => {
         const [first, ...rest] = await loadMigrations()
         // As `supabase db push` does: the file's statements, then its row in the record.
         for (const statement of splitStatements(first!.sql)) await db.query(statement)
-        await db.exec(`create schema supabase_migrations; create table supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text)`)
+        await db.exec(
+            `create schema supabase_migrations; create table supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text)`,
+        )
         await db.query('insert into supabase_migrations.schema_migrations (version, name) values ($1, $2)', [first!.version, first!.name])
-        assert.deepEqual(await migrate(db), rest.map((m) => m.version))
+        assert.deepEqual(
+            await migrate(db),
+            rest.map((m) => m.version),
+        )
         await db.close()
     })
     it('refuse a file not named <version>_<name>.sql', async () => {
@@ -90,7 +114,8 @@ const RULES = catalog.scoreRules!
 const songOf = (chart: Chart) => catalog.songs.find((s) => s.charts.includes(chart))!
 const keyOf = (chart: Chart) => dataKey(songOf(chart), chart)
 /** A resources row for a level's data, as ingest stores it. */
-const storeData = (db: Database, chart: Chart) => saveResources(db, [{ kind: 'level_data', key: keyOf(chart), size: 1, sha1: 'a'.repeat(40) }])
+const storeData = (db: Database, chart: Chart) =>
+    saveResources(db, [{ kind: 'level_data', key: keyOf(chart), size: 1, sha1: 'a'.repeat(40) }])
 /** A play uploaded on the level's notes: its board, as the upload finds or creates it. */
 const play = (db: Database, chart: Chart, notesHash = chart.notesHash!, rules = RULES) =>
     db.transaction((tx) => boardForPlay(tx, chart.name, notesHash, rules, chart.notes!))
@@ -103,12 +128,17 @@ describe('songs and levels', () => {
         assert.equal(await count(db, 'songs'), catalog.songs.length)
         assert.equal(await count(db, 'levels'), catalog.songs.flatMap((s) => s.charts).length, 'every level named, built or not')
         assert.equal(await count(db, 'leaderboards'), 0, 'boards come from plays')
-        const level = async () => (await db.query<{ data_key: string | null }>('select data_key from levels where name = $1', [built[0]!.name]))[0]!
+        const level = async () =>
+            (await db.query<{ data_key: string | null }>('select data_key from levels where name = $1', [built[0]!.name]))[0]!
         assert.equal((await level()).data_key, null)
         await storeData(db, built[0]!)
         await recordLevels(db, catalog)
         assert.equal((await level()).data_key, keyOf(built[0]!))
-        const song = (await db.query<{ bgm_key: string; background_key: string }>('select bgm_key, background_key from songs where song_key = $1', [songOf(built[0]!).songKey]))[0]!
+        const song = (
+            await db.query<{ bgm_key: string; background_key: string }>('select bgm_key, background_key from songs where song_key = $1', [
+                songOf(built[0]!).songKey,
+            ])
+        )[0]!
         assert.match(song.bgm_key, /^[0-9a-f]{40}$/)
         assert.equal(song.background_key, backgroundKey(songOf(built[0]!)))
         await db.close()
@@ -120,7 +150,10 @@ describe('songs and levels', () => {
         await db.query('update levels set data_key_override = $1 where name = $2', [keyOf(built[0]!), built[0]!.name])
         await db.query('update songs set hidden = true')
         await recordLevels(db, catalog)
-        assert.equal((await db.query<{ o: string }>('select data_key_override as o from levels where name = $1', [built[0]!.name]))[0]!.o, keyOf(built[0]!))
+        assert.equal(
+            (await db.query<{ o: string }>('select data_key_override as o from levels where name = $1', [built[0]!.name]))[0]!.o,
+            keyOf(built[0]!),
+        )
         assert.equal((await db.query('select 1 from songs where not hidden')).length, 0)
         await db.close()
     })
@@ -129,7 +162,12 @@ describe('songs and levels', () => {
         await recordLevels(db, catalog)
         const song = catalog.songs[0]!
         const identity = async () =>
-            (await db.query<{ zetaraku_id: string; title: string; added_at: Date }>('select zetaraku_id, title, added_at from songs where song_key = $1', [song.songKey]))[0]!
+            (
+                await db.query<{ zetaraku_id: string; title: string; added_at: Date }>(
+                    'select zetaraku_id, title, added_at from songs where song_key = $1',
+                    [song.songKey],
+                )
+            )[0]!
         assert.deepEqual(await identity(), { zetaraku_id: song.zetarakuId, title: song.title, added_at: new Date(song.addedAt) })
         const next = structuredClone(catalog)
         Object.assign(next.songs[0]!, { title: 'Renamed', addedAt: '2030-01-01T00:00:00.000Z' })
@@ -147,13 +185,24 @@ describe('songs and levels', () => {
         const second = catalog.songs[1]!
         assert.deepEqual(
             known.find((k) => k.songKey === second.songKey),
-            { songKey: second.songKey, folderId: second.folderId, zetarakuId: second.zetarakuId, title: second.title, addedAt: second.addedAt },
+            {
+                songKey: second.songKey,
+                folderId: second.folderId,
+                zetarakuId: second.zetarakuId,
+                title: second.title,
+                addedAt: second.addedAt,
+            },
         )
         await db.close()
     })
     it('rolls back the whole record when a write fails', async () => {
         const db = await fresh()
-        await assert.rejects(recordLevels(db, changed(catalog, built[0]!.name, (c) => (c.slot = Number.NaN))))
+        await assert.rejects(
+            recordLevels(
+                db,
+                changed(catalog, built[0]!.name, (c) => (c.slot = Number.NaN)),
+            ),
+        )
         assert.equal(await count(db, 'songs'), 0)
         await db.close()
     })
@@ -171,18 +220,30 @@ describe('boards', () => {
     it('are created by the first play, and used by the next', async () => {
         const board = await play(db, first!)
         assert.equal(await play(db, first!), board)
-        assert.deepEqual((await boardsOf(db, first!.name)).map((b) => [b.id, b.archived]), [[board, false]])
+        assert.deepEqual(
+            (await boardsOf(db, first!.name)).map((b) => [b.id, b.archived]),
+            [[board, false]],
+        )
     })
     it('stay put when the same catalog is recorded again, or only the served data changed', async () => {
         assert.deepEqual(await recordLevels(db, catalog), { archived: [], reopened: [] })
-        assert.deepEqual(await recordLevels(db, changed(catalog, first!.name, (c) => (c.contentHash = 'f'.repeat(40)))), { archived: [], reopened: [] })
+        assert.deepEqual(
+            await recordLevels(
+                db,
+                changed(catalog, first!.name, (c) => (c.contentHash = 'f'.repeat(40))),
+            ),
+            { archived: [], reopened: [] },
+        )
     })
     it('are archived when the notes change, and no new one is made until a play', async () => {
         const next = changed(catalog, first!.name, (c) => (c.notesHash = 'a'.repeat(40)))
         assert.deepEqual(await recordLevels(db, next), { archived: [first!.name], reopened: [] })
         assert.equal(await openBoard(db, first!.name), undefined)
         const board = await play(db, first!, 'a'.repeat(40))
-        assert.deepEqual((await boardsOf(db, first!.name)).map((b) => b.archived), [true, false])
+        assert.deepEqual(
+            (await boardsOf(db, first!.name)).map((b) => b.archived),
+            [true, false],
+        )
         assert.equal((await openBoard(db, first!.name))?.id, board)
         // The archived board has the time it was archived; the open one has none.
         const [archived, open] = await boardsOf(db, first!.name)
@@ -194,7 +255,13 @@ describe('boards', () => {
         assert.deepEqual(await recordLevels(db, catalog), { archived: [first!.name], reopened: [first!.name] })
         assert.equal((await openBoard(db, first!.name))?.id, earlier!.id)
         // Reopened, it loses its archive time; the board it replaced gets one.
-        assert.deepEqual((await boardsOf(db, first!.name)).map((b) => [b.archived, b.archivedAt !== undefined]), [[false, false], [true, true]])
+        assert.deepEqual(
+            (await boardsOf(db, first!.name)).map((b) => [b.archived, b.archivedAt !== undefined]),
+            [
+                [false, false],
+                [true, true],
+            ],
+        )
     })
     it('are archived by new scoring rules; the next play makes a board under them', async () => {
         await play(db, second!)
@@ -214,14 +281,28 @@ describe('boards', () => {
         await recordLevels(db, catalog)
     })
     it('are archived when the level stops building', async () => {
-        assert.deepEqual((await recordLevels(db, changed(catalog, first!.name, (c) => (c.unbuildable = 'broken')))).archived, [first!.name])
+        assert.deepEqual(
+            (
+                await recordLevels(
+                    db,
+                    changed(catalog, first!.name, (c) => (c.unbuildable = 'broken')),
+                )
+            ).archived,
+            [first!.name],
+        )
         await recordLevels(db, catalog)
     })
     it('of a level with overridden data are left alone', async () => {
         await storeData(db, first!)
         await db.query('update levels set data_key_override = $1 where name = $2', [keyOf(first!), first!.name])
         const open = await openBoard(db, first!.name)
-        assert.deepEqual(await recordLevels(db, changed(catalog, first!.name, (c) => (c.notesHash = 'c'.repeat(40)))), { archived: [], reopened: [] })
+        assert.deepEqual(
+            await recordLevels(
+                db,
+                changed(catalog, first!.name, (c) => (c.notesHash = 'c'.repeat(40))),
+            ),
+            { archived: [], reopened: [] },
+        )
         assert.equal((await openBoard(db, first!.name))?.id, open?.id)
         await db.query('update levels set data_key_override = null where name = $1', [first!.name])
     })
@@ -281,7 +362,10 @@ describe('deleting files nothing refers to', () => {
         await recordLevels(db, catalog)
         assert.deepEqual(await sweepFiles({ db, store: new MemoryStore() }), { stamped: 1, deleted: 0 })
         const stamped = await db.query<{ key: string }>('select key from resources where unreferenced_since is not null')
-        assert.deepEqual(stamped.map((r) => r.key), [old])
+        assert.deepEqual(
+            stamped.map((r) => r.key),
+            [old],
+        )
         await db.close()
     })
     it('stamps them, deletes them with their objects after 7 days, and unstamps one referred to again', async () => {
@@ -304,8 +388,13 @@ describe('deleting files nothing refers to', () => {
         assert.equal(await store.head(`level/data/${keyOf(dropped!)}`), null)
         assert.ok(await store.head(`level/data/${keyOf(back!)}`))
         assert.ok(await store.head(`level/data/${keyOf(kept!)}`))
-        const left = await db.query<{ key: string; unreferenced_since: Date | null }>('select key, unreferenced_since from resources order by key')
-        assert.deepEqual(left.map((r) => [r.key, r.unreferenced_since]), [keyOf(kept!), keyOf(back!)].sort().map((k) => [k, null]))
+        const left = await db.query<{ key: string; unreferenced_since: Date | null }>(
+            'select key, unreferenced_since from resources order by key',
+        )
+        assert.deepEqual(
+            left.map((r) => [r.key, r.unreferenced_since]),
+            [keyOf(kept!), keyOf(back!)].sort().map((k) => [k, null]),
+        )
         await db.close()
     })
     it('deletes the copy in the bucket too, and keeps a copied file when no bucket is set up', async () => {
@@ -395,7 +484,12 @@ describe('best scores', () => {
         else {
             const song = catalog.songs.find((x) => x.charts.includes(chart))!
             await db.query(`insert into songs (song_key, folder_id) values ($1, $2)`, [song.songKey, song.folderId])
-            await db.query(`insert into levels (name, song_key, slot, inote) values ($1, $2, $3, $4)`, [chart.name, song.songKey, chart.slot, chart.inote])
+            await db.query(`insert into levels (name, song_key, slot, inote) values ($1, $2, $3, $4)`, [
+                chart.name,
+                song.songKey,
+                chart.slot,
+                chart.inote,
+            ])
         }
         await db.query(`insert into players (id, handle, name) values ($1, '1', 'player')`, [PLAYER])
         await saveResources(db, [
@@ -404,20 +498,29 @@ describe('best scores', () => {
             { kind: 'replay_configuration', key: 'rc', size: 1, sha1: 'c'.repeat(40) },
         ])
         if (!o.direct) return play(db, chart)
-        const [row] = await db.query<{ id: string }>('insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, $2, $3, $4) returning id', [
-            chart.name,
-            chart.notesHash,
-            RULES,
-            JSON.stringify(chart.notes),
-        ])
+        const [row] = await db.query<{ id: string }>(
+            'insert into leaderboards (level_name, notes_hash, score_rules, notes) values ($1, $2, $3, $4) returning id',
+            [chart.name, chart.notesHash, RULES, JSON.stringify(chart.notes)],
+        )
         return Number(row!.id)
     }
     type Play = { achievementUnits: number; dxScore: number; grade: string }
-    const best = (board: number, p: Play, replayId?: number) => ({ playerId: PLAYER, leaderboardId: board, maxCombo: 1, ...p, ...(replayId ? { replayId } : {}) })
+    const best = (board: number, p: Play, replayId?: number) => ({
+        playerId: PLAYER,
+        leaderboardId: board,
+        maxCombo: 1,
+        ...p,
+        ...(replayId ? { replayId } : {}),
+    })
     const replay = (db: Database, board: number, p: Play) =>
         insertReplay(db, {
-            playerId: PLAYER, leaderboardId: board, levelDataKey: 'ld', dataKey: 'rd', configurationKey: 'rc',
-            accepted: true, score: { ...p, maxCombo: 1, judgments: {}, endedByChallenge: false },
+            playerId: PLAYER,
+            leaderboardId: board,
+            levelDataKey: 'ld',
+            dataKey: 'rd',
+            configurationKey: 'rc',
+            accepted: true,
+            score: { ...p, maxCombo: 1, judgments: {}, endedByChallenge: false },
         })
     const tops = async (db: Database, board: number) => {
         const b = await bestScore(db, PLAYER, board)
@@ -429,11 +532,23 @@ describe('best scores', () => {
         const board = await setup(db)
         assert.equal(await raiseBest(db, best(board, { achievementUnits: 998_000, dxScore: 1000, grade: 'FC' })), true)
         assert.equal(await raiseBest(db, best(board, { achievementUnits: 1_002_000, dxScore: 900, grade: 'NONE' })), true)
-        assert.deepEqual(await tops(db, board), { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'FC', topDxScore: 1000 }, 'the FC and its DX score stay')
+        assert.deepEqual(
+            await tops(db, board),
+            { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'FC', topDxScore: 1000 },
+            'the FC and its DX score stay',
+        )
         assert.equal(await raiseBest(db, best(board, { achievementUnits: 990_000, dxScore: 1100, grade: 'AP' })), false, 'not a new best')
-        assert.deepEqual(await tops(db, board), { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1100 }, 'but a better grade and DX score')
+        assert.deepEqual(
+            await tops(db, board),
+            { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1100 },
+            'but a better grade and DX score',
+        )
         await raiseBest(db, best(board, { achievementUnits: 999_000, dxScore: 1050, grade: 'FC_PLUS' }))
-        assert.deepEqual(await tops(db, board), { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1100 }, 'never lowered')
+        assert.deepEqual(
+            await tops(db, board),
+            { achievementUnits: 1_002_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1100 },
+            'never lowered',
+        )
         await db.close()
     })
     it("recomputes them when the best's replay is rejected, keeping what another play set", async () => {
@@ -451,12 +566,20 @@ describe('best scores', () => {
         await replay(db, board, plain)
         await db.query('update replays set accepted = false where id = $1', [apId])
         assert.equal(await dropBestFrom(db, apId, PLAYER, board), true)
-        assert.deepEqual(await tops(db, board), { achievementUnits: 998_000, grade: 'FC', topGrade: 'FC', topDxScore: 1000 }, "the AP's grade and DX score go with it")
+        assert.deepEqual(
+            await tops(db, board),
+            { achievementUnits: 998_000, grade: 'FC', topGrade: 'FC', topDxScore: 1000 },
+            "the AP's grade and DX score go with it",
+        )
         // An AP from a play that was never the best, its replay expired: rejecting the FC best leaves it.
         await raiseBest(db, best(board, { achievementUnits: 900_000, dxScore: 1250, grade: 'AP' }))
         await db.query('update replays set accepted = false where id = $1', [fcId])
         assert.equal(await dropBestFrom(db, fcId, PLAYER, board), true)
-        assert.deepEqual(await tops(db, board), { achievementUnits: 990_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1250 }, 'set by another play: kept')
+        assert.deepEqual(
+            await tops(db, board),
+            { achievementUnits: 990_000, grade: 'NONE', topGrade: 'AP', topDxScore: 1250 },
+            'set by another play: kept',
+        )
         await db.close()
     })
     it("are what a profile counts, on open boards only, with each board's note counts", async () => {
@@ -467,7 +590,9 @@ describe('best scores', () => {
         const archived = await play(db, other)
         await raiseBest(db, best(archived, { achievementUnits: 990_000, dxScore: 10, grade: 'NONE' }))
         await db.query('update leaderboards set archived = true where id = $1', [archived])
-        assert.deepEqual(await profileBests(db, PLAYER), [{ levelName: chart.name, achievementUnits: 1_000_000, topGrade: 'FC', topDxScore: 900, notes: chart.notes }])
+        assert.deepEqual(await profileBests(db, PLAYER), [
+            { levelName: chart.name, achievementUnits: 1_000_000, topGrade: 'FC', topDxScore: 900, notes: chart.notes },
+        ])
         assert.deepEqual(await profileBests(db, 'q'.repeat(64)), [])
         await db.close()
     })
@@ -477,7 +602,8 @@ describe('best scores', () => {
         const at = all.findIndex((m) => m.name === 'best_score_tops')
         const backfill = all[at]!
         const earlier = await mkdtemp(join(tmpdir(), 'migrations-'))
-        for (const m of all.slice(0, at)) await copyFile(join(MIGRATIONS_DIR, `${m.version}_${m.name}.sql`), join(earlier, `${m.version}_${m.name}.sql`))
+        for (const m of all.slice(0, at))
+            await copyFile(join(MIGRATIONS_DIR, `${m.version}_${m.name}.sql`), join(earlier, `${m.version}_${m.name}.sql`))
         await migrate(db, earlier)
         const board = await setup(db, { direct: true })
         await replay(db, board, { achievementUnits: 990_000, dxScore: 1300, grade: 'NONE' })
@@ -495,7 +621,20 @@ describe('best scores', () => {
 })
 
 describe('sessions in the database', () => {
-    const profile = (id: string, handle: string) => ({ id, handle, name: `name-${handle}`, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as never
+    const profile = (id: string, handle: string) =>
+        ({
+            id,
+            handle,
+            name: `name-${handle}`,
+            avatarType: '',
+            avatarForegroundType: '',
+            avatarForegroundColor: '',
+            avatarBackgroundType: '',
+            avatarBackgroundColor: '',
+            bannerType: '',
+            aboutMe: '',
+            favorites: [],
+        }) as never
 
     it('reads roles given by hand with each session lookup, kept across sign-ins; only known roles', async () => {
         const db = await fresh()
@@ -542,7 +681,10 @@ describe('sessions in the database', () => {
         const { session, expiration } = await sessions.create(profile('a'.repeat(64), 'one'))
         assert.equal(expiration - clock, 24 * 3600 * 1000, 'a day')
         const found = await new DbSessions(db, () => clock).user(session)
-        assert.deepEqual({ ...found, firstSeen: undefined }, { id: 'a'.repeat(64), handle: 'one', name: 'name-one', roles: [], firstSeen: undefined })
+        assert.deepEqual(
+            { ...found, firstSeen: undefined },
+            { id: 'a'.repeat(64), handle: 'one', name: 'name-one', roles: [], firstSeen: undefined },
+        )
         assert.ok(found?.firstSeen instanceof Date)
         assert.equal(await sessions.user('nope'), undefined)
         assert.equal(await sessions.user(undefined), undefined)
@@ -550,7 +692,10 @@ describe('sessions in the database', () => {
         await sessions.create(profile('a'.repeat(64), 'renamed'))
         assert.equal((await sessions.user(session))?.handle, 'renamed', 'one player row, refreshed')
         const stored = await db.query<{ token_hash: string }>('select token_hash from sessions')
-        assert.ok(stored.every((r) => r.token_hash !== session), 'only the hash is stored')
+        assert.ok(
+            stored.every((r) => r.token_hash !== session),
+            'only the hash is stored',
+        )
 
         clock = expiration
         assert.equal(await sessions.user(session), undefined)
@@ -563,19 +708,26 @@ describe('sessions in the database', () => {
 describe('what changed against the previous catalog', () => {
     const name = built[0]!.name
 
-    it('counts every built level as new without a previous catalog', () => assert.equal(diffVersions(versionsOfCatalog(undefined), catalog).changes.length, built.length))
+    it('counts every built level as new without a previous catalog', () =>
+        assert.equal(diffVersions(versionsOfCatalog(undefined), catalog).changes.length, built.length))
     it('finds a notes change and a data-only change', () => {
         let next = changed(catalog, name, (c) => (c.notesHash = 'd'.repeat(40)))
         next = changed(next, built[2]!.name, (c) => (c.contentHash = 'e'.repeat(40)))
         const diff = diffVersions(versionsOfCatalog(catalog), next)
-        assert.deepEqual(diff.changes.map((c) => [c.name, c.reason]), [[name, 'notes']])
+        assert.deepEqual(
+            diff.changes.map((c) => [c.name, c.reason]),
+            [[name, 'notes']],
+        )
         assert.deepEqual(diff.contentOnly, [built[2]!.name])
         assert.equal(diff.unchanged, built.length - 2)
     })
     it('finds a scoring-rule change on every level, but not against a catalog without rules', () => {
         const diff = diffVersions(versionsOfCatalog(catalog), { ...catalog, scoreRules: 'next-rules' })
         assert.deepEqual([diff.changes.length, new Set(diff.changes.map((c) => c.reason))], [built.length, new Set(['rules'])])
-        assert.equal(diffVersions(versionsOfCatalog({ ...catalog, scoreRules: undefined }), { ...catalog, scoreRules: 'next-rules' }).changes.length, 0)
+        assert.equal(
+            diffVersions(versionsOfCatalog({ ...catalog, scoreRules: undefined }), { ...catalog, scoreRules: 'next-rules' }).changes.length,
+            0,
+        )
     })
     it('does not compare with a catalog from before notes hashes', () => {
         const old = structuredClone(catalog)
@@ -588,7 +740,13 @@ describe('what changed against the previous catalog', () => {
 describe('runIngest', () => {
     const ingestTwice = async (db?: Database) => {
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
-        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') } })
+        const config = loadConfig({
+            data: {
+                songs: join(FIXTURES, 'songs.sample.json'),
+                zetaraku: join(FIXTURES, 'zetaraku.sample.json'),
+                catalog: join(dir, 'catalog.json'),
+            },
+        })
         const store = new MemoryStore()
         const runs: Awaited<ReturnType<typeof runIngest>>[] = []
         const lines: string[][] = []
@@ -608,8 +766,14 @@ describe('runIngest', () => {
         assert.equal((await store.list('level/data/')).length, built.length)
         assert.equal((await db.query(`select 1 from resources where kind = 'level_data'`)).length, built.length)
         assert.equal((await db.query('select 1 from levels where data_key is not null')).length, built.length)
-        assert.match(lines[0]!.find((l) => l.startsWith('levels against'))!, /^levels against the previous catalog: [1-9]\d* new, 0 notes changed/)
-        assert.match(lines[1]!.find((l) => l.startsWith('levels against'))!, /: 0 new, 0 notes changed, 0 data changed with the same notes, [1-9]\d* unchanged$/)
+        assert.match(
+            lines[0]!.find((l) => l.startsWith('levels against'))!,
+            /^levels against the previous catalog: [1-9]\d* new, 0 notes changed/,
+        )
+        assert.match(
+            lines[1]!.find((l) => l.startsWith('levels against'))!,
+            /: 0 new, 0 notes changed, 0 data changed with the same notes, [1-9]\d* unchanged$/,
+        )
         assert.ok(lines[1]!.includes('boards: 0 archived, 0 reopened'))
         await db.close()
     })
@@ -617,10 +781,16 @@ describe('runIngest', () => {
         const db = await fresh()
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
         const catalogPath = join(dir, 'catalog.json')
-        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: catalogPath } })
+        const config = loadConfig({
+            data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: catalogPath },
+        })
         const ingest = async () => {
             const log: string[] = []
-            const run = await runIngest(config, { drive: fixtureDrive(), store: new MemoryStore(), db }, { all: true, log: (l) => log.push(l) })
+            const run = await runIngest(
+                config,
+                { drive: fixtureDrive(), store: new MemoryStore(), db },
+                { all: true, log: (l) => log.push(l) },
+            )
             return { ...run, log }
         }
         const first = await ingest()
@@ -650,7 +820,10 @@ describe('runIngest', () => {
 
         await rm(catalogPath)
         const third = await ingest()
-        assert.deepEqual(third.catalog.songs.map((s) => [s.songKey, s.addedAt]), second.catalog.songs.map((s) => [s.songKey, s.addedAt]))
+        assert.deepEqual(
+            third.catalog.songs.map((s) => [s.songKey, s.addedAt]),
+            second.catalog.songs.map((s) => [s.songKey, s.addedAt]),
+        )
         assert.deepEqual(
             third.catalog.songs.flatMap((s) => s.charts.map((c) => c.name)),
             second.catalog.songs.flatMap((s) => s.charts.map((c) => c.name)),
@@ -662,9 +835,17 @@ describe('runIngest', () => {
     it('refuses to run while a recorded song has no identity', async () => {
         const db = await fresh()
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
-        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: join(dir, 'catalog.json') } })
+        const config = loadConfig({
+            data: {
+                songs: join(FIXTURES, 'songs.sample.json'),
+                zetaraku: join(FIXTURES, 'zetaraku.sample.json'),
+                catalog: join(dir, 'catalog.json'),
+            },
+        })
         await recordLevels(db, catalog)
-        await db.query('update songs set zetaraku_id = null, title = null, added_at = null where song_key = $1', [catalog.songs[0]!.songKey])
+        await db.query('update songs set zetaraku_id = null, title = null, added_at = null where song_key = $1', [
+            catalog.songs[0]!.songKey,
+        ])
         const run = () => runIngest(config, { drive: fixtureDrive(), store: new MemoryStore(), db }, { all: true, log: () => undefined })
         await assert.rejects(run(), /1 recorded song has no identity/)
         await writeFile(config.catalogPath, JSON.stringify(catalog))
@@ -676,13 +857,18 @@ describe('runIngest', () => {
         const db = await fresh()
         const dir = await mkdtemp(join(tmpdir(), 'ingest-'))
         const catalogPath = join(dir, 'catalog.json')
-        const config = loadConfig({ data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: catalogPath } })
+        const config = loadConfig({
+            data: { songs: join(FIXTURES, 'songs.sample.json'), zetaraku: join(FIXTURES, 'zetaraku.sample.json'), catalog: catalogPath },
+        })
         await runIngest(config, { drive: fixtureDrive(), store: new MemoryStore(), db }, { all: true, log: () => undefined })
         const written = await readFile(catalogPath, 'utf8')
         await db.exec('alter table songs rename to songs_gone')
         let driveCalls = 0
         const inner = fixtureDrive()
-        const counting: DriveSource = { listFolder: (id) => (driveCalls++, inner.listFolder(id)), download: (id) => (driveCalls++, inner.download(id)) }
+        const counting: DriveSource = {
+            listFolder: (id) => (driveCalls++, inner.listFolder(id)),
+            download: (id) => (driveCalls++, inner.download(id)),
+        }
         await assert.rejects(runIngest(config, { drive: counting, store: new MemoryStore(), db }, { all: true, log: () => undefined }))
         assert.equal(driveCalls, 0, 'stopped before ingesting')
         assert.equal(await readFile(catalogPath, 'utf8'), written)

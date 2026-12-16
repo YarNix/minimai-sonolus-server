@@ -78,7 +78,13 @@ export class DiskStore implements ObjectStore {
             for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
                 const full = join(dir, e.name)
                 if (e.isDirectory()) await walk(full)
-                else if (!e.name.endsWith('.tmp')) out.push(full.slice(this.root.length + 1).split(sep).join('/'))
+                else if (!e.name.endsWith('.tmp'))
+                    out.push(
+                        full
+                            .slice(this.root.length + 1)
+                            .split(sep)
+                            .join('/'),
+                    )
             }
         }
         await walk(this.root)

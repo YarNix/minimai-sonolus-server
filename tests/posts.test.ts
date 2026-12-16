@@ -17,7 +17,19 @@ import { createApp } from '../src/sonolus/server.js'
 import { copyPack, ingestSample } from './support.js'
 
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 const sample = await ingestSample()
 
@@ -41,7 +53,9 @@ describe('unread posts', () => {
         const db = await openDatabase('pglite:memory')
         await migrate(db)
         await db.query(`insert into players (id, handle, name, first_seen) values ('p', 'p', 'p', $1)`, [at(5).toISOString()])
-        const mark = async () => (await db.query<{ last_read_post_at: Date | null }>(`select last_read_post_at from players where id = 'p'`))[0]!.last_read_post_at
+        const mark = async () =>
+            (await db.query<{ last_read_post_at: Date | null }>(`select last_read_post_at from players where id = 'p'`))[0]!
+                .last_read_post_at
         await markRead(db, 'p', at(0))
         assert.equal((await mark())?.toISOString(), at(5).toISOString(), 'an older post: the first sign-in still counts')
         await markRead(db, 'p', at(20))
@@ -77,7 +91,13 @@ describe('posts in the app', () => {
             builders: createBuilders(sample.sources, simaiConverter),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: () => undefined },
+            admin: {
+                sessions,
+                adminIds: new Set(),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: () => undefined,
+            },
             hiddenSongs: new Set(),
             posts: [],
         })
@@ -92,22 +112,39 @@ describe('posts in the app', () => {
     type Section = { title: string; icon?: string; items: Item[]; searchValues?: string }
     type Form = { type: string; options: { query: string; def?: unknown; required?: boolean }[] }
     const request = (path: string, session?: string, init: { method?: string; body?: string } = {}) =>
-        fetch(`${base()}${path}`, { ...init, headers: { ...(session ? { 'sonolus-session': session } : {}), ...(init.body ? { 'content-type': 'application/json' } : {}) } })
-    const get = async <T,>(path: string, session?: string) => {
+        fetch(`${base()}${path}`, {
+            ...init,
+            headers: { ...(session ? { 'sonolus-session': session } : {}), ...(init.body ? { 'content-type': 'application/json' } : {}) },
+        })
+    const get = async <T>(path: string, session?: string) => {
         const response = await request(path, session)
         assert.equal(response.status, 200, path)
         return (await response.json()) as T
     }
-    const postsButton = async (session?: string) => (await get<{ buttons: Button[] }>('/sonolus/info', session)).buttons.find((b) => b.type === 'post' && !b.itemName)
+    const postsButton = async (session?: string) =>
+        (await get<{ buttons: Button[] }>('/sonolus/info', session)).buttons.find((b) => b.type === 'post' && !b.itemName)
     const info = (session?: string) => get<{ creates?: Form[]; searches: Form[]; sections: Section[] }>('/sonolus/posts/info', session)
     const outline = async (session?: string) => (await info(session)).sections.map((s) => [s.title, s.items.map((i) => i.title)])
     const create = async (values: Record<string, string>, session = admin) => {
-        const response = await request('/sonolus/posts/create', session, { method: 'POST', body: JSON.stringify({ values: new URLSearchParams({ type: 'post', ...values }).toString() }) })
-        return { status: response.status, body: response.status === 200 ? ((await response.json()) as { shouldNavigateToItem?: string; shouldUpdateInfo?: boolean }) : undefined }
+        const response = await request('/sonolus/posts/create', session, {
+            method: 'POST',
+            body: JSON.stringify({ values: new URLSearchParams({ type: 'post', ...values }).toString() }),
+        })
+        return {
+            status: response.status,
+            body:
+                response.status === 200
+                    ? ((await response.json()) as { shouldNavigateToItem?: string; shouldUpdateInfo?: boolean })
+                    : undefined,
+        }
     }
     const act = (post: string, values: Record<string, string>, session = admin) =>
-        request(`/sonolus/posts/${post}/submit`, session, { method: 'POST', body: JSON.stringify({ values: new URLSearchParams(values).toString() }) })
-    const open = (post: string, session?: string) => get<{ item: Item; description: string; actions: Form[] }>(`/sonolus/posts/${post}`, session)
+        request(`/sonolus/posts/${post}/submit`, session, {
+            method: 'POST',
+            body: JSON.stringify({ values: new URLSearchParams(values).toString() }),
+        })
+    const open = (post: string, session?: string) =>
+        get<{ item: Item; description: string; actions: Form[] }>(`/sonolus/posts/${post}`, session)
     const badge = async (session?: string) => (await postsButton(session))?.badgeCount
     const names: Record<string, string> = {}
     let reader: string
@@ -117,7 +154,10 @@ describe('posts in the app', () => {
         assert.equal(await postsButton(), undefined)
     })
     it('lets an admin create a post, opening it, and the author gets no badge for it', async () => {
-        assert.deepEqual((await info(admin)).creates?.map((c) => [c.type, c.options.map((o) => o.query)]), [['post', ['title', 'body', 'pin']]])
+        assert.deepEqual(
+            (await info(admin)).creates?.map((c) => [c.type, c.options.map((o) => o.query)]),
+            [['post', ['title', 'body', 'pin']]],
+        )
         const created = await create({ title: 'Welcome', body: 'What this server is.', pin: '1' })
         assert.equal(created.status, 200)
         assert.match(created.body!.shouldNavigateToItem!, /^post-\d+$/)
@@ -127,7 +167,10 @@ describe('posts in the app', () => {
         const button = await postsButton(admin)
         assert.deepEqual([button?.title, button?.icon, button?.badgeCount], ['#POST', 'post', undefined])
         const welcome = await open(names.welcome)
-        assert.deepEqual([welcome.item.title, welcome.item.author, welcome.item.tags, welcome.description], ['Welcome', 'admin', [{ title: '#PINNED' }], 'What this server is.'])
+        assert.deepEqual(
+            [welcome.item.title, welcome.item.author, welcome.item.tags, welcome.description],
+            ['Welcome', 'admin', [{ title: '#PINNED' }], 'What this server is.'],
+        )
         assert.equal((await create({ title: '', body: 'no title' })).status, 400)
         assert.equal((await create({ title: 'x'.repeat(101) })).status, 400)
     })
@@ -160,7 +203,14 @@ describe('posts in the app', () => {
     it('keeps a post read after an edit, unless the admin marks it as new', async () => {
         await open(names.Five!, reader)
         const edit = (await open(names.Five!, admin)).actions.find((a) => a.type === 'edit')!
-        assert.deepEqual(edit.options.map((o) => [o.query, o.def]), [['title', 'Five'], ['body', ''], ['markAsNew', false]])
+        assert.deepEqual(
+            edit.options.map((o) => [o.query, o.def]),
+            [
+                ['title', 'Five'],
+                ['body', ''],
+                ['markAsNew', false],
+            ],
+        )
         assert.equal((await act(names.Five!, { type: 'edit', title: 'Five, fixed', body: '' })).status, 200)
         assert.equal(await badge(reader), undefined)
         const fixed = await open(names.Five!)
@@ -172,7 +222,10 @@ describe('posts in the app', () => {
         assert.deepEqual((await outline())[1]![1]!.slice(0, 1), ['Five, fixed'], 'at the top of #NEWEST')
     })
     it('pins and unpins, and deletes for good', async () => {
-        assert.deepEqual((await open(names.Two!, admin)).actions.map((a) => a.type), ['edit', 'pin', 'delete'])
+        assert.deepEqual(
+            (await open(names.Two!, admin)).actions.map((a) => a.type),
+            ['edit', 'pin', 'delete'],
+        )
         assert.equal((await act(names.Two!, { type: 'pin' })).status, 200)
         assert.deepEqual((await outline())[0], ['#PINNED', ['Two', 'Welcome']], 'the latest pinned first')
         assert.equal((await act(names.Two!, { type: 'unpin' })).status, 200)
@@ -189,7 +242,10 @@ describe('posts in the app', () => {
         const list = await get<{ pageCount: number; items: Item[] }>('/sonolus/posts/list?type=newest')
         assert.equal(list.items.at(-1)!.title, 'Welcome')
         assert.equal(list.pageCount, 1)
-        assert.deepEqual((await get<{ items: Item[] }>('/sonolus/posts/list?type=quick&keywords=EXTRA 5')).items.map((i) => i.title), ['Extra 5'])
+        assert.deepEqual(
+            (await get<{ items: Item[] }>('/sonolus/posts/list?type=quick&keywords=EXTRA 5')).items.map((i) => i.title),
+            ['Extra 5'],
+        )
     })
     it('gives moderators and players no #CREATE and a 404 on every post action', async () => {
         for (const session of [mod, reader]) {

@@ -54,7 +54,10 @@ export const createRelations = (entries: Entry[]) => {
             const otherDifficulties =
                 song.type === 'utage'
                     ? utage.map(hardestEntry)
-                    : song.charts.filter((c) => c !== chart).sort((a, b) => b.slot - a.slot).map((c) => ({ song, chart: c }))
+                    : song.charts
+                          .filter((c) => c !== chart)
+                          .sort((a, b) => b.slot - a.slot)
+                          .map((c) => ({ song, chart: c }))
             const otherVersions =
                 song.type === 'utage'
                     ? playable.map(hardestEntry)
@@ -72,13 +75,23 @@ export const createRelations = (entries: Entry[]) => {
                 otherVersions,
                 sameArtist: shuffle(sameArtist, seed).slice(0, SECTION_SIZE).map(hardestEntry),
                 sameDesigner: shuffle(sameDesigner, seed + 1).slice(0, SECTION_SIZE),
-                random: shuffle(songs.filter((s) => s !== song), seed + 2).slice(0, SECTION_SIZE).map(hardestEntry),
+                random: shuffle(
+                    songs.filter((s) => s !== song),
+                    seed + 2,
+                )
+                    .slice(0, SECTION_SIZE)
+                    .map(hardestEntry),
             }
         },
 
         /** Random songs, each as its hardest chart; never `except`. */
         randomSongs: (seed: number, except?: Song, count = SECTION_SIZE) =>
-            shuffle(songs.filter((s) => s !== except), seed).slice(0, count).map(hardestEntry),
+            shuffle(
+                songs.filter((s) => s !== except),
+                seed,
+            )
+                .slice(0, count)
+                .map(hardestEntry),
 
         /** The newest releases of the versions `inVersions` takes, never utage, each as its hardest chart. */
         releases: (inVersions: (version: string | undefined) => boolean, count = SECTION_SIZE) =>

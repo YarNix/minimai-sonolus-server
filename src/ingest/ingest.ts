@@ -152,7 +152,8 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
         const matches = matchCharts(row.levels, maidata, utageKinds(row, zSong))
         for (const m of matches) if (m.guessed) warnings.push(`level ${row.levels[m.index]}: no &lv_N matched, assumed &inote_${m.inote}`)
         row.levels.forEach((level, index) => {
-            if (level && !matches.some((m) => m.index === index)) warnings.push(`${SLOT_LABELS[slotOf(rowInote(row.levels, index))] ?? 'Utage'} (${level}): no chart in the folder`)
+            if (level && !matches.some((m) => m.index === index))
+                warnings.push(`${SLOT_LABELS[slotOf(rowInote(row.levels, index))] ?? 'Utage'} (${level}): no chart in the folder`)
         })
         if (matches.length === 0) {
             report.push({ songKey: '', title: row.title, charts: 0, track: trackFile.name, warnings: ['skipped, no chart matched'] })
@@ -210,7 +211,10 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
                 notesDiff,
                 officialNotes: officialNotes(sheet?.noteCounts),
             }
-            checked.set(chart, !built.notes ? 'unbuildable' : !officialNotes(sheet?.noteCounts) ? 'noOfficial' : notesDiff ? 'differs' : 'exact')
+            checked.set(
+                chart,
+                !built.notes ? 'unbuildable' : !officialNotes(sheet?.noteCounts) ? 'noOfficial' : notesDiff ? 'differs' : 'exact',
+            )
             if (level) levels.push([chart, level])
             return chart
         })
@@ -229,7 +233,13 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
 
     const kept = dropDuplicateCharts(songs, report)
     kept.sort((a, b) => a.songKey.localeCompare(b.songKey))
-    const catalog: Catalog = { schemaVersion: SCHEMA_VERSION, generatedAt: now, versions: deps.zetaraku?.versionLabels(), scoreRules: SCORE_RULES_VERSION, songs: kept }
+    const catalog: Catalog = {
+        schemaVersion: SCHEMA_VERSION,
+        generatedAt: now,
+        versions: deps.zetaraku?.versionLabels(),
+        scoreRules: SCORE_RULES_VERSION,
+        songs: kept,
+    }
     const notesCheck: NotesCheck = { exact: 0, differs: 0, noOfficial: 0, unbuildable: 0 }
     for (const chart of catalog.songs.flatMap((s) => s.charts)) {
         const status = checked.get(chart)
@@ -245,7 +255,9 @@ const dropDuplicateCharts = (songs: Song[], report: IngestReportRow[]) => {
     const owners = new Map<string, { song: Song; chart: Chart }>()
     const remove = (song: Song, chart: Chart, keeper: Song) => {
         song.charts = song.charts.filter((c) => c !== chart)
-        report.find((r) => r.songKey === song.songKey)?.warnings.push(`&inote_${chart.inote} is the same chart as ${keeper.songKey}; dropped here`)
+        report
+            .find((r) => r.songKey === song.songKey)
+            ?.warnings.push(`&inote_${chart.inote} is the same chart as ${keeper.songKey}; dropped here`)
     }
     for (const song of songs) {
         for (const chart of song.charts) {

@@ -9,7 +9,10 @@ import { FIXTURES } from './support.js'
 const NOW = new Date('2026-11-18T20:00:00Z')
 const page = await readFile(join(FIXTURES, 'drive-folder.html'), 'utf8')
 
-const reply = (status: number, body: string | Buffer = ''): Fetch => async () => new Response(body, { status })
+const reply =
+    (status: number, body: string | Buffer = ''): Fetch =>
+    async () =>
+        new Response(body, { status })
 const rejects = (promise: Promise<unknown>, retryable: boolean) =>
     assert.rejects(promise, (error: unknown) => error instanceof DriveError && error.retryable === retryable)
 
@@ -25,7 +28,9 @@ describe('parseFolderView', () => {
     it('decodes names and skips subfolders', () => {
         const entry = (id: string, href: string, name: string) =>
             `<div class="flip-entry" id="entry-${id}"><a href="${href}"><div class="flip-entry-title">${name}</div></a><div class="flip-entry-last-modified"><div>1/2/25</div></div></div>`
-        const html = entry('a', 'https://drive.google.com/file/d/a/view', 'Rock &amp; Roll &#39;n&#x27;.txt') + entry('b', 'https://drive.google.com/drive/folders/b', 'sub')
+        const html =
+            entry('a', 'https://drive.google.com/file/d/a/view', 'Rock &amp; Roll &#39;n&#x27;.txt') +
+            entry('b', 'https://drive.google.com/drive/folders/b', 'sub')
         assert.deepEqual(parseFolderView(html, NOW), [{ id: 'a', name: "Rock & Roll 'n'.txt", modified: '2025-01-02' }])
         assert.deepEqual(parseFolderView(html, NOW, 'folder'), [{ id: 'b', name: 'sub', modified: '2025-01-02' }])
     })
@@ -47,7 +52,10 @@ describe('normalizeModified', () => {
 describe('HttpDriveSource', () => {
     it('lists a folder', async () => {
         const urls: string[] = []
-        const drive = new HttpDriveSource(async (url) => (urls.push(url), new Response(page)), () => NOW)
+        const drive = new HttpDriveSource(
+            async (url) => (urls.push(url), new Response(page)),
+            () => NOW,
+        )
         assert.equal((await drive.listFolder('abc')).length, 4)
         assert.match(urls[0]!, /embeddedfolderview\?id=abc/)
     })
@@ -58,7 +66,12 @@ describe('HttpDriveSource', () => {
     it('marks rate limits, server errors and network failures retryable, and a 404 not', async () => {
         await rejects(new HttpDriveSource(reply(429)).download('x'), true)
         await rejects(new HttpDriveSource(reply(503)).listFolder('x'), true)
-        await rejects(new HttpDriveSource(async () => { throw new TypeError('fetch failed') }).download('x'), true)
+        await rejects(
+            new HttpDriveSource(async () => {
+                throw new TypeError('fetch failed')
+            }).download('x'),
+            true,
+        )
         await rejects(new HttpDriveSource(reply(404)).download('x'), false)
     })
     it('refuses a page that is not a folder view', async () =>

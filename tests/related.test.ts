@@ -6,7 +6,13 @@ import { type Chart, type Song, slotOf } from '../src/catalog/schema.js'
 import { type Entry, toEntries } from '../src/catalog/search.js'
 
 // Charts by &inote_N: Basic 2 to Re:Master 6, utage 7.
-const chart = (inote: number, level: string, designer?: string): Chart => ({ slot: slotOf(inote), inote, name: `c${inote}`, level, designer })
+const chart = (inote: number, level: string, designer?: string): Chart => ({
+    slot: slotOf(inote),
+    inote,
+    name: `c${inote}`,
+    level,
+    designer,
+})
 const song = (title: string, type: Song['type'], charts: Chart[], extra: Partial<Song> = {}): Song => ({
     songKey: `${title}-${type}`,
     zetarakuId: title,
@@ -30,7 +36,11 @@ const std = song('幻想のサテライト', 'std', [chart(2, '3'), chart(3, '7'
 const dx = song('幻想のサテライト [DX]', 'dx', [chart(2, '4'), chart(3, '8'), chart(4, '11'), chart(5, '13'), chart(6, '13+')])
 const zo = song('[蔵] 幻想のサテライト', 'utage', [{ ...chart(7, '13?'), label: '【蔵】' }])
 const hana = song('[花] 幻想のサテライト', 'utage', [{ ...chart(7, '12?'), label: '【花】' }])
-const other = song('Other Song', 'dx', [chart(2, '5'), chart(5, '12', 'Kazuki')], { artist: 'Artist', version: VERSION, releaseDate: '2026-10-29' })
+const other = song('Other Song', 'dx', [chart(2, '5'), chart(5, '12', 'Kazuki')], {
+    artist: 'Artist',
+    version: VERSION,
+    releaseDate: '2026-10-29',
+})
 const older = song('Older Song', 'std', [chart(5, '11')], { artist: 'Someone', version: VERSION, releaseDate: '2026-10-02' })
 const utageNew = song('[宴] New', 'utage', [chart(7, '14?')], { version: VERSION, releaseDate: '2026-11-01' })
 const elsewhere = song('Elsewhere', 'dx', [chart(5, '10')], { artist: 'Someone', version: OTHER_VERSION, releaseDate: '2026-11-02' })
@@ -49,7 +59,11 @@ describe('baseTitle', () => {
 
 describe('related levels', () => {
     it('lists the other difficulties hardest first', () =>
-        assert.deepEqual(relations.related(at(std, 4), 1).otherDifficulties.map(label), ['幻想のサテライト 12+', '幻想のサテライト 7', '幻想のサテライト 3']))
+        assert.deepEqual(relations.related(at(std, 4), 1).otherDifficulties.map(label), [
+            '幻想のサテライト 12+',
+            '幻想のサテライト 7',
+            '幻想のサテライト 3',
+        ]))
     it('lists the other versions at the same difficulty, then the utage charts', () =>
         assert.deepEqual(relations.related(at(std, 4), 1).otherVersions.map(label), [
             '幻想のサテライト [DX] 11',
@@ -65,7 +79,11 @@ describe('related levels', () => {
     })
     it('takes the same artist and designer from other songs only', () => {
         const related = relations.related(at(std, 5), 1)
-        assert.deepEqual(related.sameArtist.map(label).toSorted(), ['Other Song 12', '[宴] New 14?'], 'not the DX version or the utage of the same song')
+        assert.deepEqual(
+            related.sameArtist.map(label).toSorted(),
+            ['Other Song 12', '[宴] New 14?'],
+            'not the DX version or the utage of the same song',
+        )
         assert.deepEqual(related.sameDesigner.map(label), ['Other Song 12'])
     })
     it('has no same-designer charts when the designer is unknown', () =>

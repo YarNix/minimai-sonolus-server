@@ -47,7 +47,10 @@ describe('playlists', () => {
     })
     it("lists every member's levels, member by member, with every designer", () => {
         const model = toPlaylistModel(of(buddy[0]!), { engine: 'minimai', sha1: () => undefined })
-        assert.deepEqual(model.levels.map((l) => (typeof l === 'string' ? l : l.name)), [buddy[1]!.charts[0]!.name, buddy[0]!.charts[0]!.name])
+        assert.deepEqual(
+            model.levels.map((l) => (typeof l === 'string' ? l : l.name)),
+            [buddy[1]!.charts[0]!.name, buddy[0]!.charts[0]!.name],
+        )
         assert.equal(model.author, 'A, B')
     })
 })

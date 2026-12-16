@@ -24,7 +24,19 @@ import { copyPack, ingestSample } from './support.js'
 
 const sha1 = (body: Buffer) => createHash('sha1').update(body).digest('hex')
 const profile = (id: string, handle: string) =>
-    ({ id, handle, name: handle, avatarType: '', avatarForegroundType: '', avatarForegroundColor: '', avatarBackgroundType: '', avatarBackgroundColor: '', bannerType: '', aboutMe: '', favorites: [] }) as unknown as ServiceUserProfile
+    ({
+        id,
+        handle,
+        name: handle,
+        avatarType: '',
+        avatarForegroundType: '',
+        avatarForegroundColor: '',
+        avatarBackgroundType: '',
+        avatarBackgroundColor: '',
+        bannerType: '',
+        aboutMe: '',
+        favorites: [],
+    }) as unknown as ServiceUserProfile
 
 const sample = await ingestSample()
 /** The sample catalog with one level that doesn't build. */
@@ -69,7 +81,13 @@ describe('admins replacing level data', () => {
             resources: new ResourceIndex(),
             sessions,
             results: { db, mode: 'log', log: () => undefined },
-            admin: { sessions, adminIds: new Set(['a'.repeat(64)]), maintenance: new Maintenance(() => []), reloadCatalog: async () => 0, log: (l) => logged.push(l) },
+            admin: {
+                sessions,
+                adminIds: new Set(['a'.repeat(64)]),
+                maintenance: new Maintenance(() => []),
+                reloadCatalog: async () => 0,
+                log: (l) => logged.push(l),
+            },
             levelOverrides: await loadLevelOverrides(db, read),
         })
         const server = app.listen(0)
@@ -88,7 +106,8 @@ describe('admins replacing level data', () => {
 
     const headers = (session?: string): Record<string, string> => (session ? { 'sonolus-session': session } : {})
     const request = (path: string, session?: string) => fetch(`${base()}${path}`, { headers: headers(session) })
-    const details = async (level: string, session = admin) => (await (await request(`/sonolus/levels/${level}`, session)).json()) as { item: LevelItem }
+    const details = async (level: string, session = admin) =>
+        (await (await request(`/sonolus/levels/${level}`, session)).json()) as { item: LevelItem }
     const submit = (level: string, values: string) =>
         fetch(`${base()}/sonolus/levels/${level}/submit`, {
             method: 'POST',
@@ -104,7 +123,16 @@ describe('admins replacing level data', () => {
         assert.deepEqual(hashes, [sha1(data as Buffer)])
         const form = new FormData()
         form.append('files', new Blob([new Uint8Array(data as Buffer)]), sha1(data as Buffer))
-        return [200, (await fetch(`${base()}/sonolus/levels/${level}/upload`, { method: 'POST', headers: { ...headers(admin), 'sonolus-upload-key': key }, body: form })).status]
+        return [
+            200,
+            (
+                await fetch(`${base()}/sonolus/levels/${level}/upload`, {
+                    method: 'POST',
+                    headers: { ...headers(admin), 'sonolus-upload-key': key },
+                    body: form,
+                })
+            ).status,
+        ]
     }
     const urlKey = (url: string | null | undefined) => url?.split('/').pop()
     /** Drive's level data, changed by `change`. */
@@ -120,7 +148,17 @@ describe('admins replacing level data', () => {
                 method: 'POST',
                 headers: { ...headers(player), 'content-type': 'application/json' },
                 body: JSON.stringify({
-                    replay: { name: 'local-1', version: 1, title: '', subtitle: '', author: '', tags: [], level, data: { hash: 'a'.repeat(40), url: '' }, configuration: { hash: 'b'.repeat(40), url: '' } },
+                    replay: {
+                        name: 'local-1',
+                        version: 1,
+                        title: '',
+                        subtitle: '',
+                        author: '',
+                        tags: [],
+                        level,
+                        data: { hash: 'a'.repeat(40), url: '' },
+                        configuration: { hash: 'b'.repeat(40), url: '' },
+                    },
                     values: 'type=replay',
                 }),
             })
@@ -134,7 +172,10 @@ describe('admins replacing level data', () => {
         const served = Buffer.from(await (await request(item.data.url!)).arrayBuffer())
         assert.deepEqual([sha1(served), item.data.hash], [sha1(data), sha1(data)], 'served as uploaded')
         assert.equal((await openBoard(db, chart.name))?.notesHash, chart.notesHash, 'the board stays open')
-        assert.match(logged.at(-1)!, new RegExp(`^admin#admin edited ${chart.name} \\(plain-song-\\w+\\): data Drive → ${sha1(data).slice(0, 8)}$`))
+        assert.match(
+            logged.at(-1)!,
+            new RegExp(`^admin#admin edited ${chart.name} \\(plain-song-\\w+\\): data Drive → ${sha1(data).slice(0, 8)}$`),
+        )
     })
 
     it('archives the board when the notes change, and takes plays on the new notes only', async () => {
@@ -150,7 +191,10 @@ describe('admins replacing level data', () => {
         const served = Buffer.from(await (await request(item.data.url!)).arrayBuffer())
         assert.equal(notesHash(JSON.parse(gunzipSync(served).toString('utf8')) as Level), notesHash(level))
         assert.equal(await openBoard(db, chart.name), undefined, 'no board until the first play')
-        assert.deepEqual((await boardsOf(db, chart.name)).map((b) => b.archived), [true])
+        assert.deepEqual(
+            (await boardsOf(db, chart.name)).map((b) => b.archived),
+            [true],
+        )
         assert.match(logged.at(-1)!, /data \w{8} → \w{8}; board archived$/)
 
         assert.equal(await submitPlay({ ...item, data: { hash: sha1(drive) } }), 400, "Drive's notes are no longer served")
@@ -167,7 +211,10 @@ describe('admins replacing level data', () => {
     })
 
     it('serves an unbuildable level once it has data, no longer listed as unbuildable', async () => {
-        const hidden = async () => ((await (await request('/sonolus/levels/list?type=problems&kind=unbuildable', admin)).json()) as { items: Tagged[] }).items.map((i) => i.name)
+        const hidden = async () =>
+            ((await (await request('/sonolus/levels/list?type=problems&kind=unbuildable', admin)).json()) as { items: Tagged[] }).items.map(
+                (i) => i.name,
+            )
         assert.equal((await request(`/sonolus/levels/${broken.name}`, player)).status, 404)
         assert.ok((await hidden()).includes(broken.name))
 

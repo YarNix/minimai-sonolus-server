@@ -32,7 +32,12 @@ export const writeDailyReport = async (deps: { db: Queryable; activity: Activity
         [at],
     )
     const [players] = await deps.db.query<{ n: string | number }>('select count(*) as n from players where first_seen >= $1', [at])
-    const detail = { accepted: Number(plays!.accepted), rejected: Number(plays!.rejected), newPlayers: Number(players!.n), ...deps.counters.take() }
+    const detail = {
+        accepted: Number(plays!.accepted),
+        rejected: Number(plays!.rejected),
+        newPlayers: Number(players!.n),
+        ...deps.counters.take(),
+    }
     const total = detail.accepted + detail.rejected
     await deps.activity.write({
         actor: 'server',
@@ -46,7 +51,12 @@ export const writeDailyReport = async (deps: { db: Queryable; activity: Activity
 const DAY = 24 * 60 * 60_000
 
 /** Writes the report at each midnight UTC. Returns a stop function. */
-export const scheduleDailyReport = (deps: { db: Queryable; activity: Activity; counters: Counters; onError?: (error: unknown) => void }) => {
+export const scheduleDailyReport = (deps: {
+    db: Queryable
+    activity: Activity
+    counters: Counters
+    onError?: (error: unknown) => void
+}) => {
     let since = new Date()
     let timer: NodeJS.Timeout
     const arm = () => {

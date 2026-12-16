@@ -13,7 +13,15 @@ export const ratingInputs = (bests: readonly Best[], levels: ReadonlyMap<string,
     bests.flatMap((b) => {
         const entry = levels.get(b.levelName)
         if (!entry || entry.song.type === 'utage' || entry.chart.internalLevelValue === undefined) return []
-        return [{ levelName: b.levelName, internalLevel: entry.chart.internalLevelValue, achievementUnits: b.achievementUnits, topGrade: b.topGrade, isNew: fresh.has(entry.song.version ?? '') }]
+        return [
+            {
+                levelName: b.levelName,
+                internalLevel: entry.chart.internalLevelValue,
+                achievementUnits: b.achievementUnits,
+                topGrade: b.topGrade,
+                isNew: fresh.has(entry.song.version ?? ''),
+            },
+        ]
     })
 
 export type RatingsDeps = {
@@ -45,7 +53,10 @@ export const createRatings = (deps: RatingsDeps) => {
         // Everyone rated now, or asked for, is written; only the ratings that changed are.
         const players = all ? (await deps.db.query<{ id: string }>('select id from players where rating > 0')).map((p) => p.id) : ids
         const who = new Set([...players, ...byPlayer.keys()])
-        await setRatings(deps.db, [...who].map((id) => ({ playerId: id, rating: playerRating(ratingInputs(byPlayer.get(id) ?? [], levels, fresh)).rating })))
+        await setRatings(
+            deps.db,
+            [...who].map((id) => ({ playerId: id, rating: playerRating(ratingInputs(byPlayer.get(id) ?? [], levels, fresh)).rating })),
+        )
     }
 
     const loop = async () => {
@@ -60,11 +71,15 @@ export const createRatings = (deps: RatingsDeps) => {
     return {
         /** Recomputes these players' stored ratings, or every player's without, after what runs now. */
         recompute: (playerIds?: readonly string[]) => {
-            pending = { all: (pending?.all ?? false) || playerIds === undefined, ids: new Set([...(pending?.ids ?? []), ...(playerIds ?? [])]) }
+            pending = {
+                all: (pending?.all ?? false) || playerIds === undefined,
+                ids: new Set([...(pending?.ids ?? []), ...(playerIds ?? [])]),
+            }
             running ??= loop()
         },
         /** Stores one player's rating, worked out elsewhere (a profile correcting it). */
-        store: (playerId: string, rating: number) => setRatings(deps.db, [{ playerId, rating }]).catch((error: unknown) => (deps.onError ?? console.error)(error)),
+        store: (playerId: string, rating: number) =>
+            setRatings(deps.db, [{ playerId, rating }]).catch((error: unknown) => (deps.onError ?? console.error)(error)),
         /** Resolves once nothing is waiting or running (for tests). */
         idle: async () => {
             // `loop()` sets `running` back to undefined when it finishes, which lint can't see.

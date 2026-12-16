@@ -23,12 +23,13 @@ export const download = async (url: string, path: string, fetchFn: typeof fetch 
 export type RefreshPaths = Pick<Config, 'songsJson' | 'zetarakuJson' | 'aliasesTsv' | 'driveRoot'>
 
 /** Downloads the metadata, walks the songs from `drive.root` and writes songs.json. Returns the build report. */
-export const refreshSongData = async (paths: RefreshPaths, drive: DriveTree, log: (line: string) => void = console.log): Promise<SongDbReport> => {
+export const refreshSongData = async (
+    paths: RefreshPaths,
+    drive: DriveTree,
+    log: (line: string) => void = console.log,
+): Promise<SongDbReport> => {
     if (paths.driveRoot === undefined) throw new Error('drive.root is required to build songs.json: the Drive folder of songs')
-    await Promise.all([
-        download(SOURCES.zetaraku, paths.zetarakuJson),
-        download(SOURCES.aliases, paths.aliasesTsv),
-    ])
+    await Promise.all([download(SOURCES.zetaraku, paths.zetarakuJson), download(SOURCES.aliases, paths.aliasesTsv)])
     log('downloaded zetaraku and alias data')
     const data = JSON.parse(await readFile(paths.zetarakuJson, 'utf8')) as ZetarakuData
     const folders = await listSongFolders(drive, paths.driveRoot)

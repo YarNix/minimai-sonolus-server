@@ -77,7 +77,8 @@ export type FileRouteDeps = {
 export const REDIRECT_CACHE_CONTROL = 'public, max-age=86400'
 
 /** Answers with a redirect to a file's copy in the bucket. */
-export const redirectTo = (res: Response, url: string) => void res.status(302).set({ Location: url, 'Cache-Control': REDIRECT_CACHE_CONTROL }).end()
+export const redirectTo = (res: Response, url: string) =>
+    void res.status(302).set({ Location: url, 'Cache-Control': REDIRECT_CACHE_CONTROL }).end()
 
 const DEFAULT_TYPES: Record<Kind, string> = {
     level_data: 'application/octet-stream',

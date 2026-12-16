@@ -81,12 +81,19 @@ export const knownSongs = async (db: Queryable): Promise<KnownSong[]> => {
          from songs s where s.zetaraku_id is not null
          order by s.updated_at desc`,
     )
-    return rows.map((r) => ({ songKey: r.song_key, folderId: r.folder_id, zetarakuId: r.zetaraku_id, title: r.title, addedAt: new Date(r.added_at).toISOString() }))
+    return rows.map((r) => ({
+        songKey: r.song_key,
+        folderId: r.folder_id,
+        zetarakuId: r.zetaraku_id,
+        title: r.title,
+        addedAt: new Date(r.added_at).toISOString(),
+    }))
 }
 
 /** How many recorded songs with levels have no identity, so ingest can't give them back their keys. */
 export const songsWithoutIdentity = async (db: Queryable): Promise<number> =>
-    (await db.query('select 1 from songs s where s.zetaraku_id is null and exists (select 1 from levels l where l.song_key = s.song_key)')).length
+    (await db.query('select 1 from songs s where s.zetaraku_id is null and exists (select 1 from levels l where l.song_key = s.song_key)'))
+        .length
 
 /**
  * Settles the boards of levels whose served notes may have changed. Never creates a board: the first play uploaded
@@ -124,7 +131,8 @@ export type BoardRow = { id: number; notesHash: string; scoreRules: string; arch
 
 /** A level's boards, oldest first. */
 /** The songs an admin hid. */
-export const hiddenSongs = async (db: Queryable) => new Set((await db.query<{ song_key: string }>('select song_key from songs where hidden')).map((r) => r.song_key))
+export const hiddenSongs = async (db: Queryable) =>
+    new Set((await db.query<{ song_key: string }>('select song_key from songs where hidden')).map((r) => r.song_key))
 
 /** Hides or shows a song (every level of it). False when the song has no row. */
 export const setSongHidden = async (db: Queryable, songKey: string, hidden: boolean) =>
@@ -132,10 +140,13 @@ export const setSongHidden = async (db: Queryable, songKey: string, hidden: bool
 
 export const boardsOf = async (db: Queryable, levelName: string): Promise<BoardRow[]> =>
     (
-        await db.query<{ id: string | number; notes_hash: string; score_rules: string; archived: boolean; archived_at: Date | string | null }>(
-            'select id, notes_hash, score_rules, archived, archived_at from leaderboards where level_name = $1 order by id',
-            [levelName],
-        )
+        await db.query<{
+            id: string | number
+            notes_hash: string
+            score_rules: string
+            archived: boolean
+            archived_at: Date | string | null
+        }>('select id, notes_hash, score_rules, archived, archived_at from leaderboards where level_name = $1 order by id', [levelName])
     ).map((r) => ({
         id: Number(r.id),
         notesHash: r.notes_hash,

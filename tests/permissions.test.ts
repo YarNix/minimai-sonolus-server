@@ -6,7 +6,9 @@ import { describe, it } from 'node:test'
 import { PERMISSIONS, can } from '../src/admin/permissions.js'
 
 const sourceFiles = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [],
+    )
 
 /** What moderators may do: moderation, reading the log's moderation and the status, and finding problem levels. */
 const MODERATOR: string[] = ['players.ban', 'replays.moderate', 'activity.moderation', 'status.read', 'songs.problem.search']

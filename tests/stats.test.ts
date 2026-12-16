@@ -5,17 +5,26 @@ import { statsLines } from '../src/scoring/stats.js'
 
 /** 100 notes: a DX maximum of 300. */
 const notes = { tap: 100, hold: 0, slide: 0, touch: 0, break: 0 }
-const best = (achievementUnits: number, topGrade: string, topDxScore: number) => ({ levelName: 'level', achievementUnits, topGrade, topDxScore, notes })
+const best = (achievementUnits: number, topGrade: string, topDxScore: number) => ({
+    levelName: 'level',
+    achievementUnits,
+    topGrade,
+    topDxScore,
+    notes,
+})
 
 describe('profile stats', () => {
     it('counts clears out of the levels served, then ranks, grades and DX stars, each "this or better"', () => {
-        const lines = statsLines([
-            best(1_005_000, 'AP_PLUS', 300), // SSS+, AP+, 5✧
-            best(1_000_000, 'FC', 288), // SSS, FC, 4✧ (96%)
-            best(985_000, 'FC_PLUS', 270), // S+, FC+, 2✧ (90%)
-            best(800_000, 'NONE', 100), // A: a clear, no stars
-            best(799_999, 'NONE', 0), // not a clear
-        ], 12)
+        const lines = statsLines(
+            [
+                best(1_005_000, 'AP_PLUS', 300), // SSS+, AP+, 5✧
+                best(1_000_000, 'FC', 288), // SSS, FC, 4✧ (96%)
+                best(985_000, 'FC_PLUS', 270), // S+, FC+, 2✧ (90%)
+                best(800_000, 'NONE', 100), // A: a clear, no stars
+                best(799_999, 'NONE', 0), // not a clear
+            ],
+            12,
+        )
         assert.deepEqual(lines, [
             '#LEVEL:#SEPARATOR_COLON:4 / 12',
             'SSS+ 1 | SSS 2 | SS+ 2 | SS 2 | S+ 3 | S 3',

@@ -61,7 +61,10 @@ describe('validatePlay: finishing the score', () => {
     })
     it('floors to four decimals as the engine shows it', () => {
         // One great on a tap: base 42 × 500 + 7 × 1,000 + 4 × 1,500 + 4 × 500 + 7 × 2,500 = 53,500, less 100.
-        assert.equal(ok(check(replayOf((n) => (n === 0 ? J.CRITICAL_GREAT! : J.CRITICAL_PERFECT!)))).achievementUnits, achievementOf(53_400, 53_500, 700, 700))
+        assert.equal(
+            ok(check(replayOf((n) => (n === 0 ? J.CRITICAL_GREAT! : J.CRITICAL_PERFECT!)))).achievementUnits,
+            achievementOf(53_400, 53_500, 700, 700),
+        )
     })
     it('accepts a failed play', () => assert.ok(ok(check(replayOf(all('GOOD')))).achievement < 80))
     it('takes the max combo from the stream, not the final one', () => {
@@ -76,7 +79,10 @@ describe('validatePlay: options', () => {
     it('rejects Strict Slide Judgment on a chart with break slides, and accepts it without', () => {
         assert.equal(reasonOf(check(perfect, options({ strict: 1 }))), 'strict-slide-with-break-slides')
         const plain = buildLevelData('&inote_5=(120){4}1-5[4:1],2-6[4:1],3b,E', 5)
-        const plainPlay = { entities: plain.entities.map((_, i) => ({ data: i ? [] : [{ name: 'replayVersion', value: 1 }] })), streams: [] } as unknown as ReplayData
+        const plainPlay = {
+            entities: plain.entities.map((_, i) => ({ data: i ? [] : [{ name: 'replayVersion', value: 1 }] })),
+            streams: [],
+        } as unknown as ReplayData
         const v = validatePlay(plain.entities, readReplay(plainPlay, options({ strict: 1 })))
         assert.notEqual(reasonOf(v), 'strict-slide-with-break-slides')
     })
@@ -106,13 +112,18 @@ describe('validatePlay: options', () => {
     it('needs the options it reads', () => {
         assert.throws(() => readReplay(perfect, { options: [1], optionNames: ['#SPEED'] }), ReplayError)
         const { options: values, optionNames } = options()
-        assert.throws(() => readReplay(perfect, { options: values.slice(1), optionNames: optionNames!.slice(1) }), ReplayError, 'without #SPEED')
+        assert.throws(
+            () => readReplay(perfect, { options: values.slice(1), optionNames: optionNames!.slice(1) }),
+            ReplayError,
+            'without #SPEED',
+        )
     })
 })
 
 describe('validatePlay: tampering', () => {
     const perfect = () => replayOf(all('CRITICAL_PERFECT'))
-    const stream = (replay: ReplayData, name: keyof typeof REPLAY_LAYOUT.scoreStreams) => replay.streams!.find((s) => s.id === REPLAY_LAYOUT.scoreStreams[name])!
+    const stream = (replay: ReplayData, name: keyof typeof REPLAY_LAYOUT.scoreStreams) =>
+        replay.streams!.find((s) => s.id === REPLAY_LAYOUT.scoreStreams[name])!
 
     it('catches a stream that does not match the judgments', () => {
         const r = replayOf(all('GOOD'))
@@ -150,7 +161,9 @@ describe('validatePlay: tampering', () => {
 // A real play, recorded on 2026-11-16 (fixtures/replays is out of git: it holds a real chart).
 const replays = join(FIXTURES, 'replays')
 const gz = (name: string) => readFile(join(replays, name)).then((b) => JSON.parse(gunzipSync(b).toString('utf8')) as unknown)
-const real = await Promise.all(['ymtwtm-master.level.gz', 'ymtwtm-master.replay.gz', 'ymtwtm-master.configuration.gz'].map(gz)).catch(() => undefined)
+const real = await Promise.all(['ymtwtm-master.level.gz', 'ymtwtm-master.replay.gz', 'ymtwtm-master.configuration.gz'].map(gz)).catch(
+    () => undefined,
+)
 
 describe('a real replay', { skip: real ? undefined : 'no fixtures/replays' }, () => {
     it('validates, its stream agreeing with its judgments, and finishes as the engine showed it', () => {
@@ -158,12 +171,30 @@ describe('a real replay', { skip: real ? undefined : 'no fixtures/replays' }, ()
         const v = ok(validatePlay(lvl.entities, readReplay(data, configuration)))
         assert.equal(v.achievementUnits, achievementOf(439_450, 455_000, 875, 1_000))
         assert.deepEqual([v.dxScore, v.maxCombo, v.grade, v.endedByChallenge], [1645, 206, 'NONE', false])
-        assert.deepEqual(v.judgments, { CRITICAL_PERFECT: 374, HIGH_PERFECT: 152, LOW_PERFECT: 78, CRITICAL_GREAT: 40, HIGH_GREAT: 17, LOW_GREAT: 6, GOOD: 7, MISS: 10, unscored: 0 })
+        assert.deepEqual(v.judgments, {
+            CRITICAL_PERFECT: 374,
+            HIGH_PERFECT: 152,
+            LOW_PERFECT: 78,
+            CRITICAL_GREAT: 40,
+            HIGH_GREAT: 17,
+            LOW_GREAT: 6,
+            GOOD: 7,
+            MISS: 10,
+            unscored: 0,
+        })
         // By kind: as many notes of each kind as the chart has, adding up to the totals.
         const kinds = Object.values(v.byKind)
-        for (const [name, total] of Object.entries(v.judgments)) assert.equal(kinds.reduce((n, k) => n + k[name as keyof typeof v.judgments], 0), total, name)
+        for (const [name, total] of Object.entries(v.judgments))
+            assert.equal(
+                kinds.reduce((n, k) => n + k[name as keyof typeof v.judgments], 0),
+                total,
+                name,
+            )
         const sum = (k: keyof typeof v.byKind) => Object.values(v.byKind[k]).reduce((n, c) => n + c, 0)
-        assert.deepEqual(Object.fromEntries(Object.keys(v.byKind).map((k) => [k, sum(k as keyof typeof v.byKind)])), countNotes(lvl.entities))
+        assert.deepEqual(
+            Object.fromEntries(Object.keys(v.byKind).map((k) => [k, sum(k as keyof typeof v.byKind)])),
+            countNotes(lvl.entities),
+        )
         // Sonolus's own result counts differently (combo 89, four judgments): not used.
         assert.equal(data.result.combo, 89)
     })

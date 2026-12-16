@@ -75,7 +75,14 @@ export type StatusReport = {
         lastMigration?: string
         error?: string
     }
-    bucket?: { ok: boolean; writable?: boolean; bytes: number; limitBytes: number; byKind: { kind: string; files: number; bytes: number }[]; error?: string }
+    bucket?: {
+        ok: boolean
+        writable?: boolean
+        bytes: number
+        limitBytes: number
+        byKind: { kind: string; files: number; bytes: number }[]
+        error?: string
+    }
     disks: { label: string; freeBytes: number; totalBytes: number }[]
 }
 
@@ -106,7 +113,9 @@ const databaseReport = async (db: Queryable, limitBytes: number): Promise<NonNul
             `select c.relname, c.reltuples as n from pg_class c join pg_namespace s on s.oid = c.relnamespace
               where s.nspname = 'public' and c.relname in ('replays', 'players', 'resources')`,
         )
-        const [last] = await db.query<{ version: string; name: string }>('select version, name from supabase_migrations.schema_migrations order by version desc limit 1')
+        const [last] = await db.query<{ version: string; name: string }>(
+            'select version, name from supabase_migrations.schema_migrations order by version desc limit 1',
+        )
         return {
             ok: true,
             latencyMs: Math.round(times.reduce((a, b) => a + b, 0) / times.length),
@@ -159,9 +168,19 @@ export const createStatus = (deps: StatusDeps) => {
                       )
                   ).map((r) => ({ kind: r.kind, files: Number(r.files), bytes: Number(r.bytes) }))
                 : []
-            const [known] = db ? await db.query<{ resc_object: string }>('select resc_object from resources where resc_object is not null order by key limit 1') : []
+            const [known] = db
+                ? await db.query<{ resc_object: string }>(
+                      'select resc_object from resources where resc_object is not null order by key limit 1',
+                  )
+                : []
             const ok = known ? await head(`${deps.bucket.publicUrl.replace(/\/$/, '')}/${known.resc_object}`) : true
-            return { ok: ok && writable !== false, ...(writable === undefined ? {} : { writable }), bytes: byKind.reduce((n, k) => n + k.bytes, 0), limitBytes, byKind }
+            return {
+                ok: ok && writable !== false,
+                ...(writable === undefined ? {} : { writable }),
+                bytes: byKind.reduce((n, k) => n + k.bytes, 0),
+                limitBytes,
+                byKind,
+            }
         } catch (error) {
             return { ok: false, bytes: 0, limitBytes, byKind: [], error: message(error) }
         }
@@ -197,9 +216,15 @@ export const createStatus = (deps: StatusDeps) => {
         }
         if (database && !database.ok) flag('down', `Database failing: ${database.error}`)
         if (database?.ok && database.latencyMs > SLOW_MS) flag('warning', `Database slow: ${database.latencyMs} ms`)
-        if (database?.ok && database.sizeBytes > NEAR_LIMIT * database.limitBytes) flag('warning', `Database at ${percent(database.sizeBytes, database.limitBytes)} of its limit`)
-        if (bucket && !bucket.ok) flag('down', `Bucket failing${bucket.error ? `: ${bucket.error}` : bucket.writable === false ? ': not writable' : ': a file did not answer'}`)
-        if (bucket && bucket.bytes > NEAR_LIMIT * bucket.limitBytes) flag('warning', `Bucket at ${percent(bucket.bytes, bucket.limitBytes)} of its limit`)
+        if (database?.ok && database.sizeBytes > NEAR_LIMIT * database.limitBytes)
+            flag('warning', `Database at ${percent(database.sizeBytes, database.limitBytes)} of its limit`)
+        if (bucket && !bucket.ok)
+            flag(
+                'down',
+                `Bucket failing${bucket.error ? `: ${bucket.error}` : bucket.writable === false ? ': not writable' : ': a file did not answer'}`,
+            )
+        if (bucket && bucket.bytes > NEAR_LIMIT * bucket.limitBytes)
+            flag('warning', `Bucket at ${percent(bucket.bytes, bucket.limitBytes)} of its limit`)
         if (checks.drive === false) flag('warning', 'Drive not answering')
         if (ffmpeg === false) flag('warning', 'ffmpeg not found')
         for (const d of disks) if (d.freeBytes < LOW_DISK * d.totalBytes) flag('warning', `Disk ${d.label} low: ${size(d.freeBytes)} free`)
@@ -214,7 +239,15 @@ export const createStatus = (deps: StatusDeps) => {
                 rssBytes: memory.rss,
                 heapBytes: memory.heapUsed,
                 catalog: deps.catalog(),
-                ...(m ? { maintenance: { running: m.running, ...(m.finishedAt ? { lastRun: m.finishedAt, lastOk: m.ok === true } : {}), ...(m.nextRun ? { nextRun: m.nextRun } : {}) } } : {}),
+                ...(m
+                    ? {
+                          maintenance: {
+                              running: m.running,
+                              ...(m.finishedAt ? { lastRun: m.finishedAt, lastOk: m.ok === true } : {}),
+                              ...(m.nextRun ? { nextRun: m.nextRun } : {}),
+                          },
+                      }
+                    : {}),
                 ...(sessions === undefined ? {} : { sessions }),
                 ...(ffmpeg === undefined ? {} : { ffmpeg }),
                 ...(checks.drive === undefined ? {} : { drive: checks.drive }),
@@ -251,7 +284,11 @@ export const createStatus = (deps: StatusDeps) => {
 export type Status = ReturnType<typeof createStatus>
 
 const size = (bytes: number) =>
-    bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`
+    bytes >= 1024 ** 3
+        ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
+        : bytes >= 1024 ** 2
+          ? `${(bytes / 1024 ** 2).toFixed(1)} MB`
+          : `${Math.round(bytes / 1024)} KB`
 const percent = (part: number, whole: number) => `${Math.round((100 * part) / whole)}%`
 const duration = (seconds: number) => {
     const d = Math.floor(seconds / 86400)
@@ -269,7 +306,11 @@ export const statusLines = (r: StatusReport): string[] => {
         '#SERVER',
         `Version ${s.version}, up ${duration(s.uptimeSeconds)}, Node ${s.node}, memory ${size(s.rssBytes)} (heap ${size(s.heapBytes)})`,
         `Catalog: ${c.songs} songs, ${c.levels} levels (${c.unbuildable} unbuildable, ${c.hidden} hidden songs)`,
-        ...(m ? [`Maintenance: ${m.running ? 'running' : m.lastRun ? `last ${m.lastOk ? 'finished' : 'FAILED'} ${m.lastRun}` : 'not run since start'}${m.nextRun ? `, next ${m.nextRun}` : ''}`] : []),
+        ...(m
+            ? [
+                  `Maintenance: ${m.running ? 'running' : m.lastRun ? `last ${m.lastOk ? 'finished' : 'FAILED'} ${m.lastRun}` : 'not run since start'}${m.nextRun ? `, next ${m.nextRun}` : ''}`,
+              ]
+            : []),
         ...(s.sessions === undefined ? [] : [`Sessions: ${s.sessions} active`]),
         ...(s.ffmpeg === undefined ? [] : [`ffmpeg: ${s.ffmpeg ? 'found' : 'NOT FOUND'}`]),
         ...(s.drive === undefined ? [] : [`Drive: ${s.drive ? 'answering' : 'NOT ANSWERING'}`]),
@@ -279,8 +320,16 @@ export const statusLines = (r: StatusReport): string[] => {
                   r.database.ok
                       ? `Database: OK, ${r.database.latencyMs} ms; ${size(r.database.sizeBytes)} of ${size(r.database.limitBytes)} (${percent(r.database.sizeBytes, r.database.limitBytes)})`
                       : `Database: FAILING (${r.database.error})`,
-                  ...(r.database.largest.length ? [`Largest: ${r.database.largest.map((t) => `${t.table} ${size(t.bytes)}`).join(', ')}`] : []),
-                  ...(Object.keys(r.database.rows).length ? [`Rows (estimated): ${Object.entries(r.database.rows).map(([t, n]) => `${t} ${n}`).join(', ')}`] : []),
+                  ...(r.database.largest.length
+                      ? [`Largest: ${r.database.largest.map((t) => `${t.table} ${size(t.bytes)}`).join(', ')}`]
+                      : []),
+                  ...(Object.keys(r.database.rows).length
+                      ? [
+                            `Rows (estimated): ${Object.entries(r.database.rows)
+                                .map(([t, n]) => `${t} ${n}`)
+                                .join(', ')}`,
+                        ]
+                      : []),
                   ...(r.database.lastMigration ? [`Last migration: ${r.database.lastMigration}`] : []),
               ]
             : []),
