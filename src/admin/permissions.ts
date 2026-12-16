@@ -30,6 +30,10 @@ export const PERMISSIONS = {
 
 export type Permission = keyof typeof PERMISSIONS
 
+/** The roles a player holds: their own, and `admin` when `admin.userIds` names them. The one place that merges. */
+export const rolesOf = (user: { id: string; roles: readonly Role[] }, adminIds: ReadonlySet<string>): readonly Role[] =>
+    adminIds.has(user.id) ? [...user.roles, 'admin'] : user.roles
+
 /** Whether a player holding these roles may do this: any one of their roles is enough. */
 export const can = (roles: readonly Role[], permission: Permission) =>
     roles.some((role) => (PERMISSIONS[permission] as readonly Role[]).includes(role))

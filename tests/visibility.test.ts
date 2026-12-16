@@ -54,12 +54,15 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
     let player: string
     let moderator: string
     const logged: string[] = []
+    /** Session lookups, counted: each request should resolve its session once. */
+    let lookups = 0
 
     before(async () => {
         db = await openDatabase('pglite:memory')
         await migrate(db)
         await recordLevels(db, catalog)
-        const sessions = new DbSessions(db)
+        const stored = new DbSessions(db)
+        const sessions = { create: stored.create.bind(stored), user: (session: string | undefined) => (lookups++, stored.user(session)) }
         admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
         player = (await sessions.create(profile('b'.repeat(64), 'player'))).session
         moderator = (await sessions.create(profile('c'.repeat(64), 'moderator'))).session
@@ -191,6 +194,19 @@ describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
         const played = await json<Details>(`/sonolus/levels/${differing.name}`, player)
         assert.equal(played.description.includes('Notes diff'), false)
         assert.deepEqual(tagsOf(played.item), [])
+    })
+    it("looks each request's session up once", async () => {
+        for (const path of [
+            `/sonolus/levels/${broken.name}`,
+            `/sonolus/levels/${differing.name}`,
+            '/sonolus/levels/list?type=problems',
+            `/sonolus/playlists/${other.songKey}`,
+            '/sonolus/info',
+        ]) {
+            lookups = 0
+            assert.equal(await status(path, admin), 200, path)
+            assert.equal(lookups, 1, path)
+        }
     })
     it('refuses hide and show to anyone but an admin', async () => {
         const level = plain.charts[0]!.name

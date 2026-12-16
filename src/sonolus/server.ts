@@ -42,7 +42,8 @@ import {
     withheldTags,
 } from '../admin/sonolus.js'
 import type { MaintenanceJob } from '../admin/maintenance.js'
-import { type Permission, type Role, can } from '../admin/permissions.js'
+import { type Permission, can, rolesOf } from '../admin/permissions.js'
+import { oncePerRequest, sessionsPerRequest } from './requestSessions.js'
 import type { SessionStore, SessionUser } from '../admin/sessions.js'
 import type { Database } from '../db/database.js'
 import { setSongHidden } from '../db/levels.js'
@@ -353,14 +354,14 @@ export const createApp = (deps: AppDeps) => {
     const find = (query: Query) => runQuery(view.entries, query, view.texts, seed())
     const songsOf = (matched: Entry[]) => [...new Set(matched.map((e) => e.song))]
 
-    const admin = deps.admin
-    const sessions = deps.sessions ?? admin?.sessions
-    /** The roles a player holds here: theirs, and `admin` when `admin.userIds` names them. */
-    const rolesOf = (user: SessionUser): readonly Role[] => (admin?.adminIds.has(user.id) ? [...user.roles, 'admin'] : user.roles)
+    // Both answer `user` once per session within a request (see requestSessions.ts).
+    const admin = deps.admin && { ...deps.admin, sessions: oncePerRequest(deps.admin.sessions) }
+    const sessions = deps.sessions ? oncePerRequest(deps.sessions) : admin?.sessions
+    const adminIds: ReadonlySet<string> = admin?.adminIds ?? new Set()
     /** Writes an action to the activity log (nothing without one). */
     const record = (e: ActivityEvent) => void deps.activity?.write(e)
     /** Whether a signed-in player may do this; nobody signed out may. */
-    const may = (user: SessionUser | undefined, permission: Permission) => !!user && can(rolesOf(user), permission)
+    const may = (user: SessionUser | undefined, permission: Permission) => !!user && can(rolesOf(user, adminIds), permission)
     const db = deps.results?.db
     /** The signed-in player's bests, for the tag in front of each level they have played (none signed out). */
     const bestsFor = async (session: string | undefined): Promise<Bests | undefined> => {
@@ -1000,6 +1001,7 @@ export const createApp = (deps: AppDeps) => {
     }
 
     const app = express()
+    app.use(sessionsPerRequest)
     const onErrorResponse = deps.onErrorResponse
     if (onErrorResponse)
         app.use((req, res, next) => {

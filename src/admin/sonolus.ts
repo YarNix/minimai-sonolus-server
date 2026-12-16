@@ -8,7 +8,7 @@ import { NOTES_DIFF, UNBUILDABLE } from '../sonolus/localization.js'
 import { type CatalogDiff, type Guard, describeCatalogDiff } from './catalogUpdate.js'
 import { editForm } from './edit.js'
 import type { Maintenance, MaintenanceStatus } from './maintenance.js'
-import { type Permission, type Role, can } from './permissions.js'
+import { type Permission, can, rolesOf } from './permissions.js'
 import type { SessionStore } from './sessions.js'
 
 /** The catalog update's state for the server post: the staged build, the applied catalogs to roll back to. */
@@ -168,8 +168,7 @@ export const withheldTags = (w: Withheld & { notesDiff?: boolean }): DatabaseTag
 export const allowed = async (deps: SonolusAdminDeps, session: string | undefined, permission: Permission) => {
     const user = await deps.sessions.user(session)
     if (!user) return undefined
-    const roles: readonly Role[] = deps.adminIds.has(user.id) ? [...user.roles, 'admin'] : user.roles
-    return can(roles, permission) ? user : undefined
+    return can(rolesOf(user, deps.adminIds), permission) ? user : undefined
 }
 
 export const describeMaintenance = (s: MaintenanceStatus) =>

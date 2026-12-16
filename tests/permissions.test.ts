@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { PERMISSIONS, can } from '../src/admin/permissions.js'
+import { PERMISSIONS, can, rolesOf } from '../src/admin/permissions.js'
 
 const sourceFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -14,6 +14,11 @@ const sourceFiles = (dir: string): string[] =>
 const MODERATOR: string[] = ['players.ban', 'replays.moderate', 'activity.moderation', 'status.read', 'songs.problem.search']
 
 describe('permissions', () => {
+    it('counts a player named in admin.userIds as admin, on top of their own roles', () => {
+        const ids = new Set(['a'.repeat(64)])
+        assert.deepEqual(rolesOf({ id: 'a'.repeat(64), roles: ['moderator'] }, ids), ['moderator', 'admin'])
+        assert.deepEqual(rolesOf({ id: 'b'.repeat(64), roles: ['moderator'] }, ids), ['moderator'])
+    })
     it('gives admins every permission so far, moderators only moderation, and nobody else any', () => {
         for (const permission of Object.keys(PERMISSIONS) as (keyof typeof PERMISSIONS)[]) {
             assert.equal(can(['admin'], permission), true, permission)
