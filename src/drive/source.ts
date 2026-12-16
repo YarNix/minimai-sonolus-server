@@ -150,7 +150,7 @@ export class HttpDriveSource implements DriveSource, DriveTree {
     private async get(url: string, what: string) {
         let response: Response
         try {
-            response = await this.fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; sonolus-catalog-server)' } })
+            response = await this.fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; minimai-sonolus-server)' } })
         } catch (error) {
             throw new DriveError(`${what}: ${error instanceof Error ? error.message : String(error)}`, true)
         }

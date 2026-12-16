@@ -1,7 +1,8 @@
 {
-  "name": "sonolus-catalog-server",
+  "name": "minimai-sonolus-server",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -14,7 +15,8 @@
     "pack:build": "tsx tools/build-pack.ts",
     "web:build": "tsx tools/build-web.ts",
     "songs:build": "tsx tools/build-songs.ts",
-    "ingest": "tsx src/ingest/cli.ts"
+    "ingest": "tsx src/ingest/cli.ts --all",
+    "dev:ingest": "tsx src/ingest/cli.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1171.0",
