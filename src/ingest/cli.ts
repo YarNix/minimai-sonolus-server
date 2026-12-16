@@ -1,10 +1,15 @@
 import { createDrive, createStore, loadConfig } from '../config.js'
 import { openConfiguredDatabase } from '../db/index.js'
+import { serverRunning } from './live.js'
 import { runIngest } from './run.js'
 
 const main = async () => {
     const args = new Set(process.argv.slice(2))
     const config = loadConfig()
+    if (!args.has('--force') && (await serverRunning(config))) {
+        console.error(`a server is running on :${config.port}; use the #SERVER post's Run update, or --force`)
+        process.exit(1)
+    }
     const db = await openConfiguredDatabase(config)
     const { report } = await runIngest(
         config,

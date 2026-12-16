@@ -43,7 +43,7 @@ This packs Minimai's skins, effects and particles from the engine checkout into 
     npm run songs:build          # data/songs.json from the folder of songs, with song metadata and aliases
     npm run ingest               # every song: downloads the charts, builds level data, writes data/catalog.json
 
-`songs:build` pairs each song folder with its song in the community song data and prints the folders it could not pair; fix those with a rule in `src/songdb/names.ts` or an entry in `FOLDER_OVERRIDES` (`src/songdb/match.ts`). Once the server runs, it updates the catalog itself (see [Maintenance](#maintenance)).
+`songs:build` pairs each song folder with its song in the community song data and prints the folders it could not pair; fix those with a rule in `src/songdb/names.ts` or an entry in `FOLDER_OVERRIDES` (`src/songdb/match.ts`). Once the server runs, it updates the catalog itself (see [Maintenance](#maintenance)). `npm run ingest` refuses while a server answers on `port`; update a running one from the #SERVER post.
 
 ### Start it
 
