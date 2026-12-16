@@ -51,7 +51,7 @@ describe('roles given in the database', () => {
 
     const request = (path: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
         fetch(`${base()}${path}`, { ...init, headers: { 'sonolus-session': player, ...init.headers } })
-    const hasHidden = async () => ((await (await request('/sonolus/levels/info')).json()) as { searches: { type: string }[] }).searches.some((s) => s.type === 'hidden')
+    const hasHidden = async () => ((await (await request('/sonolus/levels/info')).json()) as { searches: { type: string }[] }).searches.some((s) => s.type === 'problems')
     const hasAdminButton = async () => ((await (await request('/sonolus/info')).json()) as { buttons: { type: string; itemName?: string }[] }).buttons.some((b) => b.itemName === 'maintenance')
     const level = sample.catalog.songs[0]!.charts[0]!.name
     const hide = async () =>
@@ -69,15 +69,15 @@ describe('roles given in the database', () => {
         assert.equal(await hasHidden(), false)
         assert.equal(await hasAdminButton(), false)
         await setRoles(['admin'])
-        assert.equal(await hasHidden(), true, 'admin: the Hidden search')
+        assert.equal(await hasHidden(), true, 'admin: the #MISCELLANEOUS search')
         assert.equal(await hasAdminButton(), true, 'admin: the admin button')
         assert.deepEqual(await levelActions(), ['hide', 'edit', 'reingest'], 'admin: the level actions')
         await setRoles([])
         assert.equal(await hasHidden(), false, 'taken away just as fast')
     })
-    it('gives a moderator none of the admin screens', async () => {
+    it('gives a moderator none of the admin screens, only the #MISCELLANEOUS search', async () => {
         await setRoles(['moderator'])
-        assert.equal(await hasHidden(), false)
+        assert.equal(await hasHidden(), true, 'the #MISCELLANEOUS search, to look only')
         assert.equal(await hasAdminButton(), false)
         assert.equal(await hide(), 404)
         assert.deepEqual(await levelActions(), [])

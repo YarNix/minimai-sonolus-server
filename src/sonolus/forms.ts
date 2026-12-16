@@ -8,6 +8,8 @@ import {
     DEFAULT_QUERY,
     LEVEL_MAX,
     LEVEL_MIN,
+    PROBLEMS,
+    type Problem,
     type Query,
     REGION_FILTERS,
     type RegionFilter,
@@ -18,7 +20,7 @@ import {
     toEntries,
 } from '../catalog/search.js'
 import { REPLAY_SORTS, type ReplaySort } from '../db/results.js'
-import { BPM_FROM, BPM_TO, DX_SCORE_HIGH, DX_SCORE_LOW, REGION_NAMES, UTAGE_TYPE, categoryName, inRegion, notInRegion } from './localization.js'
+import { BPM_FROM, BPM_TO, DX_SCORE_HIGH, DX_SCORE_LOW, NOTES_DIFF, REGION_NAMES, UNBUILDABLE, UTAGE_TYPE, categoryName, inRegion, notInRegion } from './localization.js'
 import { localized, withNote } from './text.js'
 
 // Texts are Sonolus keys where Sonolus has one, so the app shows them in the player's language
@@ -149,7 +151,23 @@ export const createSearches = (catalog: Catalog) => {
             requireConfirmation: false,
             options: {},
         },
-        /** Admins only: hidden songs' levels and the levels that don't build, which no other list shows. */
+        /**
+         * Levels, for admins and moderators: those of hidden songs, those that don't build, those whose note counts
+         * differ from the official ones; nothing chosen is every kind.
+         */
+        problems: {
+            title: '#MISCELLANEOUS',
+            icon: 'warning',
+            requireConfirmation: false,
+            options: {
+                kind: multi('#TYPE', [
+                    { name: 'hidden', title: '#HIDDEN' },
+                    { name: 'unbuildable', title: UNBUILDABLE },
+                    { name: 'notesDiff', title: NOTES_DIFF },
+                ]),
+            },
+        },
+        /** Playlists, for admins and moderators: hidden songs and songs with a level that doesn't build. */
         hidden: {
             title: { en: 'Hidden', ja: '非表示' },
             icon: 'hide',
@@ -216,6 +234,12 @@ const chosen = (value: unknown) =>
 
 const number = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
 const string = (value: unknown) => (typeof value === 'string' ? value : '')
+
+/** The kinds chosen in the #MISCELLANEOUS search; every kind when none is. */
+export const toProblems = (options: unknown): Problem[] => {
+    const kinds = chosen((options as { kind?: unknown } | undefined)?.kind).filter((k): k is Problem => (PROBLEMS as readonly string[]).includes(k))
+    return kinds.length ? kinds : [...PROBLEMS]
+}
 
 /** Reads the parsed options of the search form, or the quick search's keywords. */
 export const toQuery = (search: { type: string; options: unknown }): Query => {

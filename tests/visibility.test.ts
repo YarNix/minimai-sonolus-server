@@ -25,16 +25,22 @@ const plain = catalog.songs.find((s) => s.songKey.startsWith('plain-song'))!
 const other = catalog.songs.find((s) => s.songKey.startsWith('ogu'))!
 const broken = other.charts.at(-1)!
 broken.unbuildable = 'unknown archetype'
+/** A served level whose note counts differ from the official ones. */
+const differing = plain.charts[1]!
+differing.notesDiff = { tap: -1, break: 2 }
 
 type Tagged = { name: string; tags: { title: string }[] }
-type List = { pageCount: number; items: Tagged[]; searches: { type: string }[] }
+type Form = { type: string; title: string; options: { query: string; type: string; values?: { name: string }[] }[] }
+type List = { pageCount: number; items: Tagged[]; searches: Form[] }
+type Details = { item: Tagged; description: string; actions: { type: string }[] }
 
-describe('hiding songs, and the Hidden search', () => {
+describe('hiding songs, the #MISCELLANEOUS and Hidden searches', () => {
     let db: Awaited<ReturnType<typeof openDatabase>>
     let base: () => string
     let close: () => void
     let admin: string
     let player: string
+    let moderator: string
     const logged: string[] = []
 
     before(async () => {
@@ -44,6 +50,8 @@ describe('hiding songs, and the Hidden search', () => {
         const sessions = new DbSessions(db)
         admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
         player = (await sessions.create(profile('b'.repeat(64), 'player'))).session
+        moderator = (await sessions.create(profile('c'.repeat(64), 'moderator'))).session
+        await db.query('update players set roles = $1 where id = $2', [['moderator'], 'c'.repeat(64)])
         const { app } = createApp({
             config: { address: 'http://localhost', packDir: await copyPack() },
             catalog,
@@ -70,7 +78,9 @@ describe('hiding songs, and the Hidden search', () => {
             body: JSON.stringify({ values: `type=${type}` }),
         }).then((r) => r.status)
     const names = (list: { items: Tagged[] }) => list.items.map((i) => i.name)
-    const tagsOf = (item: Tagged) => item.tags.map((t) => t.title).filter((t) => /Hidden|Unbuildable/.test(t))
+    const tagsOf = (item: Tagged) => item.tags.map((t) => t.title).filter((t) => /Hidden|Unbuildable|Notes Diff/.test(t))
+    /** The levels the #MISCELLANEOUS search lists for these kinds (none: every kind). */
+    const problems = (kinds: string[], session?: string) => json<List>(`/sonolus/levels/list?type=problems${kinds.length ? `&kind=${kinds.join(',')}` : ''}`, session)
     const allLevels = async (session?: string) => {
         const first = (await json<List>('/sonolus/levels/list?type=search&sort=title', session))
         const rest = await Promise.all(
@@ -91,23 +101,51 @@ describe('hiding songs, and the Hidden search', () => {
             })
         ).status
 
-    it('shows the Hidden search to admins only, for levels and playlists', async () => {
-        for (const type of ['levels', 'playlists']) {
-            assert.ok((await json<List>(`/sonolus/${type}/info`, admin)).searches.some((s) => s.type === 'hidden'), type)
-            assert.equal((await json<List>(`/sonolus/${type}/info`, player)).searches.some((s) => s.type === 'hidden'), false, type)
-            assert.equal((await json<List>(`/sonolus/${type}/info`)).searches.some((s) => s.type === 'hidden'), false, type)
+    it("shows the levels' #MISCELLANEOUS search and the playlists' Hidden search to admins and moderators only", async () => {
+        for (const session of [admin, moderator]) {
+            const levelForms = (await json<List>('/sonolus/levels/info', session)).searches
+            const misc = levelForms.find((s) => s.type === 'problems')!
+            assert.equal(misc.title, '#MISCELLANEOUS')
+            assert.deepEqual(misc.options.map((o) => [o.query, o.type, o.values?.map((v) => v.name)]), [['kind', 'multi', ['hidden', 'unbuildable', 'notesDiff']]])
+            assert.equal(levelForms.some((s) => s.type === 'hidden'), false, 'levels: no separate Hidden search')
+            assert.ok((await json<List>('/sonolus/playlists/info', session)).searches.some((s) => s.type === 'hidden'))
+        }
+        for (const session of [player, undefined]) {
+            assert.equal((await json<List>('/sonolus/levels/info', session)).searches.some((s) => s.type === 'problems'), false)
+            assert.equal((await json<List>('/sonolus/playlists/info', session)).searches.some((s) => s.type === 'hidden'), false)
         }
     })
-    it('lists unbuildable levels in it, tagged, and nothing for anyone else asking by hand', async () => {
-        const levels = (await json<List>('/sonolus/levels/list?type=hidden', admin))
-        assert.deepEqual(names(levels), [broken.name])
-        assert.deepEqual(tagsOf(levels.items[0]!), ['Unbuildable'])
-        const playlists = (await json<List>('/sonolus/playlists/list?type=hidden', admin))
-        assert.deepEqual(names(playlists), [other.songKey])
-        assert.deepEqual((await json<List>('/sonolus/levels/list?type=hidden', player)).items, [])
-        assert.deepEqual((await json<List>('/sonolus/playlists/list?type=hidden')).items, [])
-        assert.equal((await status(`/sonolus/levels/${broken.name}`, player)), 404, 'not served')
-        assert.equal((await status(`/sonolus/levels/${broken.name}`, admin)), 200, 'opens for an admin')
+    it('lists the levels with each problem, tagged, and nothing for anyone else asking by hand', async () => {
+        assert.deepEqual(names(await problems([], admin)).sort(), [broken.name, differing.name].sort(), 'no kind chosen: every kind')
+        const unbuildable = await problems(['unbuildable'], admin)
+        assert.deepEqual(names(unbuildable), [broken.name])
+        assert.deepEqual(tagsOf(unbuildable.items[0]!), ['Unbuildable'])
+        const differs = await problems(['notesDiff'], moderator)
+        assert.deepEqual(names(differs), [differing.name])
+        assert.deepEqual(tagsOf(differs.items[0]!), ['Notes Diff'])
+        assert.deepEqual(names(await problems(['hidden'], admin)), [])
+        assert.deepEqual(names(await problems(['unbuildable', 'notesDiff'], admin)).sort(), [broken.name, differing.name].sort())
+        assert.deepEqual((await problems([], player)).items, [])
+        assert.deepEqual((await problems([])).items, [])
+        assert.deepEqual(names(await json<List>('/sonolus/playlists/list?type=hidden', moderator)), [other.songKey])
+        assert.deepEqual((await json<List>('/sonolus/playlists/list?type=hidden', player)).items, [])
+        assert.equal(await status(`/sonolus/levels/${broken.name}`, player), 404, 'not served')
+        assert.equal(await status(`/sonolus/levels/${broken.name}`, admin), 200, 'opens for an admin')
+        assert.equal(await status(`/sonolus/levels/${broken.name}`, moderator), 200, 'and a moderator')
+        assert.equal(await status(`/sonolus/playlists/${other.songKey}`, moderator), 200)
+    })
+    it('tells admins and moderators why a level is listed, and only them; a moderator gets no actions for it', async () => {
+        const unbuildable = await json<Details>(`/sonolus/levels/${broken.name}`, moderator)
+        assert.ok(unbuildable.description.split('\n').includes('Unbuildable: unknown archetype'), unbuildable.description)
+        assert.deepEqual(unbuildable.actions, [])
+        for (const session of [admin, moderator]) {
+            const differs = await json<Details>(`/sonolus/levels/${differing.name}`, session)
+            assert.ok(differs.description.split('\n').includes('Notes diff: tap -1, break +2'), differs.description)
+            assert.deepEqual(tagsOf(differs.item), ['Notes Diff'])
+        }
+        const played = await json<Details>(`/sonolus/levels/${differing.name}`, player)
+        assert.equal(played.description.includes('Notes diff'), false)
+        assert.deepEqual(tagsOf(played.item), [])
     })
     it('refuses hide and show to anyone but an admin', async () => {
         const level = plain.charts[0]!.name
@@ -134,8 +172,8 @@ describe('hiding songs, and the Hidden search', () => {
         assert.equal((await status(`/sonolus/playlists/${plain.songKey}`, player)), 404)
         assert.equal(await submitPlay(item, player), 400, 'a play is refused')
 
-        const hiddenLevels = (await json<List>('/sonolus/levels/list?type=hidden', admin))
-        assert.deepEqual(names(hiddenLevels).sort(), [...plain.charts.map((c) => c.name), broken.name].sort())
+        const hiddenLevels = await problems(['hidden'], admin)
+        assert.deepEqual(names(hiddenLevels).sort(), plain.charts.map((c) => c.name).sort())
         const tagged = hiddenLevels.items.find((i) => i.name === level)!
         assert.deepEqual(tagsOf(tagged), ['Hidden'])
         const details = (await json<{ actions: { type: string }[] }>(`/sonolus/levels/${level}`, admin))
@@ -150,7 +188,7 @@ describe('hiding songs, and the Hidden search', () => {
         assert.ok((await allLevels(player)).includes(level))
         assert.equal((await status(`/sonolus/levels/${level}`, player)), 200)
         assert.equal(await submitPlay(item, player), 200, 'plays are taken again')
-        assert.deepEqual(names((await json<List>('/sonolus/levels/list?type=hidden', admin))), [broken.name])
+        assert.deepEqual(names(await problems(['hidden'], admin)), [])
         assert.equal((await hiddenSongs(db)).size, 0)
     })
 })

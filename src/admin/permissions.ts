@@ -4,8 +4,10 @@
 export type Role = 'admin' | 'moderator'
 
 export const PERMISSIONS = {
-    /** Song and level edits, hiding songs, the Hidden search. */
+    /** Song and level edits, hiding songs. */
     'songs.edit': ['admin'],
+    /** The levels' #MISCELLANEOUS search (hidden, unbuildable, notes diff), the playlists' Hidden search, and opening what they list. */
+    'songs.problem.search': ['admin', 'moderator'],
     /** The maintenance post: its status, running maintenance, reloading the catalog. */
     catalog: ['admin'],
     /** Banning and unbanning players; seeing banned players (the Banned section and search, their profiles). */

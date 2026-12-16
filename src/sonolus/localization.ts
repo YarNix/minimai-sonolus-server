@@ -70,6 +70,9 @@ export const REMOVE_RECORD: Localized = { en: 'Remove Record', ja: '記録を削
 
 /** The utage chart type: 宴 for Japanese players. */
 export const UTAGE_TYPE: Localized = { en: 'Utage', ja: '宴' }
+/** A level the converter can't build, and one whose note counts differ from the official ones: tags and search kinds. */
+export const UNBUILDABLE: Localized = { en: 'Unbuildable', ja: '変換不可' }
+export const NOTES_DIFF: Localized = { en: 'Notes Diff', ja: 'ノーツ数の差異' }
 
 /** Categories SEGA's international version renames (Japanese, then its name there); the others keep their names. */
 export const CATEGORY_NAMES_INTL: Record<string, string> = {

@@ -166,8 +166,8 @@ describe('admins replacing level data', () => {
         assert.equal((await loadLevelOverrides(db, read)).size, 0)
     })
 
-    it('serves an unbuildable level once it has data, outside the Hidden search', async () => {
-        const hidden = async () => ((await (await request('/sonolus/levels/list?type=hidden', admin)).json()) as { items: Tagged[] }).items.map((i) => i.name)
+    it('serves an unbuildable level once it has data, no longer listed as unbuildable', async () => {
+        const hidden = async () => ((await (await request('/sonolus/levels/list?type=problems&kind=unbuildable', admin)).json()) as { items: Tagged[] }).items.map((i) => i.name)
         assert.equal((await request(`/sonolus/levels/${broken.name}`, player)).status, 404)
         assert.ok((await hidden()).includes(broken.name))
 

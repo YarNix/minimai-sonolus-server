@@ -8,8 +8,8 @@ import { PERMISSIONS, can } from '../src/admin/permissions.js'
 const sourceFiles = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []))
 
-/** What moderators may do: moderation, and reading the log's moderation and the status. */
-const MODERATOR: string[] = ['players.ban', 'replays.moderate', 'activity.moderation', 'status.read']
+/** What moderators may do: moderation, reading the log's moderation and the status, and finding problem levels. */
+const MODERATOR: string[] = ['players.ban', 'replays.moderate', 'activity.moderation', 'status.read', 'songs.problem.search']
 
 describe('permissions', () => {
     it('gives admins every permission so far, moderators only moderation, and nobody else any', () => {

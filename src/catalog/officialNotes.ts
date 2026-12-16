@@ -12,7 +12,11 @@ export const officialNotes = (official: OfficialCounts | undefined): NoteCounts 
 /** `ours` less `official`, the types that differ only; undefined when they match or official counts are missing. */
 export const notesDiffOf = (ours: NoteCounts, counts: OfficialCounts | undefined): Partial<NoteCounts> | undefined => {
     const official = officialNotes(counts)
-    if (!official) return undefined
+    return official && countsDiff(ours, official)
+}
+
+/** `ours` less `official`, the types that differ only; undefined when they match. */
+export const countsDiff = (ours: NoteCounts, official: NoteCounts): Partial<NoteCounts> | undefined => {
     const diff: Partial<NoteCounts> = {}
     for (const type of Object.keys(ours) as (keyof NoteCounts)[]) if (ours[type] !== official[type]) diff[type] = ours[type] - official[type]
     return Object.keys(diff).length ? diff : undefined

@@ -1,3 +1,4 @@
+import { countsDiff } from './officialNotes.js'
 import { type Chart, type ChartType, type Region, REGIONS, SLOT_NAMES, type Song } from './schema.js'
 
 export type Entry = { song: Song; chart: Chart }
@@ -54,7 +55,8 @@ export const servedSongs = (songs: Song[], hidden: ReadonlySet<string> = new Set
 
 /**
  * The songs with each overridden level's notes in place of Drive's: it builds (an admin's data makes an unbuildable
- * chart playable), and its notes, counts and notes hash are the override's. Other songs are kept as they are.
+ * chart playable), and its notes, counts, notes hash and difference from the official counts are the override's.
+ * Other songs are kept as they are.
  */
 export const withLevelOverrides = (songs: Song[], overrides: ReadonlyMap<string, { notesHash: string; notes: Chart['notes'] }>): Song[] =>
     overrides.size === 0
@@ -64,8 +66,9 @@ export const withLevelOverrides = (songs: Song[], overrides: ReadonlyMap<string,
               const charts = song.charts.map((chart) => {
                   const o = overrides.get(chart.name)
                   if (!o) return chart
-                  const { unbuildable: _unbuildable, contentHash: _contentHash, ...rest } = chart
-                  return { ...rest, notes: o.notes, notesHash: o.notesHash }
+                  const { unbuildable: _unbuildable, contentHash: _contentHash, notesDiff: _notesDiff, ...rest } = chart
+                  const notesDiff = o.notes && chart.officialNotes && countsDiff(o.notes, chart.officialNotes)
+                  return { ...rest, notes: o.notes, notesHash: o.notesHash, ...(notesDiff ? { notesDiff } : {}) }
               })
               return { ...song, charts }
           })
@@ -83,6 +86,31 @@ export const withheldEntries = (songs: Song[], hidden: ReadonlySet<string>): (En
             : song.charts.flatMap((chart) => {
                   const withheld = { hidden: hidden.has(song.songKey), unbuildable: chart.unbuildable !== undefined }
                   return withheld.hidden || withheld.unbuildable ? [{ song, chart, withheld }] : []
+              }),
+    )
+
+/** What the #MISCELLANEOUS search finds: a hidden song's level, one that doesn't build, one whose note counts differ. */
+export const PROBLEMS = ['hidden', 'unbuildable', 'notesDiff'] as const
+export type Problem = (typeof PROBLEMS)[number]
+export type Problems = Record<Problem, boolean>
+
+/**
+ * Every level of an available song with a problem, in catalog order: the withheld ones (by name) and the served ones
+ * whose note counts differ (by name, so they share the served entries' objects).
+ */
+export const problemEntries = (
+    songs: Song[],
+    withheld: ReadonlyMap<string, Entry & { withheld: Withheld }>,
+    served: ReadonlyMap<string, Entry>,
+): (Entry & { problems: Problems })[] =>
+    songs.flatMap((song) =>
+        song.status !== 'available'
+            ? []
+            : song.charts.flatMap((chart): (Entry & { problems: Problems })[] => {
+                  const held = withheld.get(chart.name)
+                  if (held) return [{ song: held.song, chart: held.chart, problems: { ...held.withheld, notesDiff: held.chart.notesDiff !== undefined } }]
+                  const entry = served.get(chart.name)
+                  return entry?.chart.notesDiff ? [{ ...entry, problems: { hidden: false, unbuildable: false, notesDiff: true } }] : []
               }),
     )
 

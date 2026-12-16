@@ -4,8 +4,8 @@ import express from 'express'
 import { validateCatalog } from '../catalog/load.js'
 import { type Playlist, groupPlaylists } from '../catalog/playlists.js'
 import { createRelations } from '../catalog/related.js'
-import type { Catalog, Song } from '../catalog/schema.js'
-import { type Entry, type Query, type Withheld, levelText, normalizeText, paginate, ratingOf, runQuery, servedSongs, toEntries, withLevelOverrides, withheldEntries } from '../catalog/search.js'
+import type { Catalog, Chart, Song } from '../catalog/schema.js'
+import { type Entry, type Query, type Withheld, levelText, normalizeText, paginate, problemEntries, ratingOf, runQuery, servedSongs, toEntries, withLevelOverrides, withheldEntries } from '../catalog/search.js'
 import { ADMIN_UPLOAD_BYTES, createEdits, editForm } from '../admin/edit.js'
 import { ADMIN_ACTIONS, ADMIN_POST, LEVEL_ACTIONS, type SonolusAdminDeps, adminPost, allowed, catalogLines, describeMaintenance, rollbackForm, withheldTags } from '../admin/sonolus.js'
 import type { MaintenanceJob } from '../admin/maintenance.js'
@@ -45,7 +45,7 @@ import { BACKGROUND_CONSTANTS } from '../files/background.js'
 import { ResourceIndex, createFiles, redirectTo } from '../files/route.js'
 import type { Publisher } from '../files/publish.js'
 import type { ObjectStore } from '../storage/objectStore.js'
-import { type ReplaySearch, type Searches, createSearches, toQuery, toReplaySearch } from './forms.js'
+import { type ReplaySearch, type Searches, createSearches, toProblems, toQuery, toReplaySearch } from './forms.js'
 import { BACKGROUND_PREFIX, type Bests, type ItemDeps, backgroundName, levelDataKey, toBackgroundModel, toLevelModel, toPlaylistModel } from './levelItem.js'
 import { replayIdOf, toReplayModel } from './replayItem.js'
 import { RECORDS_PER_PAGE, TOP_RECORDS, leaderboardsOf, parseBoardName, parseRecordName, toRecordModel } from './leaderboardItem.js'
@@ -126,12 +126,14 @@ export const createApp = (deps: AppDeps) => {
     const overrides = deps.songOverrides ?? new Map<string, SongOverrides>()
     const levelOverrides = deps.levelOverrides ?? new Map<string, LevelOverride>()
     const searches = createSearches(deps.catalog)
+    const levelForms = ({ hidden: _hidden, ...forms }: Searches) => forms
+    const playlistForms = ({ problems: _problems, ...forms }: Searches) => forms
     const seed = deps.shuffleSeed ?? (() => Math.floor(Math.random() * 2 ** 32))
     const sonolus = new Sonolus({
         address: config.address,
         fallbackLocale: 'en',
-        level: { searches, actions: LEVEL_ACTIONS },
-        playlist: { searches },
+        level: { searches: levelForms(searches), actions: LEVEL_ACTIONS },
+        playlist: { searches: playlistForms(searches) },
         post: { creates: POST_CREATES, searches: POST_SEARCHES, actions: { ...ADMIN_ACTIONS, ...POST_ACTIONS, ...STATUS_ACTIONS } },
         replay: { searches: REPLAY_SEARCHES, actions: REPLAY_ACTIONS },
         // Its types leave out `user`, though sonolus-express reads it as it does the other groups.
@@ -156,20 +158,24 @@ export const createApp = (deps: AppDeps) => {
         const playlists = groupPlaylists(served)
         const withheld = withheldEntries(songs, hidden)
         const withheldPlaylists = groupPlaylists([...new Set(withheld.map((e) => e.song))])
+        const withheldByName = new Map(withheld.map((e) => [e.chart.name, e]))
+        const byName = new Map(entries.map((e) => [e.chart.name, e]))
         return {
             catalog,
             /** Each level's chart as Drive has it, before an admin's data: what reverting the data goes back to. */
             driveCharts: new Map(catalog.songs.flatMap((s) => s.charts.map((c) => [c.name, c] as const))),
-            /** For admins (the Hidden search): the levels no list shows and why, and their songs' playlists. */
+            /** For admins and moderators (the Hidden search): the levels no list shows and why, and their songs' playlists. */
             withheld,
-            withheldByName: new Map(withheld.map((e) => [e.chart.name, e])),
+            withheldByName,
+            /** For admins and moderators (the #MISCELLANEOUS search): those levels, and served ones whose note counts differ. */
+            problems: problemEntries(songs, withheldByName, byName),
             withheldPlaylists: withheldPlaylists.playlists,
             withheldPlaylistsByName: withheldPlaylists.byName,
             entries,
             relations: createRelations(entries),
             /** The newest version that has songs here (zetaraku may list one before any of its songs is on Drive). */
             currentVersion: order.findLast((v) => entries.some((e) => e.song.version === v && e.song.type !== 'utage')),
-            byName: new Map(entries.map((e) => [e.chart.name, e])),
+            byName,
             /** Each served song's playlist, and the playlists by name (a group also by each member's key). */
             playlistOf: playlists.bySong,
             playlistsByName: playlists.byName,
@@ -205,8 +211,8 @@ export const createApp = (deps: AppDeps) => {
         view = viewOf(catalog)
         ratings?.recompute()
         const forms = createSearches(catalog)
-        sonolus.level.searches = forms
-        sonolus.playlist.searches = forms
+        sonolus.level.searches = levelForms(forms)
+        sonolus.playlist.searches = playlistForms(forms)
     }
 
     const itemDeps: ItemDeps = {
@@ -288,6 +294,8 @@ export const createApp = (deps: AppDeps) => {
 
     /** Whether a request is an admin's: they also get the Hidden search, the levels it finds, and hide/show. */
     const isAdminRequest = async (session: string | undefined) => !!(admin && (await allowed(admin, session, 'songs.edit')))
+    /** Whether the viewer may use the #MISCELLANEOUS and Hidden searches and open what they list (to look, not act). */
+    const seesProblems = async (session: string | undefined) => !!(admin && (await allowed(admin, session, 'songs.problem.search')))
     /** Hiding a song and replacing its files are kept in the database, so they need one, and an admin. */
     const canHide = !!(admin && db)
     const edits =
@@ -313,16 +321,22 @@ export const createApp = (deps: AppDeps) => {
         const drive = view.driveCharts.get(name)
         return { name, driveNotesHash: drive && !drive.unbuildable ? (drive.notesHash ?? null) : null }
     }
-    /** The search forms a request may see: the Hidden search is for admins only. */
-    const searchesFor = (forms: Searches, asAdmin: boolean) => (asAdmin ? forms : { ...forms, hidden: false })
+    /** The search forms a request may see: the #MISCELLANEOUS and Hidden searches are for admins and moderators. */
+    const levelSearchesFor = (sees: boolean) => (sees ? sonolus.level.searches : { ...sonolus.level.searches, problems: false })
+    const playlistSearchesFor = (sees: boolean) => (sees ? sonolus.playlist.searches : { ...sonolus.playlist.searches, hidden: false })
+    /** Why a level is listed in the #MISCELLANEOUS search, for those who may see it: its problems, as lines. */
+    const problemLines = (chart: Chart) => [
+        ...(chart.unbuildable !== undefined ? [`Unbuildable: ${chart.unbuildable}`] : []),
+        ...(chart.notesDiff ? [`Notes diff: ${Object.entries(chart.notesDiff).map(([type, n]) => `${type} ${n! > 0 ? '+' : ''}${n}`).join(', ')}`] : []),
+    ]
     /** Why a withheld playlist's songs aren't served: hidden, a level that doesn't build, or both. */
     const withheldOf = (songs: Song[]): Withheld => ({
         hidden: songs.some((song) => hidden.has(song.songKey)),
         unbuildable: songs.some((song) => song.charts.some((chart) => chart.unbuildable !== undefined)),
     })
-    const withheldLevelModel = (entry: Entry & { withheld: Withheld }, bests?: Bests) => {
+    const problemLevelModel = (entry: Entry, problems: Withheld & { notesDiff: boolean }, bests?: Bests) => {
         const item = levelModel(entry, bests)
-        return { ...item, tags: [...withheldTags(entry.withheld), ...item.tags] }
+        return { ...item, tags: [...withheldTags(problems), ...item.tags] }
     }
     const withheldPlaylistModel = (playlist: Playlist, bests?: Bests) => {
         const item = playlistModel(playlist, bests)
@@ -332,7 +346,7 @@ export const createApp = (deps: AppDeps) => {
     sonolus.level.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
-            searches: searchesFor(sonolus.level.searches, await isAdminRequest(session)),
+            searches: levelSearchesFor(await seesProblems(session)),
             sections: [
                 levelSection('#RANDOM', view.relations.randomSongs(seed()), RANDOM, bests),
                 levelSection('#NEWEST', newest(), NEWEST, bests),
@@ -343,13 +357,15 @@ export const createApp = (deps: AppDeps) => {
     }
 
     sonolus.level.listHandler = async ({ search, page, session }) => {
-        const asAdmin = await isAdminRequest(session)
+        const sees = await seesProblems(session)
         const bests = await bestsFor(session)
-        const forms = searchesFor(sonolus.level.searches, asAdmin)
-        if (search.type === 'hidden') {
-            // Anyone can ask for it by hand; only an admin gets anything.
-            const { pageCount, items } = paginate(asAdmin ? view.withheld : [], page)
-            return { searches: forms, pageCount, items: items.map((entry) => withheldLevelModel(entry, bests)) }
+        const forms = levelSearchesFor(sees)
+        if (search.type === 'problems') {
+            // Anyone can ask for it by hand; only admins and moderators get anything.
+            const kinds = toProblems(search.options)
+            const found = sees ? view.problems.filter((entry) => kinds.some((kind) => entry.problems[kind])) : []
+            const { pageCount, items } = paginate(found, page)
+            return { searches: forms, pageCount, items: items.map((entry) => problemLevelModel(entry, entry.problems, bests)) }
         }
         const { pageCount, items } = paginate(listed(search), page)
         return { searches: forms, pageCount, items: items.map((entry) => levelModel(entry, bests)) }
@@ -360,13 +376,18 @@ export const createApp = (deps: AppDeps) => {
 
     sonolus.level.detailsHandler = async ({ itemName, session }) => {
         const asAdmin = await isAdminRequest(session)
+        const sees = await seesProblems(session)
         const served = view.byName.get(itemName)
-        // A hidden or unbuildable level opens for admins only, to show it again or fix it.
-        const withheld = served ? undefined : asAdmin ? view.withheldByName.get(itemName) : undefined
+        // A hidden or unbuildable level opens for admins (to show it again or fix it) and moderators (to look).
+        const withheld = served ? undefined : sees ? view.withheldByName.get(itemName) : undefined
         const entry = served ?? withheld
         if (!entry) return 404
         const bests = await bestsFor(session)
-        const item = withheld ? withheldLevelModel(withheld, bests) : levelModel(entry, bests)
+        const problems = { hidden: withheld?.withheld.hidden ?? false, unbuildable: withheld?.withheld.unbuildable ?? false, notesDiff: entry.chart.notesDiff !== undefined }
+        const item = sees ? problemLevelModel(entry, problems, bests) : levelModel(entry, bests)
+        // The level's description is a plain string (`levelDescription`); the reasons go in front of it.
+        const why = sees ? problemLines(entry.chart) : []
+        const description = why.length ? [...why, typeof item.description === 'string' ? item.description : ''].filter(Boolean).join('\n') : item.description
         const { songKey } = entry.song
         const current = { ...overrides.get(songKey), ...(levelOverrides.has(itemName) ? { data: levelOverrides.get(itemName)!.dataKey } : {}) }
         const viewer = sessions && session ? await sessions.user(session) : undefined
@@ -377,12 +398,12 @@ export const createApp = (deps: AppDeps) => {
             ...(boards.archive ? { archiveBoard: true } : {}),
             ...(boards.reopen ? { reopenBoard: true } : {}),
         }
-        if (withheld) return { item, description: item.description, actions, hasCommunity: false, leaderboards: [], sections: [] }
+        if (withheld) return { item, description, actions, hasCommunity: false, leaderboards: [], sections: [] }
         const related = view.relations.related(entry, seed())
         const designer = entry.chart.designer
         return {
             item,
-            description: item.description,
+            description,
             actions,
             hasCommunity: false,
             leaderboards: await leaderboardsFor(entry, session),
@@ -460,7 +481,7 @@ export const createApp = (deps: AppDeps) => {
     sonolus.playlist.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
-            searches: searchesFor(sonolus.playlist.searches, await isAdminRequest(session)),
+            searches: playlistSearchesFor(await seesProblems(session)),
             sections: [
                 playlistSection('#RANDOM', view.relations.randomSongs(seed()).map(songOf), RANDOM, bests),
                 playlistSection('#NEWEST', newest().map(songOf), NEWEST, bests),
@@ -471,11 +492,11 @@ export const createApp = (deps: AppDeps) => {
     }
 
     sonolus.playlist.listHandler = async ({ search, page, session }) => {
-        const asAdmin = await isAdminRequest(session)
+        const sees = await seesProblems(session)
         const bests = await bestsFor(session)
-        const forms = searchesFor(sonolus.playlist.searches, asAdmin)
+        const forms = playlistSearchesFor(sees)
         if (search.type === 'hidden') {
-            const { pageCount, items } = paginate(asAdmin ? view.withheldPlaylists : [], page)
+            const { pageCount, items } = paginate(sees ? view.withheldPlaylists : [], page)
             return { searches: forms, pageCount, items: items.map((playlist) => withheldPlaylistModel(playlist, bests)) }
         }
         const { pageCount, items } = paginate(playlistsOf(songsOf(listed(search))), page)
@@ -484,7 +505,7 @@ export const createApp = (deps: AppDeps) => {
 
     sonolus.playlist.detailsHandler = async ({ itemName, session }) => {
         const served = view.playlistsByName.get(itemName)
-        const withheld = served ? undefined : (await isAdminRequest(session)) ? view.withheldPlaylistsByName.get(itemName) : undefined
+        const withheld = served ? undefined : (await seesProblems(session)) ? view.withheldPlaylistsByName.get(itemName) : undefined
         const playlist = served ?? withheld
         if (!playlist) return 404
         const bests = await bestsFor(session)
