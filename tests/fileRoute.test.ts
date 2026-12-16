@@ -204,7 +204,7 @@ describe('files in the bucket', () => {
         const publisher = createPublisher({
             store,
             bucket: { store: bucket, publicUrl: 'https://files.example' },
-            record: async (kind, key, object) => (recorded.push(object), resources.setRescObject(kind, key, object), true),
+            record: async (kind, key, object) => (recorded.push(object), resources.setBucketObject(kind, key, object), true),
             failurePauseMs: 1000,
             now: () => clock,
         })
@@ -239,7 +239,7 @@ describe('files in the bucket', () => {
     it('redirects a file recorded as copied, as loaded at startup', async () => {
         const { resources, get, server } = setUp()
         resources.load([
-            { kind: 'level_data', key: data.key, size: 1, sha1: 'a'.repeat(40), rescObject: objectName('level_data', data.key) },
+            { kind: 'level_data', key: data.key, size: 1, sha1: 'a'.repeat(40), bucketObject: objectName('level_data', data.key) },
         ])
         assert.equal((await get('level_data', data.key)).status, 302)
         server.close()

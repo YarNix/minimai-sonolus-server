@@ -23,7 +23,7 @@ export type ItemDeps = {
     /** Pack items a level uses in place of the player's defaults. */
     use?: Partial<Record<'skin' | 'effect' | 'particle', string>>
     /** The bucket object a built file was copied to, if it was. */
-    rescObject?: (kind: string, key: string) => string | undefined
+    bucketObject?: (kind: string, key: string) => string | undefined
     /** The public address of a bucket object; without it, every file is served from here. */
     bucketUrl?: (object: string) => string
     /** The files an admin put in place of Drive's for a song (music, cover, preview). */
@@ -55,11 +55,11 @@ const useItem = (item: string | undefined) => (item ? { useDefault: false as con
  * when its address moves to the bucket.
  */
 export const fileUrl = (
-    deps: Pick<ItemDeps, 'rescObject' | 'bucketUrl'>,
+    deps: Pick<ItemDeps, 'bucketObject' | 'bucketUrl'>,
     kind: string,
     key: string,
-    rescObject = deps.rescObject?.(kind, key),
-) => (rescObject && deps.bucketUrl ? deps.bucketUrl(rescObject) : `/files/${objectName(kind, key)}`)
+    bucketObject = deps.bucketObject?.(kind, key),
+) => (bucketObject && deps.bucketUrl ? deps.bucketUrl(bucketObject) : `/files/${objectName(kind, key)}`)
 
 /** One of our files, with its hash once it has been built (until then the app downloads it on each use). */
 const fileSrl = (kind: Kind, key: string, deps: ItemDeps): Srl => ({ url: fileUrl(deps, kind, key), hash: deps.sha1(kind, key) })

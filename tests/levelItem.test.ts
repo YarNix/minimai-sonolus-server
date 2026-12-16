@@ -229,7 +229,7 @@ describe('replay items', () => {
             dataHash: 'd'.repeat(40),
             configurationKey: 'e'.repeat(40),
             configurationHash: 'f'.repeat(40),
-            rescObjects: {},
+            bucketObjects: {},
             accepted: false,
             createdAt: new Date(0),
         }
@@ -241,7 +241,7 @@ describe('replay items', () => {
         // Files copied to the bucket are downloaded from there; the others from here.
         const bucketUrl = (object: string) => `https://files.example/${object}`
         const copied = toReplayModel(
-            { ...replay, rescObjects: { data: `replay/data/${'c'.repeat(40)}`, levelData: `level/data/${'a'.repeat(40)}` } },
+            { ...replay, bucketObjects: { data: `replay/data/${'c'.repeat(40)}`, levelData: `level/data/${'a'.repeat(40)}` } },
             plain,
             { ...deps, bucketUrl },
         )
@@ -261,8 +261,8 @@ describe('file addresses', () => {
     it("give a file's copy in the bucket once it has one, and keep the hash", () => {
         const plain = entry('Plain Song', '11')
         const copied = new Set([`level/bgm/${bgmKey(plain.song)}`, `level/data/${dataKey(plain.song, plain.chart)}`])
-        const rescObject = (kind: string, key: string) => [...copied].find((o) => o === `${kind.replace('_', '/')}/${key}`)
-        const level = toLevelModel(plain, { ...deps, rescObject, bucketUrl })
+        const bucketObject = (kind: string, key: string) => [...copied].find((o) => o === `${kind.replace('_', '/')}/${key}`)
+        const level = toLevelModel(plain, { ...deps, bucketObject, bucketUrl })
         assert.equal(level.bgm.url, `https://files.example/level/bgm/${bgmKey(plain.song)}`)
         assert.equal(level.data.url, `https://files.example/level/data/${dataKey(plain.song, plain.chart)}`)
         assert.equal(level.data.hash, toLevelModel(plain, deps).data.hash)
@@ -270,7 +270,7 @@ describe('file addresses', () => {
     })
     it('stay here without a bucket, even for a file recorded as copied', () => {
         const plain = entry('Plain Song', '11')
-        const level = toLevelModel(plain, { ...deps, rescObject: () => 'level/bgm/x' })
+        const level = toLevelModel(plain, { ...deps, bucketObject: () => 'level/bgm/x' })
         assert.match(level.bgm.url ?? '', /^\/files\/level\/bgm\//)
     })
 })

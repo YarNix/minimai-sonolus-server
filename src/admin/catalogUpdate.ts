@@ -184,16 +184,16 @@ const appliedFile = (dir: string, runId: string) => join(dir, `applied-${runId.r
 
 /**
  * Applies a catalog: records the level data rows, the songs and levels, and settles boards (one transaction for
- * those), keeps the catalog for rolling back (the last 5), then writes catalog.json. Returns the settled boards.
+ * those), keeps the catalog for rolling back (the last 5), then writes catalog.json. Returns the board changes.
  */
 export const applyCatalog = async (
     target: { db?: Database; catalogPath: string; dir: string },
     c: { runId: string; catalog: Catalog; levelData?: ResourceRow[]; notesCheck?: NotesCheck },
 ) => {
-    let settled = { archived: [] as string[], reopened: [] as string[] }
+    let boardChanges = { archived: [] as string[], reopened: [] as string[] }
     if (target.db) {
         if (c.levelData?.length) await saveResources(target.db, c.levelData)
-        settled = await recordLevels(target.db, c.catalog)
+        boardChanges = await recordLevels(target.db, c.catalog)
     }
     await mkdir(target.dir, { recursive: true })
     const applied: Applied = {
@@ -207,7 +207,7 @@ export const applyCatalog = async (
         await rm(appliedFile(target.dir, old.runId), { force: true })
     await mkdir(dirname(target.catalogPath), { recursive: true })
     await writeFile(target.catalogPath, JSON.stringify(c.catalog, null, 2))
-    return settled
+    return boardChanges
 }
 
 /** The applied catalogs kept, the latest applied first. */
@@ -269,12 +269,12 @@ export const catalogSteps =
             title: string,
             more: { summary?: string; detail?: Record<string, unknown>; target?: string } = {},
         ) => deps.activity?.write({ actor, kind, title, ...more })
-        const settledLine = (s: { archived: string[]; reopened: string[] }) =>
+        const boardChangesLine = (s: { archived: string[]; reopened: string[] }) =>
             `boards: ${s.archived.length} archived, ${s.reopened.length} reopened`
         const apply = async (c: { runId: string; catalog: Catalog; levelData?: ResourceRow[]; notesCheck?: NotesCheck }) => {
-            const settled = await applyCatalog(target, c)
+            const boardChanges = await applyCatalog(target, c)
             deps.reload(c.catalog)
-            return settled
+            return boardChanges
         }
         const songData: MaintenanceStep[] = deps.songData ? [{ name: 'song data', run: deps.songData }] : []
 
@@ -324,13 +324,13 @@ export const catalogSteps =
                             })
                             return `staged for review: ${why}`
                         }
-                        const settled = await apply(s)
+                        const boardChanges = await apply(s)
                         await discardStaged(dir)
-                        await note('catalog.apply', `Catalog applied: ${s.catalog.songs.length} songs, ${settledLine(settled)}`, {
+                        await note('catalog.apply', `Catalog applied: ${s.catalog.songs.length} songs, ${boardChangesLine(boardChanges)}`, {
                             summary: describeCatalogDiff(s.diff).join('\n'),
-                            detail: { runId: s.runId, ...settled },
+                            detail: { runId: s.runId, ...boardChanges },
                         })
-                        return `applied: ${settledLine(settled)}`
+                        return `applied: ${boardChangesLine(boardChanges)}`
                     },
                 },
             ]
@@ -342,13 +342,17 @@ export const catalogSteps =
                     run: async () => {
                         const s = await readStaged(dir)
                         if (!s) throw new Error('nothing is staged')
-                        const settled = await apply(s)
+                        const boardChanges = await apply(s)
                         await discardStaged(dir)
-                        await note('catalog.apply', `Staged catalog applied: ${s.catalog.songs.length} songs, ${settledLine(settled)}`, {
-                            summary: describeCatalogDiff(s.diff).join('\n'),
-                            detail: { runId: s.runId, ...settled },
-                        })
-                        return `applied ${s.runId}: ${settledLine(settled)}`
+                        await note(
+                            'catalog.apply',
+                            `Staged catalog applied: ${s.catalog.songs.length} songs, ${boardChangesLine(boardChanges)}`,
+                            {
+                                summary: describeCatalogDiff(s.diff).join('\n'),
+                                detail: { runId: s.runId, ...boardChanges },
+                            },
+                        )
+                        return `applied ${s.runId}: ${boardChangesLine(boardChanges)}`
                     },
                 },
             ]
@@ -360,12 +364,12 @@ export const catalogSteps =
                         const a = await readApplied(dir, job.runId)
                         if (!a) throw new Error(`no applied catalog ${job.runId}`)
                         const diff = await diffCatalog(deps.served(), a.catalog, deps.db)
-                        const settled = await apply(a)
-                        await note('catalog.rollback', `Catalog rolled back to ${a.runId}: ${settledLine(settled)}`, {
+                        const boardChanges = await apply(a)
+                        await note('catalog.rollback', `Catalog rolled back to ${a.runId}: ${boardChangesLine(boardChanges)}`, {
                             summary: describeCatalogDiff(diff).join('\n'),
-                            detail: { runId: a.runId, ...settled },
+                            detail: { runId: a.runId, ...boardChanges },
                         })
-                        return `rolled back to ${a.runId}: ${settledLine(settled)}`
+                        return `rolled back to ${a.runId}: ${boardChangesLine(boardChanges)}`
                     },
                 },
             ]
@@ -386,13 +390,13 @@ export const catalogSteps =
                     const errors = validateCatalog(next)
                     if (errors.length) throw new Error(`the catalog with it is invalid: ${errors.slice(0, 3).join('; ')}`)
                     const diff = await diffCatalog(current, next, deps.db)
-                    const settled = await apply({ runId: newRunId(), catalog: next, levelData: built.levelData })
-                    await note('song.reingest', `${song.title} re-ingested: ${settledLine(settled)}`, {
+                    const boardChanges = await apply({ runId: newRunId(), catalog: next, levelData: built.levelData })
+                    await note('song.reingest', `${song.title} re-ingested: ${boardChangesLine(boardChanges)}`, {
                         target: song.songKey,
                         summary: describeCatalogDiff(diff).join('\n'),
-                        detail: { folderId: job.folderId, ...settled },
+                        detail: { folderId: job.folderId, ...boardChanges },
                     })
-                    return `${song.songKey}: ${settledLine(settled)}`
+                    return `${song.songKey}: ${boardChangesLine(boardChanges)}`
                 },
             },
         ]

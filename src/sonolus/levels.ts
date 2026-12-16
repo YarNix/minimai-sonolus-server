@@ -73,15 +73,15 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
     sonolus.level.detailsHandler = async ({ itemName, session }) => {
         const asAdmin = await isAdminRequest(session)
         const sees = await seesProblems(session)
-        const served = shared.view.byName.get(itemName)
+        const visible = shared.view.byName.get(itemName)
         // A hidden or unbuildable level opens for admins (to show it again or fix it) and moderators (to look).
-        const withheld = served ? undefined : sees ? shared.view.withheldByName.get(itemName) : undefined
-        const entry = served ?? withheld
+        const staffOnly = visible ? undefined : sees ? shared.view.staffOnlyByName.get(itemName) : undefined
+        const entry = visible ?? staffOnly
         if (!entry) return 404
         const bests = await bestsFor(session)
         const problems = {
-            hidden: withheld?.withheld.hidden ?? false,
-            unbuildable: withheld?.withheld.unbuildable ?? false,
+            hidden: staffOnly?.staffOnly.hidden ?? false,
+            unbuildable: staffOnly?.staffOnly.unbuildable ?? false,
             notesDiff: entry.chart.notesDiff !== undefined,
         }
         const item = sees ? problemLevelModel(entry, problems, bests) : levelModel(entry, bests)
@@ -96,14 +96,14 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
             ...(levelOverrides.has(itemName) ? { data: levelOverrides.get(itemName)!.dataKey } : {}),
         }
         const viewer = sessions && session ? await sessions.user(session) : undefined
-        const boards = served && db && may(viewer, 'boards.archive') ? await boardActions(db, itemName) : {}
+        const boards = visible && db && may(viewer, 'boards.archive') ? await boardActions(db, itemName) : {}
         const actions = {
             ...(asAdmin && canHide ? { ...(hidden.has(songKey) ? { show: true } : { hide: true }), edit: editForm(current) } : {}),
-            ...(served && admin && may(viewer, 'catalog') ? { reingest: true } : {}),
+            ...(visible && admin && may(viewer, 'catalog') ? { reingest: true } : {}),
             ...(boards.archive ? { archiveBoard: true } : {}),
             ...(boards.reopen ? { reopenBoard: true } : {}),
         }
-        if (withheld) return { item, description, actions, hasCommunity: false, leaderboards: [], sections: [] }
+        if (staffOnly) return { item, description, actions, hasCommunity: false, leaderboards: [], sections: [] }
         const related = shared.view.relations.related(entry, seed())
         const designer = entry.chart.designer
         return {
@@ -157,7 +157,7 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
             ratings?.recompute()
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
-        const entry = shared.view.byName.get(itemName) ?? shared.view.withheldByName.get(itemName)
+        const entry = shared.view.byName.get(itemName) ?? shared.view.staffOnlyByName.get(itemName)
         if (!admin || !db || !entry) return 404
         if (!(await admin.sessions.user(session))) return 401
         const user = await allowed(admin, session, 'songs.edit')
@@ -178,7 +178,7 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
     }
     // The files of an Edit: only the admin who submitted it may upload them.
     const editingAdmin = async (session: string | undefined, itemName: string) => {
-        if (!admin || !edits || !(shared.view.byName.has(itemName) || shared.view.withheldByName.has(itemName))) return 404
+        if (!admin || !edits || !(shared.view.byName.has(itemName) || shared.view.staffOnlyByName.has(itemName))) return 404
         if (!(await admin.sessions.user(session))) return 401
         return (await allowed(admin, session, 'songs.edit')) ?? 404
     }

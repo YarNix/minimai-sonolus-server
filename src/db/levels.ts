@@ -5,14 +5,18 @@ import { backgroundKey, bgmKey, coverKey, dataKey, previewKey } from '../files/k
 import type { Database, Queryable } from './database.js'
 
 /** The levels whose open board settling archived, and those whose archived board it reopened. */
-export type Settled = { archived: string[]; reopened: string[] }
+export type BoardChanges = { archived: string[]; reopened: string[] }
 
 /**
  * Records the catalog's songs and levels, then settles their boards, in one transaction. Only Drive's side is
  * written, never an override or `hidden`. A level's `data_key` is set once its data is stored (it has a `resources`
  * row); until then it is null, and the server falls back to the key computed from the catalog.
  */
-export const recordLevels = async (db: Database, catalog: Catalog, rules = catalog.scoreRules ?? SCORE_RULES_VERSION): Promise<Settled> =>
+export const recordLevels = async (
+    db: Database,
+    catalog: Catalog,
+    rules = catalog.scoreRules ?? SCORE_RULES_VERSION,
+): Promise<BoardChanges> =>
     db.transaction(async (tx) => {
         const songs = catalog.songs.map((s) => ({
             song_key: s.songKey,
@@ -106,7 +110,7 @@ export const settleBoards = async (
     levels: { name: string; notes_hash: string | null }[],
     rules: string,
     { overridden = false } = {},
-): Promise<Settled> => {
+): Promise<BoardChanges> => {
     // The upload that creates a board takes the same lock, so neither sees the other half done.
     await tx.query('lock table leaderboards in share row exclusive mode')
     const given = `jsonb_to_recordset($1::jsonb) as x (name text, notes_hash text) join levels l on l.name = x.name${overridden ? '' : ' and l.data_key_override is null'}`

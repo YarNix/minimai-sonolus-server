@@ -19,7 +19,7 @@ import { openConfiguredDatabase } from './db/index.js'
 import { hiddenSongs, recordLevels } from './db/levels.js'
 import { loadPosts } from './db/posts.js'
 import { loadLevelOverrides, loadOverrides } from './db/overrides.js'
-import { loadResources, saveResource, setRescObject } from './db/resources.js'
+import { loadResources, saveResource, setBucketObject } from './db/resources.js'
 import { DbSessions } from './db/sessions.js'
 import { createBuilders } from './files/builders.js'
 import { toBackground } from './files/background.js'
@@ -67,8 +67,8 @@ const publisher =
         store,
         bucket,
         record: async (kind, key, object) => {
-            if (!(await setRescObject(db, key, object))) return false
-            resources.setRescObject(kind, key, object)
+            if (!(await setBucketObject(db, key, object))) return false
+            resources.setBucketObject(kind, key, object)
             return true
         },
         onError: (error, object) =>

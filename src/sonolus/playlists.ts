@@ -23,7 +23,7 @@ export const installPlaylists = (shared: ServerContext) => {
         bestsFor,
         seesProblems,
         playlistSearchesFor,
-        withheldPlaylistModel,
+        staffOnlyPlaylistModel,
     } = shared
     sonolus.playlist.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
@@ -43,21 +43,25 @@ export const installPlaylists = (shared: ServerContext) => {
         const bests = await bestsFor(session)
         const forms = playlistSearchesFor(sees)
         if (search.type === 'hidden') {
-            const { pageCount, items } = paginate(sees ? shared.view.withheldPlaylists : [], page)
-            return { searches: forms, pageCount, items: items.map((playlist) => withheldPlaylistModel(playlist, bests)) }
+            const { pageCount, items } = paginate(sees ? shared.view.staffOnlyPlaylists : [], page)
+            return { searches: forms, pageCount, items: items.map((playlist) => staffOnlyPlaylistModel(playlist, bests)) }
         }
         const { pageCount, items } = paginate(playlistsOf(songsOf(listed(search))), page)
         return { searches: forms, pageCount, items: items.map((playlist) => playlistModel(playlist, bests)) }
     }
 
     sonolus.playlist.detailsHandler = async ({ itemName, session }) => {
-        const served = shared.view.playlistsByName.get(itemName)
-        const withheld = served ? undefined : (await seesProblems(session)) ? shared.view.withheldPlaylistsByName.get(itemName) : undefined
-        const playlist = served ?? withheld
+        const visible = shared.view.playlistsByName.get(itemName)
+        const staffOnly = visible
+            ? undefined
+            : (await seesProblems(session))
+              ? shared.view.staffOnlyPlaylistsByName.get(itemName)
+              : undefined
+        const playlist = visible ?? staffOnly
         if (!playlist) return 404
         const bests = await bestsFor(session)
-        if (withheld) {
-            const item = withheldPlaylistModel(withheld, bests)
+        if (staffOnly) {
+            const item = staffOnlyPlaylistModel(staffOnly, bests)
             return { item, description: item.description, actions: {}, hasCommunity: false, leaderboards: [], sections: [] }
         }
         const item = playlistModel(playlist, bests)

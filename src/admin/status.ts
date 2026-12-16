@@ -261,10 +261,10 @@ export const createStatus = (deps: StatusDeps) => {
     return {
         /** The report last made, if any (the status post's tag shows it). */
         current: () => last,
-        /** The latest report, checked again when older than 5 minutes or with `fresh`. */
-        report: async (o: { fresh?: boolean } = {}) => {
-            if (!o.fresh && last && now() - last.checkedAt < REPORT_MS) return last
-            if (o.fresh) hourly = undefined
+        /** The latest report, checked again when older than 5 minutes or with `force`. */
+        report: async (o: { force?: boolean } = {}) => {
+            if (!o.force && last && now() - last.checkedAt < REPORT_MS) return last
+            if (o.force) hourly = undefined
             last = await check()
             const before = state ?? 'ok'
             state = last.state

@@ -12,7 +12,7 @@ import { listActivity } from '../src/db/activity.js'
 import { type Database } from '../src/db/database.js'
 import { recordLevels } from '../src/db/levels.js'
 import { loadMigrations } from '../src/db/migrations.js'
-import { saveResources, setRescObject } from '../src/db/resources.js'
+import { saveResources, setBucketObject } from '../src/db/resources.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
@@ -26,7 +26,7 @@ const GB = 1024 * MB
 const setUp = async (o: Partial<StatusDeps> = {}) => {
     const db = await migratedDatabase()
     await saveResources(db, [{ kind: 'level_data', key: 'k1', size: 2 * MB, sha1: 's' }])
-    await setRescObject(db, 'k1', 'level/data/k1')
+    await setBucketObject(db, 'k1', 'level/data/k1')
     let now = Date.parse('2026-12-14T00:00:00Z')
     const heads: string[] = []
     const activity = createActivity(db)
@@ -86,7 +86,7 @@ describe('server status', () => {
         advance(5 * 60_000 + 1)
         await status.report()
         assert.equal(heads.length, 2)
-        await status.report({ fresh: true })
+        await status.report({ force: true })
         assert.equal(heads.length, 3)
         await db.close()
     })
@@ -95,10 +95,10 @@ describe('server status', () => {
         const { db, status } = await setUp({ head: async () => up })
         await status.report()
         up = false
-        await status.report({ fresh: true })
-        await status.report({ fresh: true })
+        await status.report({ force: true })
+        await status.report({ force: true })
         up = true
-        await status.report({ fresh: true })
+        await status.report({ force: true })
         const rows = await listActivity(db, { kinds: ['health.change'], limit: 10 })
         assert.deepEqual(
             rows.map((r) => [r.title, r.ok]),
@@ -141,7 +141,7 @@ describe('the status post and /healthz', () => {
         await recordLevels(db, sample.catalog)
         // A file copied to the bucket, for the bucket check to ask for.
         await saveResources(db, [{ kind: 'level_data', key: 'k1', size: 1, sha1: 's' }])
-        await setRescObject(db, 'k1', 'level/data/k1')
+        await setBucketObject(db, 'k1', 'level/data/k1')
         const sessions = new DbSessions(db)
         admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
         mod = (await sessions.create(profile('b'.repeat(64), 'mod'))).session

@@ -96,11 +96,11 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         description: replayDescription(r),
         level: {
             ...toLevelModel(entry, deps, bests),
-            data: { url: fileUrl(deps, 'level_data', r.levelDataKey, r.rescObjects.levelData), hash: r.levelDataHash },
+            data: { url: fileUrl(deps, 'level_data', r.levelDataKey, r.bucketObjects.levelData), hash: r.levelDataHash },
         },
-        data: { url: fileUrl(deps, 'replay_data', r.dataKey, r.rescObjects.data), hash: r.dataHash },
+        data: { url: fileUrl(deps, 'replay_data', r.dataKey, r.bucketObjects.data), hash: r.dataHash },
         configuration: {
-            url: fileUrl(deps, 'replay_configuration', r.configurationKey, r.rescObjects.configuration),
+            url: fileUrl(deps, 'replay_configuration', r.configurationKey, r.bucketObjects.configuration),
             hash: r.configurationHash,
         },
     }

@@ -33,7 +33,7 @@ export const installHome = (shared: ServerContext) => {
         submit: async (user: SessionUser, value: { type: string }) => {
             if (!may(user, 'status.run')) return 404
             if (value.type !== 'refresh') return 400
-            await status.report({ fresh: true })
+            await status.report({ force: true })
             return undefined
         },
     })

@@ -332,12 +332,12 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
             mayModerate ? removableRecords(player.id) : {},
         ])
         const banActions = viewer && mayBan && bannable(player, viewer) ? (player.ban ? { unban: true } : { ban: true }) : {}
-        const served = bests.filter((b) => levels.has(b.levelName))
-        const stats = statsLines(served, levels.size)
-        const rated = playerRating(ratingInputs(served, levels, deps.newVersions()))
+        const visible = bests.filter((b) => levels.has(b.levelName))
+        const stats = statsLines(visible, levels.size)
+        const rated = playerRating(ratingInputs(visible, levels, deps.newVersions()))
         // The stored rating (the ranking's) put right if it went wrong.
         if (rated.rating !== player.rating) deps.onRating?.(player.id, rated.rating)
-        const dxOf = new Map(served.map((b) => [b.levelName, b.topDxScore]))
+        const dxOf = new Map(visible.map((b) => [b.levelName, b.topDxScore]))
         const ratingSection = (note: '#NEWEST' | '#OLDEST', counted: RatedBest[]) =>
             counted.length
                 ? [

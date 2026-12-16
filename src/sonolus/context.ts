@@ -15,16 +15,16 @@ import type { Catalog, Chart, Song } from '../catalog/schema.js'
 import {
     type Entry,
     type Query,
-    type Withheld,
+    type StaffOnly,
     problemEntries,
     runQuery,
-    servedSongs,
+    visibleSongs,
     toEntries,
     withLevelOverrides,
-    withheldEntries,
+    staffOnlyEntries,
 } from '../catalog/search.js'
 import { ADMIN_UPLOAD_BYTES, createEdits } from '../admin/edit.js'
-import { ADMIN_ACTIONS, LEVEL_ACTIONS, type SonolusAdminDeps, allowed, withheldTags } from '../admin/sonolus.js'
+import { ADMIN_ACTIONS, LEVEL_ACTIONS, type SonolusAdminDeps, allowed, staffTags } from '../admin/sonolus.js'
 import { type Permission, can, rolesOf } from '../admin/permissions.js'
 import { oncePerRequest } from './requestSessions.js'
 import type { SessionStore, SessionUser } from '../admin/sessions.js'
@@ -149,26 +149,26 @@ export const createContext = (deps: AppDeps) => {
         // Admins' level data in place of Drive's, then served once, so that songs and entries share objects (a song
         // with hidden charts is a copy).
         const songs = withLevelOverrides(catalog.songs, levelOverrides)
-        const served = servedSongs(songs, hidden)
-        const entries = toEntries(served)
+        const visible = visibleSongs(songs, hidden)
+        const entries = toEntries(visible)
         const order = catalog.versions ?? []
         const index = buildKeyIndex(catalog)
-        const playlists = groupPlaylists(served)
-        const withheld = withheldEntries(songs, hidden)
-        const withheldPlaylists = groupPlaylists([...new Set(withheld.map((e) => e.song))])
-        const withheldByName = new Map(withheld.map((e) => [e.chart.name, e]))
+        const playlists = groupPlaylists(visible)
+        const staffOnly = staffOnlyEntries(songs, hidden)
+        const staffOnlyPlaylists = groupPlaylists([...new Set(staffOnly.map((e) => e.song))])
+        const staffOnlyByName = new Map(staffOnly.map((e) => [e.chart.name, e]))
         const byName = new Map(entries.map((e) => [e.chart.name, e]))
         return {
             catalog,
             /** Each level's chart as Drive has it, before an admin's data: what reverting the data goes back to. */
-            driveCharts: new Map(catalog.songs.flatMap((s) => s.charts.map((c) => [c.name, c] as const))),
+            sourceCharts: new Map(catalog.songs.flatMap((s) => s.charts.map((c) => [c.name, c] as const))),
             /** For admins and moderators (the Hidden search): the levels no list shows and why, and their songs' playlists. */
-            withheld,
-            withheldByName,
+            staffOnly,
+            staffOnlyByName,
             /** For admins and moderators (the #MISCELLANEOUS search): those levels, and served ones whose note counts differ. */
-            problems: problemEntries(songs, withheldByName, byName),
-            withheldPlaylists: withheldPlaylists.playlists,
-            withheldPlaylistsByName: withheldPlaylists.byName,
+            problems: problemEntries(songs, staffOnlyByName, byName),
+            staffOnlyPlaylists: staffOnlyPlaylists.playlists,
+            staffOnlyPlaylistsByName: staffOnlyPlaylists.byName,
             entries,
             relations: createRelations(entries),
             /** The newest version that has songs here (zetaraku may list one before any of its songs is on Drive). */
@@ -178,7 +178,7 @@ export const createContext = (deps: AppDeps) => {
             playlistOf: playlists.bySong,
             playlistsByName: playlists.byName,
             /** Each served song by its background's name (`background-<songKey>`). */
-            songsByBackground: new Map(served.map((s) => [backgroundName(s), s])),
+            songsByBackground: new Map(visible.map((s) => [backgroundName(s), s])),
             texts: new WeakMap<Song, string>(),
             /** Each level's texts for the replay search, as found. */
             levelTexts: new WeakMap<Entry, string>(),
@@ -224,7 +224,7 @@ export const createContext = (deps: AppDeps) => {
             ]),
         ),
         sha1: (kind, key) => resources.sha1(kind, key),
-        rescObject: (kind, key) => resources.rescObject(kind, key),
+        bucketObject: (kind, key) => resources.bucketObject(kind, key),
         bucketUrl: deps.publisher && ((object) => deps.publisher!.urlOf(object)),
         overrides: (song) => overrides.get(song.songKey),
         levelData: (chart) => levelOverrides.get(chart.name)?.dataKey,
@@ -266,13 +266,13 @@ export const createContext = (deps: AppDeps) => {
     const OLDEST: SectionLink = { type: 'oldest', rawOptions: {} }
     /** The newest releases of the versions the rating counts new (no utage, each song once at its hardest chart). */
     const newest = (count?: number) => {
-        const fresh = servedNewVersions()
-        return view.relations.releases((version) => fresh.has(version ?? ''), count)
+        const newSet = servedNewVersions()
+        return view.relations.releases((version) => newSet.has(version ?? ''), count)
     }
     /** The same of the other versions. */
     const oldest = (count?: number) => {
-        const fresh = servedNewVersions()
-        return view.relations.releases((version) => !fresh.has(version ?? ''), count)
+        const newSet = servedNewVersions()
+        return view.relations.releases((version) => !newSet.has(version ?? ''), count)
     }
     /** The levels a list shows: the Newest form's, else the search form's matches. */
     const listed = (search: { type: string; options: unknown }) =>
@@ -329,7 +329,7 @@ export const createContext = (deps: AppDeps) => {
             : undefined
     /** The level an Edit is made on, with Drive's notes to go back to. */
     const editLevel = (name: string) => {
-        const drive = view.driveCharts.get(name)
+        const drive = view.sourceCharts.get(name)
         return { name, driveNotesHash: drive && !drive.unbuildable ? (drive.notesHash ?? null) : null }
     }
     /** The search forms a request may see: the #MISCELLANEOUS and Hidden searches are for admins and moderators. */
@@ -346,18 +346,18 @@ export const createContext = (deps: AppDeps) => {
               ]
             : []),
     ]
-    /** Why a withheld playlist's songs aren't served: hidden, a level that doesn't build, or both. */
-    const withheldOf = (songs: Song[]): Withheld => ({
+    /** Why a staff-only playlist's songs aren't visible: hidden, a level that doesn't build, or both. */
+    const staffOnlyOf = (songs: Song[]): StaffOnly => ({
         hidden: songs.some((song) => hidden.has(song.songKey)),
         unbuildable: songs.some((song) => song.charts.some((chart) => chart.unbuildable !== undefined)),
     })
-    const problemLevelModel = (entry: Entry, problems: Withheld & { notesDiff: boolean }, bests?: Bests) => {
+    const problemLevelModel = (entry: Entry, problems: StaffOnly & { notesDiff: boolean }, bests?: Bests) => {
         const item = levelModel(entry, bests)
-        return { ...item, tags: [...withheldTags(problems), ...item.tags] }
+        return { ...item, tags: [...staffTags(problems), ...item.tags] }
     }
-    const withheldPlaylistModel = (playlist: Playlist, bests?: Bests) => {
+    const staffOnlyPlaylistModel = (playlist: Playlist, bests?: Bests) => {
         const item = playlistModel(playlist, bests)
-        return { ...item, tags: [...withheldTags(withheldOf(playlist.songs)), ...item.tags] }
+        return { ...item, tags: [...staffTags(staffOnlyOf(playlist.songs)), ...item.tags] }
     }
     return {
         deps,
@@ -409,9 +409,9 @@ export const createContext = (deps: AppDeps) => {
         levelSearchesFor,
         playlistSearchesFor,
         problemLines,
-        withheldOf,
+        staffOnlyOf,
         problemLevelModel,
-        withheldPlaylistModel,
+        staffOnlyPlaylistModel,
         /** The view served now; swapped whole by `reload` and `rebuildView`. */
         get view() {
             return view

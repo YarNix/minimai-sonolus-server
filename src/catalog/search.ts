@@ -45,7 +45,7 @@ export const compareLevels = (a: string, b: string) => {
  * The songs as served: available ones an admin hasn't hidden, without the charts the converter rejects, and none left
  * without a chart.
  */
-export const servedSongs = (songs: Song[], hidden: ReadonlySet<string> = new Set()): Song[] =>
+export const visibleSongs = (songs: Song[], hidden: ReadonlySet<string> = new Set()): Song[] =>
     songs.flatMap((song) => {
         if (song.status !== 'available' || hidden.has(song.songKey)) return []
         const charts = song.charts.filter((c) => c.unbuildable === undefined)
@@ -73,19 +73,19 @@ export const withLevelOverrides = (songs: Song[], overrides: ReadonlyMap<string,
               return { ...song, charts }
           })
 
-export const toEntries = (songs: Song[]): Entry[] => servedSongs(songs).flatMap((song) => song.charts.map((chart) => ({ song, chart })))
+export const toEntries = (songs: Song[]): Entry[] => visibleSongs(songs).flatMap((song) => song.charts.map((chart) => ({ song, chart })))
 
 /** Why a level isn't served: its song is hidden, it doesn't build, or both. */
-export type Withheld = { hidden: boolean; unbuildable: boolean }
+export type StaffOnly = { hidden: boolean; unbuildable: boolean }
 
 /** The levels only admins see: every level of an available song they hid, and every level that doesn't build. */
-export const withheldEntries = (songs: Song[], hidden: ReadonlySet<string>): (Entry & { withheld: Withheld })[] =>
+export const staffOnlyEntries = (songs: Song[], hidden: ReadonlySet<string>): (Entry & { staffOnly: StaffOnly })[] =>
     songs.flatMap((song) =>
         song.status !== 'available'
             ? []
             : song.charts.flatMap((chart) => {
-                  const withheld = { hidden: hidden.has(song.songKey), unbuildable: chart.unbuildable !== undefined }
-                  return withheld.hidden || withheld.unbuildable ? [{ song, chart, withheld }] : []
+                  const staffOnly = { hidden: hidden.has(song.songKey), unbuildable: chart.unbuildable !== undefined }
+                  return staffOnly.hidden || staffOnly.unbuildable ? [{ song, chart, staffOnly }] : []
               }),
     )
 
@@ -95,28 +95,28 @@ export type Problem = (typeof PROBLEMS)[number]
 export type Problems = Record<Problem, boolean>
 
 /**
- * Every level of an available song with a problem, in catalog order: the withheld ones (by name) and the served ones
+ * Every level of an available song with a problem, in catalog order: the staff-only ones (by name) and the visible ones
  * whose note counts differ (by name, so they share the served entries' objects).
  */
 export const problemEntries = (
     songs: Song[],
-    withheld: ReadonlyMap<string, Entry & { withheld: Withheld }>,
-    served: ReadonlyMap<string, Entry>,
+    staffOnly: ReadonlyMap<string, Entry & { staffOnly: StaffOnly }>,
+    visible: ReadonlyMap<string, Entry>,
 ): (Entry & { problems: Problems })[] =>
     songs.flatMap((song) =>
         song.status !== 'available'
             ? []
             : song.charts.flatMap((chart): (Entry & { problems: Problems })[] => {
-                  const held = withheld.get(chart.name)
+                  const held = staffOnly.get(chart.name)
                   if (held)
                       return [
                           {
                               song: held.song,
                               chart: held.chart,
-                              problems: { ...held.withheld, notesDiff: held.chart.notesDiff !== undefined },
+                              problems: { ...held.staffOnly, notesDiff: held.chart.notesDiff !== undefined },
                           },
                       ]
-                  const entry = served.get(chart.name)
+                  const entry = visible.get(chart.name)
                   return entry?.chart.notesDiff ? [{ ...entry, problems: { hidden: false, unbuildable: false, notesDiff: true } }] : []
               }),
     )

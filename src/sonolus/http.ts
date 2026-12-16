@@ -37,7 +37,7 @@ export const createHttp = (shared: ServerContext) => {
             const file = /^[0-9a-f]{40}$/.test(key) ? await watchableReplayFile(db, kind, key) : undefined
             if (!file) return void res.status(404).end()
             const publisher = deps.publisher
-            if (publisher && file.rescObject) return redirectTo(res, publisher.urlOf(file.rescObject))
+            if (publisher && file.bucketObject) return redirectTo(res, publisher.urlOf(file.bucketObject))
             const stored = await deps.store.get(replayObject(kind, key))
             if (!stored) return void res.status(404).end()
             res.set({

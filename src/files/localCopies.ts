@@ -31,7 +31,7 @@ export const dropLocalCopies = async (deps: { db: Database; store: ObjectStore; 
         const name = objectName(file.kind, file.key)
         const local = await deps.store.head(name)
         if (!local) continue
-        const copy = await deps.bucket.head(file.rescObject)
+        const copy = await deps.bucket.head(file.bucketObject)
         if (copy?.size !== local.size) {
             unconfirmed++
             continue

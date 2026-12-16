@@ -9,7 +9,7 @@ import { type RatingInput, playerRating } from '../scoring/rating.js'
 type Best = { levelName: string; achievementUnits: number; topGrade: string }
 
 /** The bests the rating counts: served levels with an internal level, utage aside, each new or not by its version. */
-export const ratingInputs = (bests: readonly Best[], levels: ReadonlyMap<string, Entry>, fresh: ReadonlySet<string>): RatingInput[] =>
+export const ratingInputs = (bests: readonly Best[], levels: ReadonlyMap<string, Entry>, newVersions: ReadonlySet<string>): RatingInput[] =>
     bests.flatMap((b) => {
         const entry = levels.get(b.levelName)
         if (!entry || entry.song.type === 'utage' || entry.chart.internalLevelValue === undefined) return []
@@ -19,7 +19,7 @@ export const ratingInputs = (bests: readonly Best[], levels: ReadonlyMap<string,
                 internalLevel: entry.chart.internalLevelValue,
                 achievementUnits: b.achievementUnits,
                 topGrade: b.topGrade,
-                isNew: fresh.has(entry.song.version ?? ''),
+                isNew: newVersions.has(entry.song.version ?? ''),
             },
         ]
     })
@@ -49,13 +49,16 @@ export const createRatings = (deps: RatingsDeps) => {
             list.push({ levelName: r.level_name, achievementUnits: r.achievement_units, topGrade: r.top_grade })
             byPlayer.set(r.player_id, list)
         }
-        const [levels, fresh] = [deps.levels(), deps.newVersions()]
+        const [levels, newVersions] = [deps.levels(), deps.newVersions()]
         // Everyone rated now, or asked for, is written; only the ratings that changed are.
         const players = all ? (await deps.db.query<{ id: string }>('select id from players where rating > 0')).map((p) => p.id) : ids
         const who = new Set([...players, ...byPlayer.keys()])
         await setRatings(
             deps.db,
-            [...who].map((id) => ({ playerId: id, rating: playerRating(ratingInputs(byPlayer.get(id) ?? [], levels, fresh)).rating })),
+            [...who].map((id) => ({
+                playerId: id,
+                rating: playerRating(ratingInputs(byPlayer.get(id) ?? [], levels, newVersions)).rating,
+            })),
         )
     }
 

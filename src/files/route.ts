@@ -10,7 +10,7 @@ import type { Publisher } from './publish.js'
 import { SingleFlight } from './singleFlight.js'
 import { readAll } from './sources.js'
 
-export type ResourceEntry = { kind: Kind; key: string; size: number; sha1?: string; rescObject?: string }
+export type ResourceEntry = { kind: Kind; key: string; size: number; sha1?: string; bucketObject?: string }
 /** A built file as it is recorded. */
 export type RecordedFile = { kind: Kind; key: string; size: number; sha1: string }
 
@@ -21,13 +21,13 @@ const sha1Of = (body: Buffer) => createHash('sha1').update(body).digest('hex')
  * URL), and the bucket object of each one copied there. `onRecord` hears each new or changed entry (to persist it).
  */
 export class ResourceIndex {
-    private entries = new Map<string, { size: number; sha1?: string; rescObject?: string }>()
+    private entries = new Map<string, { size: number; sha1?: string; bucketObject?: string }>()
 
     constructor(private onRecord?: (entry: RecordedFile) => void) {}
 
     /** Entries recorded earlier (from the database at startup). */
     load(entries: Iterable<ResourceEntry>) {
-        for (const { kind, key, size, sha1, rescObject } of entries) this.entries.set(objectName(kind, key), { size, sha1, rescObject })
+        for (const { kind, key, size, sha1, bucketObject } of entries) this.entries.set(objectName(kind, key), { size, sha1, bucketObject })
     }
 
     record(kind: Kind, key: string, body: Buffer) {
@@ -48,14 +48,14 @@ export class ResourceIndex {
     }
 
     /** The bucket object a file was copied to; undefined while it is served locally. */
-    rescObject(kind: string, key: string) {
-        return this.entries.get(objectName(kind, key))?.rescObject
+    bucketObject(kind: string, key: string) {
+        return this.entries.get(objectName(kind, key))?.bucketObject
     }
 
     /** Notes that a recorded file is in the bucket. */
-    setRescObject(kind: string, key: string, object: string) {
+    setBucketObject(kind: string, key: string, object: string) {
         const entry = this.entries.get(objectName(kind, key))
-        if (entry) entry.rescObject = object
+        if (entry) entry.bucketObject = object
     }
 }
 
@@ -154,7 +154,7 @@ export const createFiles = (deps: FileRouteDeps): Files => {
         if (!isKind(kind) || !/^[0-9a-f]{40}$/.test(key)) return void res.status(404).end()
         const name = objectName(kind, key)
         const publisher = deps.publisher
-        const published = publisher && deps.resources?.rescObject(kind, key)
+        const published = publisher && deps.resources?.bucketObject(kind, key)
         if (published) return redirectTo(res, publisher.urlOf(published))
         // A recorded file served from the local store is copied to the bucket for the next request.
         const publishLater = () => void (publisher && deps.resources?.sha1(kind, key) && publisher.publish(kind, key))

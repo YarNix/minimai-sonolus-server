@@ -139,8 +139,12 @@ describe('the catalog update', () => {
         await applyCatalog(target, { runId: 'r1', catalog: built.catalog, levelData: built.levelData, notesCheck: built.notesCheck })
         const chart = playable(built.catalog)
         const board = await db.transaction((tx) => boardForPlay(tx, chart.name, chart.notesHash!, built.catalog.scoreRules!, chart.notes!))
-        const settled = await applyCatalog(target, { runId: 'r2', catalog: withNotesChanged(built.catalog, chart.name), levelData: [] })
-        assert.deepEqual(settled.archived, [chart.name])
+        const boardChanges = await applyCatalog(target, {
+            runId: 'r2',
+            catalog: withNotesChanged(built.catalog, chart.name),
+            levelData: [],
+        })
+        assert.deepEqual(boardChanges.archived, [chart.name])
         assert.equal(await openBoard(db, chart.name), undefined)
         assert.deepEqual(
             (await listApplied(target.dir)).map((a) => a.runId),

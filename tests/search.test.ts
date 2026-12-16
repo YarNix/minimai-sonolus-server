@@ -7,7 +7,7 @@ import {
     paginate,
     parseRating,
     runQuery,
-    servedSongs,
+    visibleSongs,
     shuffle,
     toEntries,
     withLevelOverrides,
@@ -114,13 +114,13 @@ describe('served songs', () => {
     const broken = (c: typeof first) => ({ ...c!, unbuildable: "Invalid slide '[8:1]'" })
 
     it('leaves out the charts the converter rejects', () => {
-        const [song] = servedSongs([{ ...plain, charts: [broken(first), ...rest] }])
+        const [song] = visibleSongs([{ ...plain, charts: [broken(first), ...rest] }])
         assert.deepEqual(song?.charts, rest)
         assert.ok(!toEntries([{ ...plain, charts: [broken(first), ...rest] }]).some((e) => e.chart.name === first?.name))
     })
     it('leaves out a song with no chart left, and keeps an untouched song as it is', () => {
-        assert.deepEqual(servedSongs([{ ...plain, charts: plain.charts.map(broken) }]), [])
-        assert.equal(servedSongs([plain])[0], plain)
+        assert.deepEqual(visibleSongs([{ ...plain, charts: plain.charts.map(broken) }]), [])
+        assert.equal(visibleSongs([plain])[0], plain)
     })
 })
 

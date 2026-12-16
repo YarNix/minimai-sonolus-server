@@ -21,7 +21,7 @@ export const createApp = (deps: AppDeps) => {
     const counts = () => ({
         songs: shared.view.catalog.songs.length,
         levels: shared.view.entries.length,
-        unbuildable: shared.view.withheld.filter((e) => e.withheld.unbuildable).length,
+        unbuildable: shared.view.staffOnly.filter((e) => e.staffOnly.unbuildable).length,
         hidden: hidden.size,
     })
     return { app, sonolus, reload, catalog: () => shared.view.catalog, counts, ratingsIdle: () => ratings?.idle() ?? Promise.resolve() }

@@ -19,7 +19,7 @@ export const loadResources = async (db: Queryable): Promise<ResourceEntry[]> =>
         key: r.key,
         size: r.size,
         sha1: r.sha1,
-        ...(r.resc_object === null ? {} : { rescObject: r.resc_object }),
+        ...(r.resc_object === null ? {} : { bucketObject: r.resc_object }),
     }))
 
 /** Records built files; a file already recorded keeps its row, its size and hash brought up to date. */
@@ -43,10 +43,10 @@ export const copiedFiles = async (db: Queryable, kinds: readonly string[]) =>
             'select kind, key, resc_object from resources where resc_object is not null and kind = any($1::text[]) order by kind, key',
             [kinds],
         )
-    ).map((r) => ({ kind: r.kind, key: r.key, rescObject: r.resc_object }))
+    ).map((r) => ({ kind: r.kind, key: r.key, bucketObject: r.resc_object }))
 
 /** Records that a file was copied to the bucket as `object`. False when the file has no row (not recorded yet). */
-export const setRescObject = async (db: Queryable, key: string, object: string) =>
+export const setBucketObject = async (db: Queryable, key: string, object: string) =>
     (await db.query('update resources set resc_object = $2 where key = $1 returning 1', [key, object])).length > 0
 
 /** The level data keys whose built file has this SHA-1 (a play names its level data by hash). */

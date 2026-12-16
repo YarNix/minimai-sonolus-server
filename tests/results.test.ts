@@ -15,7 +15,7 @@ import { type Database } from '../src/db/database.js'
 import { boardRecords } from '../src/db/leaderboards.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
 import { bestScore } from '../src/db/results.js'
-import { saveResources, setRescObject } from '../src/db/resources.js'
+import { saveResources, setBucketObject } from '../src/db/resources.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { createPublisher } from '../src/files/publish.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
@@ -83,7 +83,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
         createPublisher({
             store,
             bucket: { store: bucket, publicUrl: 'https://files.example' },
-            record: (_kind, key, object) => setRescObject(db, key, object),
+            record: (_kind, key, object) => setBucketObject(db, key, object),
         })
     const { app, sonolus, reload, ratingsIdle } = createApp({
         publisher,

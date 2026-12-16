@@ -9,7 +9,7 @@ import { loadConfig } from '../src/config.js'
 import { type Database, openDatabase } from '../src/db/database.js'
 import { boardsOf, knownSongs, openBoard, recordLevels } from '../src/db/levels.js'
 import { MIGRATIONS_DIR, loadMigrations, migrate } from '../src/db/migrations.js'
-import { dataKeysBySha1, loadResources, saveResource, saveResources, setRescObject } from '../src/db/resources.js'
+import { dataKeysBySha1, loadResources, saveResource, saveResources, setBucketObject } from '../src/db/resources.js'
 import { bestScore, boardForPlay, dropBestFrom, insertReplay, raiseBest } from '../src/db/results.js'
 import { activeBan, banPlayer, profileBests, unbanPlayer } from '../src/db/players.js'
 import { DbSessions } from '../src/db/sessions.js'
@@ -295,8 +295,8 @@ describe('boards', () => {
     })
     it('are archived by new scoring rules; the next play makes a board under them', async () => {
         await play(db, second!)
-        const settled = await recordLevels(db, { ...catalog, scoreRules: 'next-rules' })
-        assert.deepEqual(settled.archived.sort(), [first!.name, second!.name].sort())
+        const boardChanges = await recordLevels(db, { ...catalog, scoreRules: 'next-rules' })
+        assert.deepEqual(boardChanges.archived.sort(), [first!.name, second!.name].sort())
         const board = await play(db, second!, second!.notesHash, 'next-rules')
         assert.deepEqual([(await openBoard(db, second!.name))?.id, (await openBoard(db, second!.name))?.scoreRules], [board, 'next-rules'])
         // Back on the old rules, the old boards reopen.
@@ -368,14 +368,14 @@ describe('resources', () => {
     it('bring back which files are in the bucket, recorded only for a file with a row', async () => {
         const db = await fresh()
         await saveResources(db, [{ kind: 'level_cover', key: 'k1', size: 5, sha1: 's'.repeat(40) }])
-        assert.equal(await setRescObject(db, 'k1', 'level/cover/k1'), true)
-        assert.equal(await setRescObject(db, 'k2', 'level/cover/k2'), false, 'not recorded yet')
+        assert.equal(await setBucketObject(db, 'k1', 'level/cover/k1'), true)
+        assert.equal(await setBucketObject(db, 'k2', 'level/cover/k2'), false, 'not recorded yet')
         const restarted = new ResourceIndex()
         restarted.load(await loadResources(db))
-        assert.equal(restarted.rescObject('level_cover', 'k1'), 'level/cover/k1')
+        assert.equal(restarted.bucketObject('level_cover', 'k1'), 'level/cover/k1')
         // A file whose bytes change (rebuilt under the same key) is served here again until it is copied anew.
         restarted.record('level_cover', 'k1', Buffer.from('other'))
-        assert.equal(restarted.rescObject('level_cover', 'k1'), undefined)
+        assert.equal(restarted.bucketObject('level_cover', 'k1'), undefined)
         await db.close()
     })
 })
@@ -432,7 +432,7 @@ describe('deleting files nothing refers to', () => {
         const [chart] = built
         const object = `level/data/${keyOf(chart!)}`
         await storeData(db, chart!)
-        await setRescObject(db, keyOf(chart!), object)
+        await setBucketObject(db, keyOf(chart!), object)
         const bucket = new MemoryStore()
         await bucket.put(object, Buffer.from('level'))
         await db.query(`update resources set unreferenced_since = now() - interval '8 days'`)
@@ -452,7 +452,7 @@ describe('local copies of files in the bucket', () => {
         const file = async (kind: string, key: string, local: string, copy?: string) => {
             const object = `${kind.replace('_', '/')}/${key}`
             await saveResources(db, [{ kind: kind as never, key, size: local.length, sha1: 's'.repeat(40) }])
-            await setRescObject(db, key, object)
+            await setBucketObject(db, key, object)
             await store.put(object, Buffer.from(local))
             if (copy !== undefined) await bucket.put(object, Buffer.from(copy))
             return object
@@ -490,11 +490,11 @@ describe('Drive downloads', () => {
         ]
         for (const [kind, key] of files) {
             await saveResources(db, [{ kind: kind as never, key: key!, size: 1, sha1: 's'.repeat(40) }])
-            if (kind !== 'background_image') await setRescObject(db, key!, `${kind}/${key}`)
+            if (kind !== 'background_image') await setBucketObject(db, key!, `${kind}/${key}`)
         }
         // The background isn't in the bucket yet: the cover stays for it.
         assert.deepEqual(await dropSources({ db, store, catalog }), { tracks: 1, covers: 0, unused: 1 })
-        await setRescObject(db, backgroundKey(copied)!, 'background')
+        await setBucketObject(db, backgroundKey(copied)!, 'background')
         assert.deepEqual(await dropSources({ db, store, catalog }), { tracks: 0, covers: 1, unused: 0 })
         assert.equal(await store.head(sourceObject(copied.files.track)), null)
         assert.equal(await store.head(sourceObject(copied.files.cover!)), null)
@@ -907,6 +907,6 @@ describe('runIngest', () => {
     it('stores level data without a database too', async () => {
         const { runs } = await ingestTwice()
         assert.equal(runs[0]!.storedData, built.length)
-        assert.equal(runs[0]!.settled, undefined)
+        assert.equal(runs[0]!.boardChanges, undefined)
     })
 })

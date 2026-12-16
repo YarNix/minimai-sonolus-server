@@ -3,7 +3,7 @@
 import type { DatabaseTag } from '@sonolus/core'
 import type { PostItemModel, ServerFormsModel } from '@sonolus/express'
 
-import type { Withheld } from '../catalog/search.js'
+import type { StaffOnly } from '../catalog/search.js'
 import { NOTES_DIFF, UNBUILDABLE } from '../sonolus/localization.js'
 import { type CatalogDiff, type Guard, describeCatalogDiff } from './catalogUpdate.js'
 import { editForm } from './edit.js'
@@ -158,7 +158,7 @@ export const LEVEL_ACTIONS = {
 } satisfies ServerFormsModel
 
 /** The tags in front of an item only admins and moderators see: Hidden, Unbuildable, Notes Diff. */
-export const withheldTags = (w: Withheld & { notesDiff?: boolean }): DatabaseTag[] => [
+export const staffTags = (w: StaffOnly & { notesDiff?: boolean }): DatabaseTag[] => [
     ...(w.hidden ? [{ title: { en: 'Hidden', ja: '非表示' }, icon: 'hide' as const }] : []),
     ...(w.unbuildable ? [{ title: UNBUILDABLE, icon: 'xMark' as const }] : []),
     ...(w.notesDiff ? [{ title: NOTES_DIFF, icon: 'warning' as const }] : []),

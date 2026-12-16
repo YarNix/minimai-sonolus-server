@@ -11,7 +11,7 @@ import type { ServerFormModel } from '@sonolus/express'
 import type { Song } from '../catalog/schema.js'
 import { SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import type { Database } from '../db/database.js'
-import { type Settled, settleBoards } from '../db/levels.js'
+import { type BoardChanges, settleBoards } from '../db/levels.js'
 import {
     type LevelOverride,
     OVERRIDE_KINDS,
@@ -99,7 +99,7 @@ export type EditDeps = {
     overrides: Map<string, SongOverrides>
     /** Every level's data override, served by items and checked against by results; kept up to date here. */
     levelOverrides: Map<string, LevelOverride>
-    /** Called after a level's data changed: what is served (and what is withheld) has to be worked out again. */
+    /** Called after a level's data changed: what is visible (and what is staff-only) has to be worked out again. */
     levelsChanged?: () => void
     /** The scoring rules boards are settled under; the engine's by default. */
     rules?: string
@@ -157,7 +157,7 @@ export const createEdits = (deps: EditDeps) => {
             if (b.original) await deps.store.put(`uploads/${b.key}`, b.original)
             await deps.store.put(objectName(b.kind, b.key), b.body, { contentType: b.contentType })
         }
-        const settled = await deps.db.transaction(async (tx): Promise<Settled | undefined> => {
+        const boardChanges = await deps.db.transaction(async (tx): Promise<BoardChanges | undefined> => {
             for (const source of ['upload', 'derived'] as const) {
                 const rows = built
                     .filter((b) => b.source === source)
@@ -184,9 +184,9 @@ export const createEdits = (deps: EditDeps) => {
         const said = (Object.keys(changes) as (keyof Changes)[]).map(
             (f) => `${f} ${current[f]?.slice(0, 8) ?? 'Drive'} → ${changes[f]?.slice(0, 8) ?? 'Drive'}`,
         )
-        const boards = settled && [
-            ...(settled.archived.length > 0 ? ['board archived'] : []),
-            ...(settled.reopened.length > 0 ? ['earlier board reopened'] : []),
+        const boards = boardChanges && [
+            ...(boardChanges.archived.length > 0 ? ['board archived'] : []),
+            ...(boardChanges.reopened.length > 0 ? ['earlier board reopened'] : []),
         ]
         const where = data === undefined ? song.songKey : `${level.name} (${song.songKey})`
         const line = `${who(admin)} edited ${where}: ${said.join(', ')}${boards?.length ? `; ${boards.join(', ')}` : ''}`

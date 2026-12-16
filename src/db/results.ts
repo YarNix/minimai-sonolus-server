@@ -255,7 +255,7 @@ export type ListedReplay = {
     configurationKey: string
     configurationHash: string
     /** The bucket objects of the replay's files and its level data, once copied there. */
-    rescObjects: { data?: string; configuration?: string; levelData?: string }
+    bucketObjects: { data?: string; configuration?: string; levelData?: string }
     accepted: boolean
     reason?: string
     achievementUnits?: number
@@ -311,7 +311,7 @@ const listed = (r: ListedRow): ListedReplay => ({
     dataHash: r.data_hash,
     configurationKey: r.configuration_key,
     configurationHash: r.configuration_hash,
-    rescObjects: {
+    bucketObjects: {
         ...(r.data_resc_object === null ? {} : { data: r.data_resc_object }),
         ...(r.configuration_resc_object === null ? {} : { configuration: r.configuration_resc_object }),
         ...(r.level_data_resc_object === null ? {} : { levelData: r.level_data_resc_object }),
@@ -489,5 +489,5 @@ export const watchableReplayFile = async (db: Queryable, kind: 'replay_data' | '
           where f.key = $1 and exists (select 1 from listed_replays w where w.${kind === 'replay_data' ? 'data_key' : 'configuration_key'} = $1)`,
         [key],
     )
-    return rows[0] && { rescObject: rows[0].resc_object ?? undefined }
+    return rows[0] && { bucketObject: rows[0].resc_object ?? undefined }
 }

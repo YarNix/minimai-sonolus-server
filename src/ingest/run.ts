@@ -9,7 +9,7 @@ import { indexZetaraku, type ZetarakuData } from '../catalog/zetaraku.js'
 import type { Config } from '../config.js'
 import type { Database } from '../db/database.js'
 import { levelBody } from 'sonolus-minimai-engine'
-import { type KnownSong, type Settled, knownSongs, recordLevels, songsWithoutIdentity } from '../db/levels.js'
+import { type KnownSong, type BoardChanges, knownSongs, recordLevels, songsWithoutIdentity } from '../db/levels.js'
 import { type ResourceRow, saveResources } from '../db/resources.js'
 import { ListedDrive, listAll } from '../drive/prefetch.js'
 import { type DriveSource, hasBatch } from '../drive/source.js'
@@ -41,7 +41,7 @@ export type IngestPaths = Pick<Config, 'songsJson' | 'zetarakuJson' | 'devSongs'
 /**
  * Reads songs.json and the metadata, ingests, and writes the catalog (only when it validates). Every level's data is
  * stored as it is built (a key already stored is skipped). With a database, the level data's rows, the songs and
- * levels and the settled boards are recorded first, so a failure there keeps the old catalog.
+ * levels and the board changes are recorded first, so a failure there keeps the old catalog.
  */
 export const runIngest = async (
     paths: IngestPaths,
@@ -108,16 +108,16 @@ export const runIngest = async (
             report,
             notesCheck,
             versions: diffVersions(versionsOfCatalog(previous), catalog),
-            settled: undefined,
+            boardChanges: undefined,
             downloads: sources.downloads,
             storedData,
             levelData,
         }
     }
-    let settled: Settled | undefined
+    let boardChanges: BoardChanges | undefined
     if (deps.db) {
         await saveResources(deps.db, levelData)
-        settled = await recordLevels(deps.db, catalog)
+        boardChanges = await recordLevels(deps.db, catalog)
     }
     const versions = diffVersions(versionsOfCatalog(previous), catalog)
     await mkdir(dirname(paths.catalogPath), { recursive: true })
@@ -131,6 +131,6 @@ export const runIngest = async (
     )
     log(describeDiff(versions))
     for (const line of changedLines(versions)) log(line)
-    if (settled) log(`boards: ${settled.archived.length} archived, ${settled.reopened.length} reopened`)
-    return { catalog, report, notesCheck, versions, settled, downloads: sources.downloads, storedData, levelData }
+    if (boardChanges) log(`boards: ${boardChanges.archived.length} archived, ${boardChanges.reopened.length} reopened`)
+    return { catalog, report, notesCheck, versions, boardChanges, downloads: sources.downloads, storedData, levelData }
 }
