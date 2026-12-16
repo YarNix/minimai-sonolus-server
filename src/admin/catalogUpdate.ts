@@ -243,7 +243,7 @@ export const withSong = (catalog: Catalog, song: Catalog['songs'][number]): Cata
 
 export type CatalogStepsDeps = {
     config: Config
-    /** The Drive to build from, made for each run (bulk work goes through its keyless folder view). */
+    /** The folder of songs to build from (Drive or local, `createDrive`), made for each run. */
     drive: () => DriveSource
     store: ObjectStore
     db?: Database

@@ -203,6 +203,11 @@ export const createContext = (deps: AppDeps) => {
         : undefined
     // At start: the catalog may have changed while the server was down.
     ratings?.recompute()
+    /** Builds the view again from the catalog served (after hiding a song or replacing level data), and the ratings with it. */
+    const rebuildView = () => {
+        view = viewOf(view.catalog)
+        ratings?.recompute()
+    }
 
     /** Serves a new catalog from the next request on; an invalid one is refused and the old one kept. */
     const reload = (catalog: Catalog) => {
@@ -235,7 +240,8 @@ export const createContext = (deps: AppDeps) => {
     const playlistModel = (playlist: Playlist, bests?: Bests) => toPlaylistModel(playlist, itemDeps, bests)
     /** The playlists of songs, once each, in the order of their first song. */
     const playlistsOf = (songs: Song[]) => [...new Set(songs.map((song) => view.playlistOf.get(song)!))]
-    // Each kind of link on its own, as the section type takes one search form or the other.
+    // The branches look alike but each narrows `SectionLink` to one member: a section's `search.value` type takes one
+    // search form at a time, so a single `{ search: { value: link } }` with the whole union doesn't type-check.
     const linked = (link?: SectionLink) =>
         !link
             ? {}
@@ -318,10 +324,7 @@ export const createContext = (deps: AppDeps) => {
                   resources,
                   overrides,
                   levelOverrides,
-                  levelsChanged: () => {
-                      view = viewOf(view.catalog)
-                      ratings?.recompute()
-                  },
+                  levelsChanged: rebuildView,
                   publisher: deps.publisher,
                   log: admin.log ?? (() => undefined),
                   record,
@@ -412,14 +415,11 @@ export const createContext = (deps: AppDeps) => {
         staffOnlyOf,
         problemLevelModel,
         staffOnlyPlaylistModel,
-        /** The view served now; swapped whole by `reload` and `rebuildView`. */
+        /** The view served now; swapped whole by `reload` and `rebuildView`. Read it through here, never destructured. */
         get view() {
             return view
         },
-        /** Builds the view again from the catalog served (after hiding or showing a song). */
-        rebuildView: () => {
-            view = viewOf(view.catalog)
-        },
+        rebuildView,
     }
 }
 

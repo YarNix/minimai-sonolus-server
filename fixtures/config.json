@@ -1,5 +1,6 @@
 {
-    "address": "http://localhost:3000",
+    "address": "http://localhost:3100",
+    "port": 3100,
     "sonolus": {
         "packPath": "./fixtures/pack"
     },

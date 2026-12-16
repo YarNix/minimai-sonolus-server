@@ -37,6 +37,7 @@ describe('config.json', () => {
     it('takes fixtures/config.json, which writes nothing outside fixtures/', () => {
         const config = loadConfig(JSON.parse(readFileSync('fixtures/config.json', 'utf8')))
         assert.equal(config.drive, 'folder:./fixtures/drive')
+        assert.notEqual(config.port, loadConfig({}).port, 'beside a server on the default port')
         const fixtures = resolve('fixtures')
         assert.ok(config.storage.kind === 'disk')
         for (const path of [config.catalogPath, config.storage.dir, config.packDir]) assert.ok(path.startsWith(fixtures), path)

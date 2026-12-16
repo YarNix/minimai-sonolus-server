@@ -170,7 +170,6 @@ export const installLevels = (shared: ServerContext, leaderboardsFor: Leaderboar
         if (hide) hidden.add(songKey)
         else hidden.delete(songKey)
         shared.rebuildView()
-        ratings?.recompute()
         const line = `${user.name}#${user.handle} ${hide ? 'hid' : 'showed'} ${songKey}`
         admin.log?.(line)
         record({ actor: user, kind: hide ? 'song.hide' : 'song.show', target: songKey, title: line })

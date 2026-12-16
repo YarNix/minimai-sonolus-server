@@ -68,7 +68,7 @@ builds Sonolus's web UI into `sonolusShare.publicPath`, which the server serves 
     CONFIG=fixtures/config.json npm run ingest
     CONFIG=fixtures/config.json npm start
 
-runs a small server from the songs in `fixtures/`, writing only to `fixtures/.out/` (PowerShell: `$env:CONFIG='fixtures/config.json'` first). Levels open but don't play without the real pack (above).
+runs a small server on port 3100 from the songs in `fixtures/`, writing only to `fixtures/.out/` (PowerShell: `$env:CONFIG='fixtures/config.json'` first). Levels open but don't play without the real pack (above).
 
 ## Maintenance
 
@@ -106,7 +106,7 @@ Settings come from `config.json` in the project folder; `CONFIG=<file>` reads an
 | `coverCdns.zetaraku` | its CDN | A cover shown until ours is built; empty to turn it off |
 | `database.url` | | `postgres://...` (`?sslmode=disable` for a local server without TLS), `pglite:<dir>` or `pglite:memory`. Without it: no accounts or results |
 | `database.caFile` | | The CA certificate of the database's TLS certificate |
-| `resultValidation` | `log` | Plays that fail the check: `log` keeps them unranked; `enforce` refuses them |
+| `resultValidation` | `log` | Plays that fail the check: `log` keeps them unranked; `enforce` refuses them. A change applies to new plays; stored ones keep their verdict |
 | `limits.databaseMb`, `limits.bucketGb` | `500`, `10` | Sizes the status page warns against |
 | `storage` | `{ "kind": "disk", "dir": "./data/store" }` | The working store (below): `disk`, `memory`, or `{ "kind": "s3", ... }` |
 | `publicBucket` | off | The public bucket (below): `endpoint`, `accessKeyId`, `secretAccessKey`, `bucket`, `publicUrl` |

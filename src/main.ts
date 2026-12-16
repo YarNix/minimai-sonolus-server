@@ -101,7 +101,6 @@ const reloadCatalog = async () => {
 }
 
 // Maintenance: the catalog update's runs (song data, build, review, apply; staged, rolled back, one song again).
-// Bulk work goes through the keyless folder view (createDrive's 'ingest' use), as `npm run ingest` does.
 const catalogs = catalogsDir(config)
 const maintenance = new Maintenance(
     catalogSteps({
