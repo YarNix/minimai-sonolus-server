@@ -85,7 +85,11 @@ export const deleteUnusedReplayFiles = async (
         return rows.length
     })
 
-/** Taken by whatever stores or deletes replay files. */
+/**
+ * Taken by whatever stores or deletes replay files: shared by uploads, which never conflict with each other, and alone
+ * by cleanup. An upload's store writes stay under it: written before, a reused file whose row cleanup is deleting
+ * could go between the write and the upload's row.
+ */
 export const REPLAY_FILES_LOCK = 727275
 
 /** Sessions past their expiry. Returns how many. */

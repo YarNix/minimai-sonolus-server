@@ -24,7 +24,7 @@ import { createBuilders } from '../src/files/builders.js'
 import type { ResultMode } from '../src/results/results.js'
 import { dataKey, objectName } from '../src/files/keys.js'
 import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
-import type { Retention } from '../src/db/retention.js'
+import { REPLAY_FILES_LOCK, type Retention } from '../src/db/retention.js'
 import { ratingText } from '../src/scoring/display.js'
 import { levelRating } from '../src/scoring/rating.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
@@ -61,9 +61,20 @@ const onOtherNotes = (): Catalog => {
     return next
 }
 
+/** The database, its statements (in transactions too) written down in `texts`. */
+const recording = (db: Database, texts: string[]): Database => ({
+    ...db,
+    query: (text, params) => (texts.push(text), db.query(text, params)),
+    transaction: (fn) =>
+        db.transaction((tx) =>
+            fn({ query: (text, params) => (texts.push(text), tx.query(text, params)), exec: (sql) => (texts.push(sql), tx.exec(sql)) }),
+        ),
+})
+
 /** A server on a fresh database with the sample catalog's songs and levels, and a signed-in player. */
-const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?: MemoryStore } = {}) => {
+const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?: MemoryStore; queries?: string[] } = {}) => {
     const db = await openDatabase('pglite:memory')
+    const queries = options.queries
     await migrate(db)
     await recordLevels(db, catalog)
     const sessions = new DbSessions(db)
@@ -83,7 +94,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
         store,
         builders: createBuilders(sources, simaiConverter),
         sessions,
-        results: { db, mode, retention, log: (line) => lines.push(line) },
+        results: { db: queries ? recording(db, queries) : db, mode, retention, log: (line) => lines.push(line) },
     })
     const { server, base } = listen(app)
     const player = profile('a'.repeat(64), 'player')
@@ -291,6 +302,23 @@ describe('submitting results, validation logged', () => {
         await s.serveCatalog(catalog)
         assert.equal((await s.replays()).length, stored)
         assert.match(s.lines.at(-1)!, /upload refused, the level serves other notes now/)
+    })
+})
+
+describe('the replay file lock', () => {
+    it('is shared by uploads, which never conflict with each other; only cleanup takes it alone', async () => {
+        const queries: string[] = []
+        const s = await serve('log', undefined, { queries })
+        try {
+            assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+            const locks = queries.filter((q) => q.includes(`(${REPLAY_FILES_LOCK})`))
+            assert.deepEqual(locks, [`select pg_advisory_xact_lock_shared(${REPLAY_FILES_LOCK})`])
+        } finally {
+            // Closed even when an assertion fails, or the open server keeps the test process from exiting.
+            s.server.close()
+            await s.ratingsIdle()
+            await s.db.close()
+        }
     })
 })
 
