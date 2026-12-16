@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { after, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import express from 'express'
 
@@ -11,7 +11,7 @@ import { buildKeyIndex, type BuildRequest, objectName } from '../src/files/keys.
 import { createPublisher } from '../src/files/publish.js'
 import { REDIRECT_CACHE_CONTROL, ResourceIndex, createFileHandler, createFiles } from '../src/files/route.js'
 import { FlakyStore, MemoryStore } from '../src/storage/memoryStore.js'
-import { ingestSample } from './support.js'
+import { ingestSample, listenDuringSuite } from './support.js'
 
 const { catalog } = await ingestSample()
 const index = buildKeyIndex(catalog)
@@ -51,11 +51,8 @@ describe('file route', () => {
             constants: BACKGROUND_CONSTANTS,
         }),
     )
-    const server = app.listen(0)
-    const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const base = listenDuringSuite(app)
     const get = (kind: string, key: string) => fetch(`${base()}/files/${objectName(kind, key)}`)
-
-    after(() => server.close())
 
     it("serves the backgrounds' constant files from memory, and only under their own key", async () => {
         for (const [kind, file] of [

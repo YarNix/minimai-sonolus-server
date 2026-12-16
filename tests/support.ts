@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { cp, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
-import { after } from 'node:test'
+import { after, before } from 'node:test'
 
 import { PGlite } from '@electric-sql/pglite'
 
@@ -95,4 +96,18 @@ export const migratedDatabase = async (): Promise<Database> => {
     const db = pgliteDatabase(new PGlite({ loadDataDir: await snapshot }))
     handedOut.push(db)
     return db
+}
+
+/**
+ * An HTTP app listening while a suite's tests run, and its base URL. Started in `before`, so a suite whose tests are
+ * all filtered out (`--test-name-pattern`) opens nothing: its `after` is skipped too, and a server opened in the suite's
+ * body would keep the process from exiting.
+ */
+export const listenDuringSuite = (app: { listen: (port: number) => import('node:http').Server }) => {
+    let server: import('node:http').Server | undefined
+    before(() => {
+        server = app.listen(0)
+    })
+    after(() => server?.close())
+    return () => `http://127.0.0.1:${(server!.address() as AddressInfo).port}`
 }

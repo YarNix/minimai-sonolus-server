@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
-import { after, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import type { ServiceUserId, ServiceUserProfile } from '@sonolus/core'
 import express from 'express'
@@ -12,7 +12,7 @@ import { MemorySessions } from '../src/admin/sessions.js'
 import { ADMIN_POST } from '../src/admin/sonolus.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { copyPack, ingestSample } from './support.js'
+import { copyPack, ingestSample, listenDuringSuite } from './support.js'
 
 const profile = (id: string, handle = 'tester'): ServiceUserProfile => ({
     id: id as ServiceUserId,
@@ -133,8 +133,7 @@ describe('admin HTTP routes', () => {
             },
         }),
     )
-    const { server, base } = listen(app)
-    after(() => server.close())
+    const base = listenDuringSuite(app)
     const call = (path: string, method = 'GET', token = 'secret') =>
         fetch(`${base()}${path}`, { method, headers: token ? { authorization: `Bearer ${token}` } : {} })
 
@@ -184,8 +183,7 @@ describe('server reload and the admin post', async () => {
         builders: createBuilders(sources, async () => Buffer.from('level')),
         admin: { sessions, adminIds: new Set(['a'.repeat(64)]), maintenance, reloadCatalog: async () => ++reloaded },
     })
-    const { server, base } = listen(app)
-    after(() => server.close())
+    const base = listenDuringSuite(app)
     const get = (path: string, session?: string) => fetch(`${base()}${path}`, { headers: session ? { 'sonolus-session': session } : {} })
     type Info = { buttons: { type: string; itemName?: string }[] }
 

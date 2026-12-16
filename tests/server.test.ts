@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
-import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import { packPath as freePackPath } from '@sonolus/free-pack'
 import { Type } from 'typebox'
@@ -13,7 +12,7 @@ import { Value } from 'typebox/value'
 
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
-import { FIXTURES, copyPack, ingestSample } from './support.js'
+import { FIXTURES, copyPack, ingestSample, listenDuringSuite } from './support.js'
 
 /** What /sonolus/info answers (Sonolus's ServerInfo), whatever the server is called. */
 const SERVER_INFO = Type.Object({
@@ -56,12 +55,9 @@ describe('Sonolus server over the sample catalog', async () => {
         shuffleSeed: () => 7,
         onErrorResponse: (line) => errorResponses.push(line),
     })
-    const server = app.listen(0)
-    const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const base = listenDuringSuite(app)
     const json = async <T>(path: string) => (await fetch(`${base()}${path}`)).json() as Promise<T>
     const list = (query = '') => json<List>(`/sonolus/levels/list${query}`)
-
-    after(() => server.close())
 
     it('answers the server info', async () => {
         assertServerInfo(await json('/sonolus/info'))
@@ -317,8 +313,7 @@ describe('song backgrounds', async () => {
         background: async (image) => Buffer.concat([Buffer.from('bg:'), image]),
     })
     const { app } = createApp({ config: { address: 'http://localhost', packDir: await copyPack() }, catalog, store, builders })
-    const server = app.listen(0)
-    const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const base = listenDuringSuite(app)
     const get = (path: string) => fetch(`${base()}${path}`)
     type Srl = { url: string; hash?: string }
     type Background = {
@@ -334,8 +329,6 @@ describe('song backgrounds', async () => {
     type Level = { useBackground: { useDefault: boolean; item?: Background } }
     const song = catalog.songs.find((s) => s.title === 'Plain Song')!
     const level = async () => ((await (await get(`/sonolus/levels/${song.charts[0]!.name}`)).json()) as { item: Level }).item
-
-    after(() => server.close())
 
     it('uses the default background until the image and the cover are built, and builds them', async () => {
         assert.deepEqual((await level()).useBackground, { useDefault: true })
@@ -384,9 +377,8 @@ describe('the web UI', async () => {
         builders,
         share: { mode: 'spa', publicPath: webDir },
     })
-    const server = app.listen(0)
-    const get = (path: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)
-    after(() => server.close())
+    const base = listenDuringSuite(app)
+    const get = (path: string) => fetch(`${base()}${path}`)
 
     it('serves its page at / and its item pages, and its files', async () => {
         for (const path of ['/', '/levels/anything', '/playlists/list']) {
