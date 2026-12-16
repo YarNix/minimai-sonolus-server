@@ -1,6 +1,6 @@
-// Deleting replays past the cap or the age, with their files, and the nightly cleanup: those replays, expired
-// sessions, stale pending uploads, built files nothing has referred to for a week, the local copies of files kept in
-// the bucket, and the Drive downloads nothing will build from.
+// Deleting replays past the cap or the age, with their files, and the cleanup (at start, and by admin.cleanupSchedule):
+// those replays, expired sessions, stale pending uploads, built files nothing has referred to for a week, the local
+// copies of files kept in the bucket, and the Drive downloads nothing will build from.
 import type { Activity } from '../admin/activity.js'
 import { trimActivity } from '../db/activity.js'
 import type { Database } from '../db/database.js'
@@ -67,28 +67,26 @@ export const runCleanup = async (deps: RetentionDeps) => {
     const files = await sweepFiles(deps)
     const local = deps.bucket && (await dropLocalCopies({ db: deps.db, store: deps.store, bucket: deps.bucket }))
     const sources = deps.bucket && deps.catalog && (await dropSources({ db: deps.db, store: deps.store, catalog: deps.catalog() }))
-    deps.log?.(
-        `cleanup: ${replays} replays, ${purged} deleted replays, ${sessions} expired sessions, ${pending} stale pending uploads deleted; ` +
-            `${files.stamped} files no longer referenced, ${files.deleted} deleted after ${FILE_GRACE_DAYS} days` +
-            (local
-                ? `; ${local.deleted} local copies of bucket files deleted${local.unconfirmed ? `, ${local.unconfirmed} kept (not in the bucket as stored)` : ''}`
-                : '') +
-            (sources ? `; Drive downloads deleted: ${sources.tracks} tracks, ${sources.covers} covers, ${sources.unused} unused` : ''),
-    )
-    return { replays, purged, sessions, pending, files, ...(local ? { local } : {}), ...(sources ? { sources } : {}) }
+    const counts = { replays, purged, sessions, pending, files, ...(local ? { local } : {}), ...(sources ? { sources } : {}) }
+    deps.log?.(`cleanup: ${summarizeCleanup(counts)}`)
+    return counts
 }
 
-const DAY = 24 * 60 * 60_000
-
-/** Runs the cleanup a minute after start, then daily. Returns a stop function. */
-export const scheduleCleanup = (deps: RetentionDeps, { firstMs = 60_000, everyMs = DAY } = {}) => {
-    const run = () =>
-        void runCleanup(deps).catch((error: unknown) =>
-            deps.log?.(`cleanup failed: ${error instanceof Error ? error.message : String(error)}`),
-        )
-    const first = setTimeout(run, firstMs)
-    const daily = setInterval(run, everyMs)
-    first.unref()
-    daily.unref()
-    return () => (clearTimeout(first), clearInterval(daily))
+export type CleanupCounts = {
+    replays: number
+    purged: number
+    sessions: number
+    pending: number
+    files: Awaited<ReturnType<typeof sweepFiles>>
+    local?: Awaited<ReturnType<typeof dropLocalCopies>>
+    sources?: Awaited<ReturnType<typeof dropSources>>
 }
+
+/** What a cleanup deleted, one line. */
+export const summarizeCleanup = ({ replays, purged, sessions, pending, files, local, sources }: CleanupCounts) =>
+    `${replays} replays, ${purged} deleted replays, ${sessions} expired sessions, ${pending} stale pending uploads deleted; ` +
+    `${files.stamped} files no longer referenced, ${files.deleted} deleted after ${FILE_GRACE_DAYS} days` +
+    (local
+        ? `; ${local.deleted} local copies of bucket files deleted${local.unconfirmed ? `, ${local.unconfirmed} kept (not in the bucket as stored)` : ''}`
+        : '') +
+    (sources ? `; Drive downloads deleted: ${sources.tracks} tracks, ${sources.covers} covers, ${sources.unused} unused` : '')

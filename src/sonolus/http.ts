@@ -19,7 +19,7 @@ export type HttpParts = {
     sonolus: SonolusApp
     catalogState: CatalogState
     db?: Database
-    deps: Pick<AppDeps, 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store' | 'commit'>
+    deps: Pick<AppDeps, 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store' | 'commit' | 'adminRoutes'>
 }
 
 export const createHttp = (parts: HttpParts) => {
@@ -45,6 +45,7 @@ export const createHttp = (parts: HttpParts) => {
     app.get('/robots.txt', (_req, res) => {
         res.type('text/plain').set('Cache-Control', 'public, max-age=86400').send(ROBOTS_TXT)
     })
+    if (deps.adminRoutes) app.use(deps.adminRoutes)
     if (db) {
         // A stored replay's files, for watching it: only the files of a replay that can be watched are served, from the
         // bucket once copied there.

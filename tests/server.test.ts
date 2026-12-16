@@ -10,6 +10,9 @@ import { packPath as freePackPath } from '@sonolus/free-pack'
 import { Type } from 'typebox'
 import { Value } from 'typebox/value'
 
+import { createAdminRouter } from '../src/admin/http.js'
+import { Jobs } from '../src/admin/jobs.js'
+import { Maintenance } from '../src/admin/maintenance.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
 import { FIXTURES, copyPack, ingestSample, listenDuringSuite } from './support.js'
@@ -376,9 +379,20 @@ describe('the web UI', async () => {
         store,
         builders,
         share: { mode: 'spa', publicPath: webDir },
+        adminRoutes: createAdminRouter('secret', {
+            maintenance: new Maintenance(() => []),
+            jobs: new Jobs(),
+            reloadCatalog: async () => 0,
+        }),
     })
     const base = listenDuringSuite(app)
     const get = (path: string) => fetch(`${base()}${path}`)
+
+    it('leaves the /admin routes to the server', async () => {
+        const res = await fetch(`${base()}/admin/drain`, { method: 'POST', headers: { authorization: 'Bearer secret' } })
+        assert.equal(res.status, 200)
+        assert.deepEqual(await res.json(), { drained: true, waiting: [] })
+    })
 
     it('serves its page at / and its item pages, and its files', async () => {
         for (const path of ['/', '/levels/anything', '/playlists/list']) {

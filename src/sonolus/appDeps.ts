@@ -1,5 +1,7 @@
 // What `createApp` is given: the catalog, storage and files, sign-in, the admin's tools, results. Screens take a `Pick`
 // of the fields they use.
+import type { Router } from 'express'
+
 import type { Activity } from '../admin/activity.js'
 import type { SessionStore } from '../admin/sessions.js'
 import type { SonolusAdminDeps } from '../admin/sonolus.js'
@@ -35,6 +37,8 @@ export type AppDeps = {
     share?: ShareConfig
     /** The git commit the server runs: `/healthz` answers it, so a deploy can tell the new version came up. */
     commit?: string
+    /** The /admin routes for scripts and the deploy (src/admin/http.ts), answered before the web UI's pages. */
+    adminRoutes?: Router
     /** Seeds random order. Defaults to a new seed per request: every request is a fresh shuffle (pages are independent draws). */
     shuffleSeed?: () => number
     /** Sonolus sign-in; also given by `admin`. Without either the server has no sign-in. */

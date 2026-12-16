@@ -33,6 +33,8 @@ describe('config.json', () => {
         assert.equal(config.adminToken, undefined)
         assert.equal(config.googleApiKey, undefined)
         assert.equal(config.databaseUrl, undefined)
+        assert.equal(config.cleanupSchedule, undefined, 'no cleanup schedule unless one is set')
+        assert.equal(loadConfig({ admin: { cleanupSchedule: '03:00' } }).cleanupSchedule, '03:00')
     })
     it('takes fixtures/config.json, which writes nothing outside fixtures/', () => {
         const config = loadConfig(JSON.parse(readFileSync('fixtures/config.json', 'utf8')))

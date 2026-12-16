@@ -1,6 +1,6 @@
 // The home screen (server info and its buttons), the posts with the server's own (status, catalog), and sign-in.
 
-import { ADMIN_POST, adminPost, catalogLines, describeMaintenance, rollbackForm } from '../admin/sonolus.js'
+import { ADMIN_POST, adminPost, catalogLines, describeCleanup, describeJobs, describeMaintenance, rollbackForm } from '../admin/sonolus.js'
 import type { MaintenanceJob } from '../admin/maintenance.js'
 import type { SessionUser } from '../admin/sessions.js'
 import { activeBan } from '../db/players.js'
@@ -78,10 +78,17 @@ export const installHome = (parts: HomeParts) => {
                                   ? await Promise.all([admin.catalog.staged(), admin.catalog.applied()])
                                   : [undefined, []]
                               stagedNow = staged !== undefined
+                              const description = [
+                                  admin.jobs && describeJobs(admin.jobs.status()),
+                                  describeMaintenance(admin.maintenance.status()),
+                                  admin.cleanup && describeCleanup(admin.cleanup.status()),
+                                  admin.catalog && catalogLines(staged, applied).join('\n'),
+                              ]
                               return {
-                                  description: `${describeMaintenance(admin.maintenance.status())}${admin.catalog ? `\n\n${catalogLines(staged, applied).join('\n')}` : ''}`,
+                                  description: description.filter(Boolean).join('\n\n'),
                                   actions: {
                                       run: true,
+                                      ...(admin.cleanup ? { cleanup: true } : {}),
                                       ...(staged ? { applyStaged: true, discardStaged: true } : {}),
                                       ...(applied.length ? { rollback: rollbackForm(applied) } : {}),
                                       reload: true,
@@ -93,6 +100,7 @@ export const installHome = (parts: HomeParts) => {
                                   admin.maintenance.start(`admin ${user.handle}`, user, job) ? undefined : 400
                               if (value.type === 'run')
                                   return start(value.options.mode === 'apply' ? { kind: 'update', apply: 'always' } : { kind: 'build' })
+                              if (value.type === 'cleanup') return admin.cleanup?.start(`admin ${user.handle}`, user) ? undefined : 400
                               if (value.type === 'applyStaged') return start({ kind: 'applyStaged' })
                               if (value.type === 'rollback') {
                                   const runId = typeof value.options.runId === 'string' ? value.options.runId : ''

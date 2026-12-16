@@ -6,8 +6,9 @@ import type { ServiceUserId, ServiceUserProfile } from '@sonolus/core'
 import express from 'express'
 
 import { createAdminRouter } from '../src/admin/http.js'
+import { Cleanup, Jobs } from '../src/admin/jobs.js'
 import { Maintenance, type MaintenanceStep } from '../src/admin/maintenance.js'
-import { nextRun, parseWeekly, startWeekly } from '../src/admin/schedule.js'
+import { nextRun, parseSchedule, previousRun, startSchedule } from '../src/admin/schedule.js'
 import { MemorySessions } from '../src/admin/sessions.js'
 import { ADMIN_POST } from '../src/admin/sonolus.js'
 import { createBuilders } from '../src/files/builders.js'
@@ -34,25 +35,40 @@ const listen = (app: express.Express) => {
     return { server, base: () => `http://127.0.0.1:${(server.address() as AddressInfo).port}` }
 }
 
-describe('weekly schedule', () => {
-    it('reads a day and a UTC time, and refuses anything else', () => {
-        assert.deepEqual(parseWeekly('sun 04:00'), { day: 0, hour: 4, minute: 0 })
-        assert.deepEqual(parseWeekly('Monday 23:30'), { day: 1, hour: 23, minute: 30 })
-        assert.throws(() => parseWeekly('sunday'), /sun 04:00/)
-        assert.throws(() => parseWeekly('sun 25:00'), /sun 04:00/)
+describe('schedules', () => {
+    it('reads a day and a UTC time, or a time alone for every day, and refuses anything else', () => {
+        assert.deepEqual(parseSchedule('sun 04:00', 'key'), { day: 0, hour: 4, minute: 0 })
+        assert.deepEqual(parseSchedule('Monday 23:30', 'key'), { day: 1, hour: 23, minute: 30 })
+        assert.deepEqual(parseSchedule('03:00', 'key'), { hour: 3, minute: 0 })
+        assert.throws(
+            () => parseSchedule('sunday', 'admin.cleanupSchedule'),
+            /admin\.cleanupSchedule must look like "03:00" or "sun 04:00"/,
+        )
+        assert.throws(() => parseSchedule('sun 25:00', 'key'), /key must look like/)
+        assert.throws(() => parseSchedule('24:00', 'key'), /key must look like/)
     })
-    it('finds the next time strictly after now', () => {
-        const sunday4 = parseWeekly('sun 04:00')
+    it('finds the next time strictly after now, across week ends and midnight', () => {
+        const sunday4 = parseSchedule('sun 04:00', 'key')
         assert.equal(nextRun(sunday4, new Date('2026-11-19T12:00:00Z')).toISOString(), '2026-11-22T04:00:00.000Z')
         assert.equal(nextRun(sunday4, new Date('2026-11-22T03:59:00Z')).toISOString(), '2026-11-22T04:00:00.000Z')
         assert.equal(nextRun(sunday4, new Date('2026-11-22T04:00:00Z')).toISOString(), '2026-11-29T04:00:00.000Z')
+        const daily3 = parseSchedule('03:00', 'key')
+        assert.equal(nextRun(daily3, new Date('2026-12-31T02:59:00Z')).toISOString(), '2026-12-31T03:00:00.000Z')
+        assert.equal(nextRun(daily3, new Date('2026-12-31T03:00:00Z')).toISOString(), '2027-01-01T03:00:00.000Z')
+    })
+    it('finds the last time at or before now', () => {
+        const sunday4 = parseSchedule('sun 04:00', 'key')
+        assert.equal(previousRun(sunday4, new Date('2026-11-22T04:00:00Z')).toISOString(), '2026-11-22T04:00:00.000Z')
+        assert.equal(previousRun(sunday4, new Date('2026-11-22T03:59:00Z')).toISOString(), '2026-11-15T04:00:00.000Z')
+        const daily3 = parseSchedule('03:00', 'key')
+        assert.equal(previousRun(daily3, new Date('2027-01-01T02:00:00Z')).toISOString(), '2026-12-31T03:00:00.000Z')
     })
     it('runs the job at each time and arms the next', () => {
         let now = new Date('2026-11-19T12:00:00Z')
         const timers: { fn: () => void; ms: number }[] = []
         const seen: string[] = []
         let runs = 0
-        startWeekly(parseWeekly('sun 04:00'), () => runs++, {
+        startSchedule(parseSchedule('sun 04:00', 'key'), () => runs++, {
             now: () => now,
             onNext: (at) => seen.push(at.toISOString()),
             setTimer: (fn, ms) => (timers.push({ fn, ms }), () => undefined),
@@ -122,11 +138,17 @@ describe('admin HTTP routes', () => {
     let reloads = 0
     let failReload = false
     let release: (() => void) | undefined
-    const maintenance = new Maintenance(() => [step('wait', () => new Promise((r) => (release = () => r('ok'))))], { onLog: quiet })
+    let releaseCleanup: (() => void) | undefined
+    const jobs = new Jobs()
+    const maintenance = new Maintenance(() => [step('wait', () => new Promise((r) => (release = () => r('ok'))))], { jobs, onLog: quiet })
+    const cleanup = new Cleanup(() => new Promise((r) => (releaseCleanup = () => r('nothing to delete'))), { jobs, onLog: quiet })
     const app = express()
     app.use(
         createAdminRouter('secret', {
             maintenance,
+            jobs,
+            cleanup,
+            commit: 'c0ffee',
             reloadCatalog: async () => {
                 if (failReload) throw new Error('bad catalog')
                 return ++reloads
@@ -136,6 +158,7 @@ describe('admin HTTP routes', () => {
     const base = listenDuringSuite(app)
     const call = (path: string, method = 'GET', token = 'secret') =>
         fetch(`${base()}${path}`, { method, headers: token ? { authorization: `Bearer ${token}` } : {} })
+    const json = async (path: string, method = 'GET') => (await call(path, method)).json() as Promise<Record<string, unknown>>
 
     it('needs the token, and names its setting', async () => {
         const refused = await call('/admin/status', 'GET', '')
@@ -152,6 +175,33 @@ describe('admin HTTP routes', () => {
         release?.()
         await maintenance.running
     })
+    it('starts a cleanup once, and gives the jobs and the commit in the status', async () => {
+        assert.equal((await call('/admin/cleanup', 'POST')).status, 202)
+        assert.equal((await call('/admin/cleanup', 'POST')).status, 409)
+        await new Promise((r) => setImmediate(r))
+        const status = await json('/admin/status')
+        assert.deepEqual(status.jobs, { drained: false, running: 'cleanup', waiting: [] })
+        assert.equal((status.cleanup as { running: boolean }).running, true)
+        assert.equal(status.commit, 'c0ffee')
+        releaseCleanup?.()
+        await cleanup.running
+        assert.equal(((await json('/admin/status')).cleanup as { summary: string }).summary, 'nothing to delete')
+    })
+    it('drains: answers the job running, starts nothing new until undrained', async () => {
+        maintenance.start('test')
+        await new Promise((r) => setImmediate(r))
+        assert.deepEqual(await json('/admin/drain', 'POST'), { drained: true, running: 'maintenance', waiting: [] })
+        assert.equal((await call('/admin/cleanup', 'POST')).status, 409)
+        release?.()
+        await maintenance.running
+        assert.deepEqual(await json('/admin/drain', 'POST'), { drained: true, waiting: [] })
+        assert.equal((await call('/admin/maintenance', 'POST')).status, 409)
+        assert.deepEqual(await json('/admin/undrain', 'POST'), { drained: false, waiting: [] })
+        assert.equal((await call('/admin/cleanup', 'POST')).status, 202)
+        await new Promise((r) => setImmediate(r))
+        releaseCleanup?.()
+        await cleanup.running
+    })
     it('reloads the catalog and reports a failure', async () => {
         assert.deepEqual(await (await call('/admin/reload', 'POST')).json(), { songs: 1 })
         failReload = true
@@ -161,7 +211,7 @@ describe('admin HTTP routes', () => {
     })
     it('does not exist without a token', async () => {
         const bare = express()
-        bare.use(createAdminRouter(undefined, { maintenance, reloadCatalog: async () => 0 }))
+        bare.use(createAdminRouter(undefined, { maintenance, jobs, reloadCatalog: async () => 0 }))
         const other = listen(bare)
         assert.equal((await fetch(`${other.base()}/admin/status`)).status, 404)
         other.server.close()
@@ -174,14 +224,17 @@ describe('server reload and the admin post', async () => {
     const admin = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
     const player = (await sessions.create(profile('b'.repeat(64), 'player'))).session
     let ran = 0
-    const maintenance = new Maintenance(() => [step('noop', async () => (ran++, 'ok'))], { onLog: quiet })
+    let cleaned = 0
+    const jobs = new Jobs()
+    const maintenance = new Maintenance(() => [step('noop', async () => (ran++, 'ok'))], { jobs, onLog: quiet })
+    const cleanup = new Cleanup(async () => (cleaned++, '2 replays deleted'), { jobs, onLog: quiet })
     let reloaded = 0
     const { app, reload } = createApp({
         config: { address: 'http://localhost', packDir: await copyPack() },
         catalog,
         store,
         builders: createBuilders(sources, async () => Buffer.from('level')),
-        admin: { sessions, adminIds: new Set(['a'.repeat(64)]), maintenance, reloadCatalog: async () => ++reloaded },
+        admin: { sessions, adminIds: new Set(['a'.repeat(64)]), maintenance, jobs, cleanup, reloadCatalog: async () => ++reloaded },
     })
     const base = listenDuringSuite(app)
     const get = (path: string, session?: string) => fetch(`${base()}${path}`, { headers: session ? { 'sonolus-session': session } : {} })
@@ -220,7 +273,7 @@ describe('server reload and the admin post', async () => {
         assert.ok(details.item.title)
         assert.deepEqual(
             details.actions.map((a) => a.type),
-            ['run', 'reload'],
+            ['run', 'cleanup', 'reload'],
         )
         assert.equal(((await (await get('/sonolus/posts/list', player)).json()) as { items: unknown[] }).items.length, 0)
     })
@@ -237,5 +290,25 @@ describe('server reload and the admin post', async () => {
         assert.equal(ran, 1)
         assert.equal((await submit('reload', admin)).status, 200)
         assert.equal(reloaded, 1)
+    })
+    it('runs a cleanup from the post, shows both jobs, and says when drained', async () => {
+        const submit = (type: string) =>
+            fetch(`${base()}/sonolus/posts/maintenance/submit`, {
+                method: 'POST',
+                headers: { 'sonolus-session': admin, 'content-type': 'application/json' },
+                body: JSON.stringify({ values: `type=${type}` }),
+            })
+        const description = async () =>
+            ((await (await get('/sonolus/posts/maintenance', admin)).json()) as { description: string }).description
+        assert.match(await description(), /Cleanup not run since the server started/)
+        assert.match(await description(), /No cleanup schedule \(admin\.cleanupSchedule\)/)
+        assert.equal((await submit('cleanup')).status, 200)
+        await cleanup.running
+        assert.equal(cleaned, 1)
+        assert.match(await description(), /Cleanup last finished .+ \(admin admin\): 2 replays deleted/)
+        jobs.drain()
+        assert.match(await description(), /Drained for a deploy/)
+        assert.equal((await submit('cleanup')).status, 400)
+        jobs.undrain()
     })
 })

@@ -7,6 +7,7 @@ import type { StaffOnly } from '../catalog/search.js'
 import { NOTES_DIFF, UNBUILDABLE } from '../sonolus/localization.js'
 import { type CatalogDiff, type Guard, describeCatalogDiff } from './catalogUpdate.js'
 import { editForm } from './edit.js'
+import type { Cleanup, CleanupStatus, Jobs, JobsStatus } from './jobs.js'
 import type { Maintenance, MaintenanceStatus } from './maintenance.js'
 import type { SessionStore } from './sessions.js'
 
@@ -23,6 +24,10 @@ export type SonolusAdminDeps = {
     /** Sonolus user ids (64 hex characters, `admin.userIds`) who count as `admin` on top of their roles. */
     adminIds: ReadonlySet<string>
     maintenance: Maintenance
+    /** The queue maintenance and cleanup run on: the post says when a deploy drained it. */
+    jobs?: Jobs
+    /** The cleanup runs (with a database): the post shows them, and runs one. */
+    cleanup?: Cleanup
     reloadCatalog: () => Promise<number>
     /** Hears each change an admin makes from the app (who, what). */
     log?: (line: string) => void
@@ -86,6 +91,15 @@ export const ADMIN_ACTIONS = {
                 values: { build: { en: 'Build only (review)' }, apply: { en: 'Build and apply' } },
             },
         },
+    },
+    cleanup: {
+        title: { en: 'Run cleanup now' },
+        icon: 'delete',
+        description: {
+            en: 'Delete old replays, expired sessions and stale uploads, and the files nothing uses. After a maintenance running, if one is.',
+        },
+        requireConfirmation: true,
+        options: {},
     },
     applyStaged: {
         title: { en: 'Apply staged' },
@@ -174,6 +188,26 @@ export const describeMaintenance = (s: MaintenanceStatus) =>
         ...s.summary,
         s.nextRun ? `Next scheduled run: ${s.nextRun}` : 'No schedule (admin.maintenanceSchedule)',
         s.log.length ? `\nLast log lines:\n${s.log.slice(-12).join('\n')}` : undefined,
+    ]
+        .filter(Boolean)
+        .join('\n')
+
+export const describeCleanup = (s: CleanupStatus) =>
+    [
+        s.running
+            ? `Cleanup running since ${s.startedAt} (${s.trigger})`
+            : s.finishedAt
+              ? `Cleanup last ${s.ok ? 'finished' : 'FAILED'} ${s.finishedAt} (${s.trigger}): ${s.error ?? s.summary}`
+              : 'Cleanup not run since the server started',
+        s.nextRun
+            ? `Next scheduled cleanup: ${s.nextRun}`
+            : 'No cleanup schedule (admin.cleanupSchedule): one runs a minute after each start',
+    ].join('\n')
+
+export const describeJobs = (j: JobsStatus) =>
+    [
+        j.drained ? 'Drained for a deploy: no job starts until it ends' : undefined,
+        j.waiting.length ? `Waiting: ${j.waiting.join(', ')}` : undefined,
     ]
         .filter(Boolean)
         .join('\n')

@@ -52,8 +52,10 @@ export type Config = {
     adminToken?: string
     /** Sonolus user ids (64 hex) that see the admin post in the app. */
     adminUserIds: string[]
-    /** Weekly maintenance, such as `sun 04:00` (UTC); off when unset. */
+    /** Maintenance, weekly (`sun 04:00`) or daily (`04:00`), in UTC; off when unset. */
     maintenanceSchedule?: string
+    /** Cleanup, in the same form; unset, it runs only a minute after each start. */
+    cleanupSchedule?: string
     /** Maintenance ingests every song (`all`) or only dev-songs.txt (`dev`). */
     maintenanceScope: 'all' | 'dev'
     /** Drive API key for ApiDriveSource; the server then fetches files through the API. */
@@ -131,6 +133,7 @@ export const configSchema = Type.Object(
                     token: Opt(Type.String()),
                     userIds: Opt(Type.Array(Type.String())),
                     maintenanceSchedule: Opt(Type.String()),
+                    cleanupSchedule: Opt(Type.String()),
                     maintenanceScope: Opt(Type.Union([Type.Literal('all'), Type.Literal('dev')])),
                 },
                 strict,
@@ -223,6 +226,7 @@ export const loadConfig = (file: unknown = readConfigFile()): Config => {
         adminToken: set(c.admin?.token),
         adminUserIds: (c.admin?.userIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean),
         maintenanceSchedule: set(c.admin?.maintenanceSchedule),
+        cleanupSchedule: set(c.admin?.cleanupSchedule),
         maintenanceScope: c.admin?.maintenanceScope ?? 'all',
         googleApiKey: set(c.drive?.googleApiKey),
         coverCdns: { zetaraku: base(c.coverCdns?.zetaraku ?? 'https://dp4p6x0xfi5o9.cloudfront.net/maimai/img/cover') },

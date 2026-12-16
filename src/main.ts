@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path'
 import { createActivity } from './admin/activity.js'
 import { catalogSteps, catalogsDir, discardStaged, listApplied, readStaged } from './admin/catalogUpdate.js'
 import { createAdminRouter } from './admin/http.js'
-import { Maintenance } from './admin/maintenance.js'
-import { parseWeekly, startWeekly } from './admin/schedule.js'
+import { Cleanup, Jobs } from './admin/jobs.js'
+import { Maintenance, catchUp } from './admin/maintenance.js'
+import { parseSchedule, startSchedule } from './admin/schedule.js'
 import { createCounters, scheduleDailyReport } from './admin/report.js'
 import { MemorySessions } from './admin/sessions.js'
 import { createStatus } from './admin/status.js'
@@ -16,6 +17,7 @@ import type { Catalog } from './catalog/schema.js'
 import { createPublicBucket, createDrive, createStore, loadConfig } from './config.js'
 import { simaiConverter } from './converter/index.js'
 import { openConfiguredDatabase } from './db/index.js'
+import { markInterrupted } from './db/activity.js'
 import { hiddenSongs, recordLevels } from './db/levels.js'
 import { loadPosts } from './db/posts.js'
 import { loadLevelOverrides, loadOverrides } from './db/overrides.js'
@@ -30,7 +32,7 @@ import { ResourceIndex } from './files/route.js'
 import { SourceCache, readAll } from './files/sources.js'
 import { objectName } from './files/keys.js'
 import { RETENTION } from './db/retention.js'
-import { scheduleCleanup } from './results/retention.js'
+import { runCleanup, summarizeCleanup } from './results/retention.js'
 import { createApp } from './sonolus/server.js'
 import { stopGracefully } from './stop.js'
 import { refreshSongData } from './songdb/refresh.js'
@@ -41,7 +43,8 @@ const sources = new SourceCache(store, createDrive(config))
 const catalog = await loadCatalog(config.catalogPath)
 if (!(await hasFfmpeg(config.ffmpeg)))
     console.warn(`ffmpeg not found (${config.ffmpeg}): set ffmpeg in config.json, or ogg tracks and previews fail to build`)
-const weekly = config.maintenanceSchedule ? parseWeekly(config.maintenanceSchedule) : undefined
+const maintenanceSchedule = config.maintenanceSchedule ? parseSchedule(config.maintenanceSchedule, 'admin.maintenanceSchedule') : undefined
+const cleanupSchedule = config.cleanupSchedule ? parseSchedule(config.cleanupSchedule, 'admin.cleanupSchedule') : undefined
 
 const db = await openConfiguredDatabase(config)
 const dbError = (what: string) => (error: unknown) =>
@@ -85,6 +88,11 @@ if (bucket)
 // The activity log (nothing without a database), and the day's counts for its daily report.
 const activity = createActivity(db)
 const counters = createCounters()
+// Runs a stop cut off (a maintenance or cleanup still running when the server last stopped) end as interrupted.
+if (db) {
+    const interrupted = await markInterrupted(db)
+    if (interrupted) console.log(`activity: ${interrupted} runs the last stop cut off marked interrupted`)
+}
 /** The git commit the server runs: whole for `/healthz` (a deploy compares it), short for the status post and logs. */
 const commit = (() => {
     try {
@@ -102,7 +110,9 @@ const reloadCatalog = async () => {
     return next.songs.length
 }
 
-// Maintenance: the catalog update's runs (song data, build, review, apply; staged, rolled back, one song again).
+// Maintenance (the catalog update's runs: song data, build, review, apply; staged, rolled back, one song again) and
+// cleanup run on one queue, one at a time; a deploy drains it.
+const jobs = new Jobs()
 const catalogs = catalogsDir(config)
 const maintenance = new Maintenance(
     catalogSteps({
@@ -119,8 +129,26 @@ const maintenance = new Maintenance(
         },
         activity,
     }),
-    { activity },
+    { jobs, activity },
 )
+
+const cleanup =
+    db &&
+    new Cleanup(
+        async () =>
+            summarizeCleanup(
+                await runCleanup({
+                    db,
+                    store,
+                    bucket: bucket?.store,
+                    catalog: () => served(),
+                    retention: RETENTION,
+                    log: (line) => console.log(line),
+                    activity,
+                }),
+            ),
+        { jobs, activity },
+    )
 
 // One ffmpeg for building files and processing admins' uploads, so they share its job limit.
 const audio = createFfmpeg(config.ffmpeg)
@@ -178,6 +206,8 @@ const {
                   sessions: sessions ?? new MemorySessions(),
                   adminIds,
                   maintenance,
+                  jobs,
+                  ...(cleanup ? { cleanup } : {}),
                   reloadCatalog,
                   log: (line) => console.log(`admin: ${line}`),
                   catalog: {
@@ -205,15 +235,37 @@ const {
     activity,
     status,
     ...(commit ? { commit } : {}),
+    adminRoutes: createAdminRouter(config.adminToken, {
+        maintenance,
+        jobs,
+        ...(cleanup ? { cleanup } : {}),
+        reloadCatalog,
+        status,
+        ...(commit ? { commit } : {}),
+    }),
 })
 counts = servedCounts
-app.use(createAdminRouter(config.adminToken, { maintenance, reloadCatalog, status }))
 
-if (weekly) startWeekly(weekly, () => maintenance.start('schedule'), { onNext: (at) => maintenance.setNextRun(at) })
+if (maintenanceSchedule) {
+    startSchedule(maintenanceSchedule, () => maintenance.start('schedule'), { onNext: (at) => maintenance.setNextRun(at) })
+    // A run the schedule missed while the server was down, checked once 10 minutes after start.
+    if (db)
+        setTimeout(
+            () =>
+                void catchUp(db, maintenanceSchedule, maintenance).then(
+                    (started) => started && console.log('maintenance: the last scheduled run was missed, running it now'),
+                    dbError('checking for a missed maintenance'),
+                ),
+            10 * 60_000,
+        ).unref()
+}
 
-// Nightly: replays past the cap or the age, expired sessions, stale pending uploads.
-if (db)
-    scheduleCleanup({ db, store, bucket: bucket?.store, catalog: served, retention: RETENTION, log: (line) => console.log(line), activity })
+// The cleanup: replays past the cap or the age, expired sessions, stale pending uploads, unused files. A minute after
+// each start, and by admin.cleanupSchedule.
+if (cleanup) {
+    setTimeout(() => cleanup.start('start'), 60_000).unref()
+    if (cleanupSchedule) startSchedule(cleanupSchedule, () => cleanup.start('schedule'), { onNext: (at) => cleanup.setNextRun(at) })
+}
 // Daily, at midnight UTC: the day's report in the activity log.
 if (db) scheduleDailyReport({ db, activity, counters, onError: (error) => console.error('daily report failed:', error) })
 

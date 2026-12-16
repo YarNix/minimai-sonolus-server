@@ -101,7 +101,8 @@ Settings come from `config.json` in the project folder; `CONFIG=<file>` reads an
 | `drive.source` | `auto` | `folder:<dir>` reads the songs from a folder on disk; otherwise Drive, through its API with a key, else its public pages (`http` forces those) |
 | `admin.token` | | Turns on the `/admin` HTTP routes |
 | `admin.userIds` | `[]` | Sonolus user ids that are admins without a role in the database |
-| `admin.maintenanceSchedule` | | The weekly catalog update, such as `sun 04:00` (UTC); none when unset |
+| `admin.maintenanceSchedule` | | The catalog update, weekly (`sun 04:00`) or daily (`04:00`), in UTC; none when unset |
+| `admin.cleanupSchedule` | | The cleanup (old replays, expired sessions, unused files), in the same form; unset, it runs only a minute after each start |
 | `admin.maintenanceScope` | `all` | `dev` updates only the songs in `data.devSongs` |
 | `coverCdns.zetaraku` | its CDN | A cover shown until ours is built; empty to turn it off |
 | `database.url` | | `postgres://...` (`?sslmode=disable` for a local server without TLS), `pglite:<dir>` or `pglite:memory`. Without it: no accounts or results |

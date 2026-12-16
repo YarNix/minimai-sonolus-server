@@ -17,7 +17,7 @@ export const ACTIVITY_GROUPS = {
         'board.archive',
         'board.reopen',
     ],
-    server: ['server.start', 'health.change', 'report.daily'],
+    server: ['server.start', 'health.change', 'report.daily', 'cleanup'],
     posts: ['post.create', 'post.update', 'post.pin', 'post.unpin', 'post.delete'],
 } as const
 

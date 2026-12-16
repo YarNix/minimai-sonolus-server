@@ -1,6 +1,10 @@
-// Maintenance: refresh the song data, ingest, and serve the new catalog, one run at a time. Each run is one activity
-// row, written when it starts and updated after each step.
+// Maintenance: refresh the song data, ingest, and serve the new catalog, one run at a time, on the jobs' queue (behind
+// a cleanup running). Each run is one activity row, written when it starts and updated after each step.
+import type { Queryable } from '../db/database.js'
+import { ranUpdateSince } from '../db/activity.js'
 import type { Activity, Actor } from './activity.js'
+import { Jobs, actorOf } from './jobs.js'
+import { type Schedule, previousRun } from './schedule.js'
 
 export type MaintenanceStep = {
     name: string
@@ -45,14 +49,16 @@ export class Maintenance {
     private state: MaintenanceStatus = { running: false, summary: [], log: [] }
     private current: Promise<void> | undefined
 
+    private jobs: Jobs
     private now: () => Date
     private onLog: (line: string) => void
     private activity?: Activity
 
     constructor(
         private steps: (job: MaintenanceJob, actor: Actor) => MaintenanceStep[],
-        options: { now?: () => Date; onLog?: (line: string) => void; activity?: Activity } = {},
+        options: { jobs?: Jobs; now?: () => Date; onLog?: (line: string) => void; activity?: Activity } = {},
     ) {
+        this.jobs = options.jobs ?? new Jobs()
         this.now = options.now ?? (() => new Date())
         this.onLog = options.onLog ?? ((line) => console.log(`maintenance: ${line}`))
         if (options.activity) this.activity = options.activity
@@ -67,18 +73,18 @@ export class Maintenance {
     }
 
     /**
-     * Starts a run unless one is going; returns whether it started. The run itself never throws. `actor`: who started
-     * it (a player); without one, the schedule when the trigger is `schedule`, else a script.
+     * Queues a run unless one runs or waits, or the jobs are drained; returns whether it did. The run itself never
+     * throws. `actor`: who started it (a player); without one, the schedule for `schedule` and `catch-up`, else a script.
      */
     start(trigger: string, actor?: Actor, job: MaintenanceJob = SCHEDULED_JOB): boolean {
         if (this.current) return false
-        this.current = this.run(trigger, actor ?? (trigger === 'schedule' ? 'schedule' : 'script'), job).finally(
-            () => (this.current = undefined),
-        )
+        const turn = this.jobs.add('maintenance', () => this.run(trigger, actor ?? actorOf(trigger), job))
+        if (!turn) return false
+        this.current = turn.finally(() => (this.current = undefined))
         return true
     }
 
-    /** The run in progress, for tests and shutdown. */
+    /** The run waiting or in progress, for tests. */
     get running() {
         return this.current
     }
@@ -128,3 +134,10 @@ export class Maintenance {
         }
     }
 }
+
+/**
+ * A maintenance the schedule missed (the server down or restarting at its time): when no update ran since the last
+ * scheduled time, starts one (`catch-up`). Only the last time counts, so weeks missed run once. Returns whether it started.
+ */
+export const catchUp = async (db: Queryable, schedule: Schedule, maintenance: Maintenance, now = new Date()) =>
+    !(await ranUpdateSince(db, previousRun(schedule, now))) && maintenance.start('catch-up')

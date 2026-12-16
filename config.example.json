@@ -36,6 +36,7 @@
         "token": "",
         "userIds": [],
         "maintenanceSchedule": "",
+        "cleanupSchedule": "",
         "maintenanceScope": "all"
     },
     "coverCdns": {

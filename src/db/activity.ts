@@ -152,3 +152,25 @@ export const trimActivity = async (db: Queryable) => {
     )
     return { deleted: deleted.length, trimmed: trimmed.length }
 }
+
+/**
+ * At start: the runs a stop cut off (still unfinished, as only this server's runs are) end as interrupted, failed and
+ * marked so in their detail. Returns how many.
+ */
+export const markInterrupted = async (db: Queryable) =>
+    (
+        await db.query(
+            `update activity set finished_at = now(), ok = false, title = regexp_replace(title, ' running$', '') || ' interrupted',
+                 detail = detail || '{"interrupted": true}'
+              where finished_at is null returning 1`,
+        )
+    ).length
+
+/** Whether a maintenance update (not a build only) started at or after `since` and wasn't interrupted. */
+export const ranUpdateSince = async (db: Queryable, since: Date) =>
+    (
+        await db.query(
+            `select 1 from activity where kind = 'maintenance' and detail->>'job' = 'update' and not detail ? 'interrupted' and at >= $1 limit 1`,
+            [since.toISOString()],
+        )
+    ).length > 0
