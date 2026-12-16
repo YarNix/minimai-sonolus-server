@@ -19,7 +19,7 @@ const scripted = (steps: (() => Promise<Buffer>)[]): DriveSource & { calls: numb
 const fail = (retryable: boolean) => async () => Promise.reject(new DriveError('nope', retryable))
 const ok = (text = 'file') => async () => Buffer.from(text)
 
-describe('FixtureDriveSource', () => {
+describe('FolderDriveSource', () => {
     it('lists a folder with ids and modified times', async () => {
         const files = await fixtureDrive().listFolder('f-plain')
         assert.deepEqual(files.map((f) => f.name).sort(), ['bg.jpg', 'maidata.txt', 'pv.mp4', 'track.mp3'])

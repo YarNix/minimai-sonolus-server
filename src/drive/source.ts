@@ -36,8 +36,11 @@ export class DriveError extends Error {
     }
 }
 
-/** A folder of folders on disk: `<root>/<folderId>/<file name>`. A file's id is `<folderId>/<file name>`. */
-export class FixtureDriveSource implements DriveSource, DriveTree {
+/**
+ * A folder of folders on disk: `<root>/<folderId>/<file name>`. A file's id is `<folderId>/<file name>`, a folder's
+ * its path from the root (`''` is the root itself), and the modified time is the file's.
+ */
+export class FolderDriveSource implements DriveSource, DriveTree {
     constructor(private root: string) {}
 
     async listFolder(folderId: string) {

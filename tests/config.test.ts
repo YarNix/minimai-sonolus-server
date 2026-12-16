@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { DEFAULT_ENGINE, loadConfig } from '../src/config.js'
+import { DEFAULT_ENGINE, createDrive, loadConfig } from '../src/config.js'
 
 const example = JSON.parse(readFileSync('config.example.json', 'utf8')) as unknown
 
@@ -24,7 +24,16 @@ describe('config.json', () => {
         assert.equal(config.databaseUrl, undefined)
     })
     it('takes fixtures/config.json', () => {
-        assert.equal(loadConfig(JSON.parse(readFileSync('fixtures/config.json', 'utf8'))).drive, 'fixture:./fixtures/drive')
+        assert.equal(loadConfig(JSON.parse(readFileSync('fixtures/config.json', 'utf8'))).drive, 'folder:./fixtures/drive')
+    })
+    it('reads songs from a local folder, that folder itself by default', async () => {
+        for (const source of ['folder:./fixtures/drive', 'fixture:./fixtures/drive']) {
+            const config = loadConfig({ drive: { source } })
+            assert.equal(config.driveRoot, '', source)
+            assert.ok((await createDrive(config).listSubfolders(config.driveRoot!)).some((f) => f.name === 'f-plain'), source)
+        }
+        assert.equal(loadConfig({ drive: { source: 'folder:./fixtures', root: 'drive' } }).driveRoot, 'drive')
+        assert.equal(loadConfig({}).driveRoot, undefined, 'Drive has no default folder')
     })
     it('redirects to open.sonolus.com', () => {
         assert.deepEqual(loadConfig({ sonolusShare: { mode: 'redirect', root: 'example.com' } }).share, { mode: 'redirect', root: 'example.com' })

@@ -8,7 +8,7 @@ export type Romanizer = { hasJapanese(text: string): boolean; romanize(text: str
 
 export type SongDbReport = MatchReport & { folders: number; rows: number; byHow: Record<string, number> }
 
-/** The song folders under `root` (`DRIVE_ROOT`): one subfolder per game version, song folders in each. */
+/** The song folders under `root` (`drive.root`): one subfolder per game version, song folders in each. */
 export const listSongFolders = async (drive: DriveTree, root: string): Promise<SongFolder[]> => {
     const versions = await drive.listSubfolders(root)
     const lists = await Promise.all(versions.map(async (v) => (await drive.listSubfolders(v.id)).map((f) => ({ id: f.id, name: f.name, version: v.name }))))

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { mkdir, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import type { ZetarakuSheet, ZetarakuSong } from '../src/catalog/zetaraku.js'
-import type { DriveFile, DriveTree } from '../src/drive/source.js'
+import { type DriveFile, type DriveTree, FolderDriveSource } from '../src/drive/source.js'
 import { ALIAS_TITLES, buildSongDb, listSongFolders, parseAliases } from '../src/songdb/build.js'
 import { matchFolders, type SongFolder } from '../src/songdb/match.js'
+import { refreshSongData } from '../src/songdb/refresh.js'
 import { nameKey, parseFolderName, parseUtageEntry } from '../src/songdb/names.js'
 
 const sheet = (type: ZetarakuSheet['type'], difficulty: string, level: string, noteDesigner: string | null = null): ZetarakuSheet => ({
@@ -213,5 +217,25 @@ describe('listSongFolders', () => {
             { id: 's1', name: 'Song A', version: '01. First Version' },
             { id: 's2', name: 'Song B', version: '02. Second Version' },
         ])
+    })
+})
+
+describe('a local folder of songs', () => {
+    it('lists each version folder\'s song folders from the folder itself', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'songs-'))
+        for (const path of ['01 First Version/Song A', '02 Second Version/Song B', '02 Second Version/Song C']) await mkdir(join(dir, path), { recursive: true })
+        const folders = await listSongFolders(new FolderDriveSource(dir), '')
+        assert.deepEqual(
+            folders.map((f) => [f.id, f.name, f.version]).sort((a, b) => a.join('|').localeCompare(b.join('|'))),
+            [
+                ['01 First Version/Song A', 'Song A', '01 First Version'],
+                ['02 Second Version/Song B', 'Song B', '02 Second Version'],
+                ['02 Second Version/Song C', 'Song C', '02 Second Version'],
+            ],
+        )
+    })
+    it('names the drive.root setting when Drive has none', async () => {
+        const paths = { songsJson: 'x', zetarakuJson: 'x', aliasesTsv: 'x', driveRoot: undefined }
+        await assert.rejects(refreshSongData(paths, new FolderDriveSource('.'), () => undefined), /drive\.root/)
     })
 })

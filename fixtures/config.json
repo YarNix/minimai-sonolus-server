@@ -5,6 +5,6 @@
         "zetaraku": "./fixtures/zetaraku.sample.json"
     },
     "drive": {
-        "source": "fixture:./fixtures/drive"
+        "source": "folder:./fixtures/drive"
     }
 }

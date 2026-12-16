@@ -11,10 +11,17 @@ export const readAll = async (stream: AsyncIterable<unknown>) => {
     return Buffer.concat(chunks)
 }
 
-/** The object a Drive file is kept under: by its id and modified time, so a new version is a new object. */
+const sha1 = (text: string) => createHash('sha1').update(text).digest('hex')
+
+/**
+ * The object a source file is kept under: by its id and modified time, so a new version is a new object. A Drive id
+ * is kept as it is; a local file's id is its path, whose other characters become `_`, so a hash of the whole path
+ * keeps two paths that differ only in those apart.
+ */
 export const sourceObject = (ref: Pick<FileRef, 'id' | 'modified'>) => {
     const id = ref.id.replace(/[^A-Za-z0-9_-]/g, '_')
-    return `source/${id}-${createHash('sha1').update(ref.modified).digest('hex').slice(0, 10)}`
+    const path = id === ref.id ? '' : `-${sha1(ref.id).slice(0, 10)}`
+    return `source/${id}${path}-${sha1(ref.modified).slice(0, 10)}`
 }
 
 /**

@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { type Static, Type } from 'typebox'
 import { Value } from 'typebox/value'
 
-import { HttpDriveSource, FixtureDriveSource, type DriveSource, type DriveTree } from './drive/source.js'
+import { HttpDriveSource, FolderDriveSource, type DriveSource, type DriveTree } from './drive/source.js'
 import { ApiDriveSource } from './drive/api.js'
 import { ResilientDriveSource } from './drive/resilient.js'
 import { DiskStore } from './storage/diskStore.js'
@@ -44,7 +44,7 @@ export type Config = {
     aliasesTsv: string
     devSongs: string
     drive: string
-    /** The Drive folder songs.json is built from: one subfolder per game version, song folders in each. */
+    /** The folder songs.json is built from, one subfolder per game version and song folders in each: a Drive folder's id, or a path in a local folder (`''`, the default there, is the folder itself). */
     driveRoot?: string
     /** Bearer token for the /admin HTTP routes; without it they are off. */
     adminToken?: string
@@ -202,7 +202,7 @@ export const loadConfig = (file: unknown = readConfigFile()): Config => {
         aliasesTsv: resolve(c.data?.aliases || './data/aliases.tsv'),
         devSongs: resolve(c.data?.devSongs || './fixtures/dev-songs.txt'),
         drive: c.drive?.source || 'auto',
-        driveRoot: set(c.drive?.root),
+        driveRoot: set(c.drive?.root) ?? (folderOf(c.drive?.source || '') !== undefined ? '' : undefined),
         adminToken: set(c.admin?.token),
         adminUserIds: (c.admin?.userIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean),
         maintenanceSchedule: set(c.admin?.maintenanceSchedule),
@@ -256,13 +256,18 @@ export const createStore = async (config: Config): Promise<ObjectStore> => {
 export const createPublicBucket = (config: Config): Bucket | undefined =>
     config.publicBucket && { store: new S3Store(config.publicBucket.s3), publicUrl: config.publicBucket.publicUrl }
 
+/** The folder a `folder:<dir>` source reads (`fixture:<dir>` is the same), or undefined for Drive. */
+const folderOf = (source: string) => /^(folder|fixture):/.exec(source) ? source.slice(source.indexOf(':') + 1) : undefined
+
 /**
- * `drive.source`: `fixture:<dir>` reads folders from disk. Otherwise real Drive: through the Drive API when
+ * `drive.source`: `folder:<dir>` reads the songs from a folder on disk (`fixture:<dir>`, as the tests' config has, is
+ * the same). Otherwise real Drive: through the Drive API when
  * `drive.googleApiKey` is set (ingest then lists every song folder in about 50 requests), else by reading
  * Drive's public pages. `http` reads the pages even with a key.
  */
 export const createDrive = (config: Config): DriveSource & DriveTree => {
-    if (config.drive.startsWith('fixture:')) return new FixtureDriveSource(resolve(config.drive.slice('fixture:'.length)))
+    const folder = folderOf(config.drive)
+    if (folder !== undefined) return new FolderDriveSource(resolve(folder))
     if (config.drive === 'api' && !config.googleApiKey) throw new Error('drive.source "api" needs drive.googleApiKey')
     const api = config.googleApiKey && config.drive !== 'http'
     return new ResilientDriveSource(api ? new ApiDriveSource(config.googleApiKey!, undefined, undefined, new HttpDriveSource()) : new HttpDriveSource())

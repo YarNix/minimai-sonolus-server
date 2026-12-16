@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 
 import type { Catalog } from '../src/catalog/schema.js'
 import { indexZetaraku, type ZetarakuData } from '../src/catalog/zetaraku.js'
-import { FixtureDriveSource } from '../src/drive/source.js'
+import { FolderDriveSource } from '../src/drive/source.js'
 import { SourceCache } from '../src/files/sources.js'
 import { ingestSongs } from '../src/ingest/ingest.js'
 import type { SongRow } from '../src/ingest/rows.js'
@@ -20,7 +20,7 @@ export const sampleRows = () => readJson<SongRow[]>('songs.sample.json')
 export const sampleZetaraku = async () => indexZetaraku(await readJson<ZetarakuData>('zetaraku.sample.json'))
 
 
-export const fixtureDrive = () => new FixtureDriveSource(join(FIXTURES, 'drive'))
+export const fixtureDrive = () => new FolderDriveSource(join(FIXTURES, 'drive'))
 
 export const ingestSample = async (when = new Date('2026-11-18T00:00:00Z')) => {
     const store = new MemoryStore()
