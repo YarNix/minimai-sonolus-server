@@ -72,14 +72,15 @@ runs a small server on port 3100 from the songs in `fixtures/`, writing only to 
 
 ## Maintenance
 
-- **Catalog updates:** set `admin.maintenanceSchedule` for a weekly update. It applies by itself when its checks pass, and otherwise waits for an admin's review in the #SERVER post (`src/admin/catalogUpdate.ts`).
-- **Health:** `GET /healthz` answers 200, or 503 when the database or bucket fails; details are in the app's status post (`src/admin/status.ts`).
-- **Cleanup:** runs daily; the rules are in `src/db/retention.ts` and `src/results/retention.ts`.
+- **Catalog updates:** set `admin.maintenanceSchedule` for a weekly or daily update. It applies by itself when its checks pass, and otherwise waits for an admin's review in the #SERVER post (`src/admin/catalogUpdate.ts`). One missed while the server was down runs 10 minutes after the next start.
+- **Cleanup:** runs a minute after each start and on `admin.cleanupSchedule`, and can be triggered in the #SERVER post; the rules are in `src/db/retention.ts` and `src/results/retention.ts`. The update and the cleanup run one at a time: one due while the other runs waits for it.
+- **Health:** `GET /healthz` answers 200 with the running commit, or 503 when the database or bucket fails; details are in the app's status post (`src/admin/status.ts`).
 - **Activity log:** read in the app with the #LOG button.
-- **Scripts and cron:** with `admin.token` set, the `/admin` routes start an update, reload the catalog and report status (`src/admin/http.ts`).
+- **Scripts and cron:** with `admin.token` set, the `/admin` routes start an update or a cleanup, reload the catalog, report status, and drain the server (no new job starts) or undrain it (`src/admin/http.ts`).
+- **Stopping:** SIGINT and SIGTERM stop the server gracefully: requests in flight get up to 20 seconds to finish. A job cut off is marked interrupted in the activity log at the next start.
 - **Database:** migrations in `supabase/migrations/` apply at start. Add a newer file for each change, never edit an applied one, and keep changes additive.
 - **Backups:** back up the database, and `data/catalogs/` (the applied catalogs). The rest of `data/` can be rebuilt by an ingest.
-- **Engine updates:** bump `sonolus-minimai-engine`, `npm install`, `npm test`, restart. New scoring rules archive open leaderboards at the next catalog update.
+- **Engine updates:** bump `sonolus-minimai-engine`, `npm install`, `npm test`, then release it (below). New scoring rules archive open leaderboards at the next catalog update.
 
 ## Configuration
 
@@ -131,6 +132,16 @@ A local Supabase (the CLI is a dev dependency; `supabase/config.toml` turns on t
     "database": { "url": "postgresql://postgres.pooler-dev:postgres@127.0.0.1:54329/postgres?sslmode=disable" }
 
 The simai parser, level builder and scoring rules come from the engine's npm package; `src/converter/index.ts` only adapts it.
+
+### Releasing and deploying
+
+    tools/release.sh patch --push        # or minor, major, or a version: 1.4.0
+
+bumps the version, commits and tags it `v<version>`, and pushes. A pushed `v*` tag runs the Deploy workflow: the checks, then `tools/deploy.sh` on the server over SSH, which drains the server, checks out the commit, restarts `minimai.service` and rolls back if `/healthz` doesn't answer with the new commit. The script's header lists its options; it needs `admin.token`. The pack and the web UI aren't deployed.
+
+The workflow reads these secrets from a `production` environment: `DEPLOY_SSH_TARGET` (`user@host`) and `DEPLOY_KEY` (a key the server lets run only `tools/deploy.sh`). `tools/deploy-ssh.pub` is the server's host key.
+
+Cloudflare (optional). If `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` is set, the workflow connects to SSH through a Cloudflare tunnel. Otherwise, it connects to `DEPLOY_SSH_TARGET` directly.
 
 ## Thanks
 

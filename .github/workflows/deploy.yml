@@ -1,9 +1,8 @@
 name: Deploy
 
-# Deploys a commit to the server, or restarts it: on every pushed v* tag (only the owner may push them: a tag
-# ruleset), or by hand (Actions → Deploy → Run workflow). The server takes no inbound connections: SSH goes through a
-# Cloudflare tunnel, behind an Access application that lets in this workflow's service token, and the deploy key can
-# only run tools/deploy.sh there.
+# Deploys a commit to the server, or restarts it, by running tools/deploy.sh there over SSH: on every pushed v* tag,
+# or by hand (Actions → Deploy → Run workflow). SSH goes to the server directly, or through a Cloudflare tunnel when
+# the CF_ACCESS_* secrets are set.
 on:
     push:
         tags: ['v*']
@@ -63,28 +62,38 @@ jobs:
         timeout-minutes: 45
         environment: production
         steps:
-            # Without these (a fork, or a repo not set up yet) it stops here, instead of cloudflared waiting for a
-            # browser login nobody can do.
+            # Without these (a fork, or a repo not set up yet) it stops here. The Cloudflare pair goes together: one
+            # without the other would leave cloudflared waiting for a browser login nobody can do.
             - name: Check the secrets are set
+              id: secrets
               env:
                   DEPLOY_SSH_TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
                   DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
                   CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
                   CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
               run: |
-                  missing=''
-                  for name in DEPLOY_SSH_TARGET DEPLOY_KEY CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET; do
+                  for name in DEPLOY_SSH_TARGET DEPLOY_KEY; do
                       [ -n "${!name}" ] || missing="$missing $name"
                   done
+                  if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -z "$CF_ACCESS_CLIENT_SECRET" ]; then missing="$missing CF_ACCESS_CLIENT_SECRET"; fi
+                  if [ -z "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then missing="$missing CF_ACCESS_CLIENT_ID"; fi
                   if [ -n "$missing" ]; then
                       echo "::error::the production environment lacks these secrets:$missing"
                       exit 1
+                  fi
+                  if [ -n "$CF_ACCESS_CLIENT_ID" ]; then
+                      echo "tunnel=true" >> "$GITHUB_OUTPUT"
+                      echo "SSH goes through the Cloudflare tunnel"
+                  else
+                      echo "tunnel=false" >> "$GITHUB_OUTPUT"
+                      echo "SSH goes to the server directly (no CF_ACCESS_* secrets)"
                   fi
             - uses: actions/checkout@v4
               with:
                   sparse-checkout: tools/deploy-ssh.pub
                   sparse-checkout-cone-mode: false
             - name: Install cloudflared
+              if: steps.secrets.outputs.tunnel == 'true'
               run: |
                   curl -fsSL -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
                   sudo dpkg -i cloudflared.deb
@@ -98,8 +107,10 @@ jobs:
                   echo "deploy-host $(cat tools/deploy-ssh.pub)" > ~/.ssh/known_hosts
             - name: Run the deploy script
               env:
-                  # user@host: the account the deploy key is for, at the tunnel's SSH hostname.
+                  # user@host (or ssh://user@host:port): the account the deploy key is for, at the server's SSH
+                  # address, the tunnel's hostname when it goes through Cloudflare.
                   TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
+                  TUNNEL: ${{ steps.secrets.outputs.tunnel }}
                   TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
                   TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
                   ACTION: ${{ github.event_name == 'push' && 'deploy' || inputs.action }}
@@ -109,7 +120,8 @@ jobs:
               run: |
                   command="$ACTION"
                   if [ "$ACTION" = deploy ]; then command="deploy $SHA"; fi
+                  proxy=()
+                  if [ "$TUNNEL" = true ]; then proxy=(-o ProxyCommand="cloudflared access ssh --hostname %h"); fi
                   ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=deploy-host \
-                      -o ServerAliveInterval=60 \
-                      -o ProxyCommand="cloudflared access ssh --hostname %h" \
+                      -o ServerAliveInterval=60 -o ConnectTimeout=30 "${proxy[@]}" \
                       "$TARGET" "$command $FORCE --by $ACTOR"
