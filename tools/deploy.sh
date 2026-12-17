@@ -10,13 +10,15 @@
 # /healthz with its commit within DEPLOY_HEALTH_WAIT seconds (default 90) is rolled back. DEPLOY_TRY_ROLLBACK=1
 # fails the new version's health check at once, to try the rollback by hand.
 #
-# Everything is in main(), read whole before it runs: a checkout may replace this file while it runs.
+# Everything is in main(), read whole before it runs: a checkout may replace this file while it runs. A dropped SSH
+# connection doesn't stop it (hangups and broken pipes are ignored); every line also goes to data/deploy.log.
 set -euo pipefail
 
 main() {
     local dir=${DEPLOY_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
     local wait=${DEPLOY_WAIT:-1800} poll=${DEPLOY_POLL:-30} health_wait=${DEPLOY_HEALTH_WAIT:-90}
     cd "$dir"
+    trap '' HUP PIPE
 
     local -a words
     if [[ -n ${SSH_ORIGINAL_COMMAND+set} ]]; then read -r -a words <<<"$SSH_ORIGINAL_COMMAND"; else words=("$@"); fi
@@ -45,6 +47,8 @@ main() {
     done
 
     mkdir -p data
+    LOG=$dir/data/deploy.log
+    say "${words[*]}"
     exec 9>data/deploy.lock
     flock -n 9 || die "another deploy is running"
 
@@ -124,7 +128,12 @@ main() {
     return 1
 }
 
-say() { printf '%s deploy: %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+LOG=/dev/null
+# Lines to the caller while it listens (a write to a dropped connection fails quietly) and to the log.
+say() {
+    printf '%s deploy: %s\n' "$(date -u +%H:%M:%S)" "$*" 2>/dev/null || true
+    printf '%s deploy: %s\n' "$(date -u +%FT%TZ)" "$*" >>"$LOG" 2>/dev/null || true
+}
 die() {
     say "$*" >&2
     exit 1
@@ -148,7 +157,7 @@ switch_to() {
     git checkout --quiet --detach "$to" || return 1
     if ! git diff --quiet "$from" "$to" -- package.json package-lock.json; then
         say "installing"
-        npm ci --omit=dev --no-audit --no-fund --loglevel=error || return 1
+        npm ci --omit=dev --no-audit --no-fund --loglevel=error >>"$LOG" 2>&1 || return 1
     fi
 }
 

@@ -1,0 +1,115 @@
+name: Deploy
+
+# Deploys a commit to the server, or restarts it: on every pushed v* tag (only the owner may push them: a tag
+# ruleset), or by hand (Actions → Deploy → Run workflow). The server takes no inbound connections: SSH goes through a
+# Cloudflare tunnel, behind an Access application that lets in this workflow's service token, and the deploy key can
+# only run tools/deploy.sh there.
+on:
+    push:
+        tags: ['v*']
+    workflow_dispatch:
+        inputs:
+            action:
+                description: deploy a commit, or restart the server as it is
+                type: choice
+                options: [deploy, restart]
+                default: deploy
+            ref:
+                description: tag, commit or branch to deploy (it must be on master)
+                default: master
+            force:
+                description: go on when the server can't drain or a job outlasts the wait (it is cut off)
+                type: boolean
+                default: false
+
+permissions:
+    contents: read
+
+# Two runs queue instead of racing; the script's lock on the server is the second guard.
+concurrency:
+    group: deploy
+    cancel-in-progress: false
+
+jobs:
+    check:
+        if: github.event_name == 'push' || inputs.action == 'deploy'
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        outputs:
+            sha: ${{ steps.sha.outputs.sha }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.event_name == 'push' && github.sha || inputs.ref }}
+            # The commit checked is the one deployed, even if the branch moves meanwhile.
+            - id: sha
+              run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 26
+                  cache: npm
+            - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+            - run: npm ci
+            - run: npm run format:check
+            - run: npm run typecheck
+            - run: npm run lint
+            - run: npm test
+
+    deploy:
+        needs: check
+        if: ${{ !cancelled() && (needs.check.result == 'success' || (needs.check.result == 'skipped' && inputs.action == 'restart')) }}
+        runs-on: ubuntu-latest
+        # The deploy waits up to 30 minutes for a running job.
+        timeout-minutes: 45
+        environment: production
+        steps:
+            # Without these (a fork, or a repo not set up yet) it stops here, instead of cloudflared waiting for a
+            # browser login nobody can do.
+            - name: Check the secrets are set
+              env:
+                  DEPLOY_SSH_TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
+                  DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+                  CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+                  CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+              run: |
+                  missing=''
+                  for name in DEPLOY_SSH_TARGET DEPLOY_KEY CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET; do
+                      [ -n "${!name}" ] || missing="$missing $name"
+                  done
+                  if [ -n "$missing" ]; then
+                      echo "::error::the production environment lacks these secrets:$missing"
+                      exit 1
+                  fi
+            - uses: actions/checkout@v4
+              with:
+                  sparse-checkout: tools/deploy-ssh.pub
+                  sparse-checkout-cone-mode: false
+            - name: Install cloudflared
+              run: |
+                  curl -fsSL -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+                  sudo dpkg -i cloudflared.deb
+            # The server's host key (public, tools/deploy-ssh.pub), pinned under an alias whatever the SSH hostname is.
+            - name: SSH key and the server's host key
+              env:
+                  DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+              run: |
+                  install -d -m 700 ~/.ssh
+                  printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+                  echo "deploy-host $(cat tools/deploy-ssh.pub)" > ~/.ssh/known_hosts
+            - name: Run the deploy script
+              env:
+                  # user@host: the account the deploy key is for, at the tunnel's SSH hostname.
+                  TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
+                  TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+                  TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+                  ACTION: ${{ github.event_name == 'push' && 'deploy' || inputs.action }}
+                  SHA: ${{ needs.check.outputs.sha }}
+                  FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
+                  ACTOR: ${{ github.actor }}
+              run: |
+                  command="$ACTION"
+                  if [ "$ACTION" = deploy ]; then command="deploy $SHA"; fi
+                  ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=deploy-host \
+                      -o ServerAliveInterval=60 \
+                      -o ProxyCommand="cloudflared access ssh --hostname %h" \
+                      "$TARGET" "$command $FORCE --by $ACTOR"
