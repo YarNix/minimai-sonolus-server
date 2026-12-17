@@ -38,7 +38,16 @@ export type DatabaseOptions = {
 export const openDatabase = async (url: string, options: DatabaseOptions = {}): Promise<Database> => {
     if (url.startsWith('pglite:')) return openPglite(url.slice('pglite:'.length))
     const ssl = /[?&]sslmode=disable\b/.test(url) ? false : options.caFile ? { ca: readFileSync(options.caFile, 'utf8') } : undefined
-    const pool = new Pool({ connectionString: url, max: options.max ?? 5, ...(ssl === undefined ? {} : { ssl }) })
+    // Opening a connection takes several round trips (TLS, sign-in), each costly to a database far away: idle ones are
+    // kept 5 minutes (pg's default is 10 s), with TCP keep-alives so the network doesn't drop them meanwhile.
+    const pool = new Pool({
+        connectionString: url,
+        max: options.max ?? 5,
+        idleTimeoutMillis: 5 * 60_000,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 60_000,
+        ...(ssl === undefined ? {} : { ssl }),
+    })
     // An idle connection the server drops (the pooler does) errors on the pool, which removes it; unhandled, the error
     // would end the process.
     pool.on('error', (error) => console.error(`database: idle connection lost: ${error.message}`))
