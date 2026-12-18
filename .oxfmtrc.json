@@ -5,5 +5,5 @@
     "singleQuote": true,
     "trailingComma": "all",
     "arrowParens": "always",
-    "ignorePatterns": ["fixtures/**", "supabase/**", "*.md", "package.json", "package-lock.json"]
+    "ignorePatterns": ["fixtures/**", "supabase/**", "vendor/**", "*.md", "package.json", "package-lock.json"]
 }

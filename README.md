@@ -59,9 +59,10 @@ To make yourself an admin, sign in once, then give your player the role in the d
 
 ### The web UI
 
-    npm run web:build -- <checkout of sonolus-server-web> --pull
+    git submodule update --init
+    npm run web:build
 
-builds Sonolus's web UI into `sonolusShare.publicPath`, which the server serves at `/`. Or set `sonolusShare` to redirect browsers to `open.sonolus.com` instead, with nothing to build.
+builds Sonolus's web UI (the submodule `vendor/sonolus-server-web`) into `sonolusShare.publicPath`, which the server serves at `/`. Updating the web UI is moving the submodule to a newer commit. Or set `sonolusShare` to redirect browsers to `open.sonolus.com` instead, with nothing to build.
 
 ### Try it on the fixtures
 
@@ -137,7 +138,7 @@ The simai parser, level builder and scoring rules come from the engine's npm pac
 
     tools/release.sh patch --push        # or minor, major, or a version: 1.4.0
 
-bumps the version, commits and tags it `v<version>`, and pushes. A pushed `v*` tag runs the Deploy workflow: the checks, then `tools/deploy.sh` on the server over SSH, which drains the server, checks out the commit, restarts `minimai.service` and rolls back if `/healthz` doesn't answer with the new commit. The script's header lists its options; it needs `admin.token`. The pack and the web UI aren't deployed.
+bumps the version, commits and tags it `v<version>`, and pushes. A pushed `v*` tag runs the Deploy workflow: the checks, then `tools/deploy.sh` on the server over SSH, which drains the server, checks out the commit, restarts `minimai.service` and rolls back if `/healthz` doesn't answer with the new commit. Once it's up, the deploy rebuilds the web UI if the submodule, the build tools or the dependencies changed (a failed build keeps the one before). The script's header lists its options; it needs `admin.token`. The pack isn't deployed.
 
 The workflow reads these secrets from a `production` environment: `DEPLOY_SSH_TARGET` (`user@host`) and `DEPLOY_KEY` (a key the server lets run only `tools/deploy.sh`). `tools/deploy-ssh.pub` is the server's host key.
 

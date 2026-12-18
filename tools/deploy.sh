@@ -7,7 +7,8 @@
 #
 # The server drains first: it starts no new job, and the deploy waits for the one running (DEPLOY_WAIT seconds,
 # default 1800), or stops. --force goes on without a drain or past the wait. A new version that doesn't answer
-# /healthz with its commit within DEPLOY_HEALTH_WAIT seconds (default 90) is rolled back. DEPLOY_TRY_ROLLBACK=1
+# /healthz with its commit within DEPLOY_HEALTH_WAIT seconds (default 90) is rolled back. Once it's up, the web UI is
+# rebuilt if its source changed (build_web). DEPLOY_TRY_ROLLBACK=1
 # fails the new version's health check at once, to try the rollback by hand.
 #
 # Everything is in main(), read whole before it runs: a checkout may replace this file while it runs. A dropped SSH
@@ -110,6 +111,7 @@ main() {
 
     if [[ ${DEPLOY_TRY_ROLLBACK:-} != 1 ]] && healthy "$sha" "$health_wait"; then
         say "done: ${previous:0:7} -> ${sha:0:7}, drained in ${drain_s}s, healthy in $((SECONDS - started))s"
+        if [[ $action == deploy ]]; then build_web; fi
         return 0
     fi
     say "the server didn't answer /healthz with ${sha:0:7} within ${health_wait}s"
@@ -155,9 +157,35 @@ switch_to() {
     local from=$1 to=$2
     say "checking out ${to:0:7}"
     git checkout --quiet --detach "$to" || return 1
+    # The web UI's source (vendor/sonolus-server-web): only the web UI needs it, so a failure doesn't stop the deploy.
+    git submodule update --init --quiet >>"$LOG" 2>&1 || say "the web UI's submodule didn't update: its build waits"
     if ! git diff --quiet "$from" "$to" -- package.json package-lock.json; then
         say "installing"
         npm ci --omit=dev --no-audit --no-fund --loglevel=error >>"$LOG" 2>&1 || return 1
+    fi
+}
+
+# Rebuilds the web UI (npm run web:build) when what it's built from changed since the last build: the submodule, the
+# build tools, the dependencies (the engine's thumbnail among them). data/web-build holds what the last one was built
+# from. Run after the new version is up, while it serves the old web UI; a failed build keeps that one.
+build_web() {
+    local source marker=data/web-build
+    if ! source=$(git rev-parse HEAD:vendor/sonolus-server-web HEAD:tools/build-web.ts HEAD:package-lock.json 2>/dev/null | tr '\n' ' '); then
+        say "this commit has no web UI submodule: not building the web UI"
+        return 0
+    fi
+    if [[ -f $marker && $(<"$marker") == "$source" ]]; then return 0; fi
+    if [[ ! -f vendor/sonolus-server-web/package.json ]]; then
+        say "the web UI's submodule isn't checked out: not building the web UI"
+        return 0
+    fi
+    say "building the web UI"
+    local started=$SECONDS
+    if npm run -s web:build >>"$LOG" 2>&1; then
+        printf '%s' "$source" >"$marker"
+        say "web UI built in $((SECONDS - started))s"
+    else
+        say "the web UI build failed (data/deploy.log): keeping the one built before"
     fi
 }
 
