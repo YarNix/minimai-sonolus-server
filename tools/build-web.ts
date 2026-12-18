@@ -7,14 +7,15 @@
 //
 // The title, description and address (for link previews) come from config.json. The link preview's image
 // (thumbnail.png) is the engine's thumbnail. Files in data/web-public (favicon.ico, thumbnail.png,
-// apple-touch-icon.png) replace both.
+// apple-touch-icon.png) replace both. The web UI's English texts go next to it (texts-en.json), for link previews.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
 import { loadConfig } from '../src/config.js'
+import { TEXTS_FILE } from '../src/sonolus/sonolusText.js'
 
 const { values: options, positionals } = parseArgs({
     allowPositionals: true,
@@ -89,4 +90,7 @@ rmSync(out, { recursive: true, force: true })
 cpSync(join(src, 'dist'), out, { recursive: true })
 if (!existsSync(join(icons, 'thumbnail.png')))
     cpSync(fileURLToPath(import.meta.resolve('sonolus-minimai-engine/EngineThumbnail')), join(out, 'thumbnail.png'))
+// The English texts generate-i18n just fetched, for the server's link previews: the same words the web UI shows.
+const { i18n } = (await import(pathToFileURL(join(src, 'src/i18n/generated-en.ts')).href)) as { i18n: { texts: Record<string, string> } }
+writeFileSync(join(out, TEXTS_FILE), JSON.stringify(i18n.texts))
 console.log(`web UI built into ${out}`)

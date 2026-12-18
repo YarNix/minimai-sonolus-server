@@ -31,7 +31,8 @@ const DX_STARS: [number, number][] = [
     [0.85, 1],
 ]
 
-const GRADE_LABELS: Record<string, string> = { AP_PLUS: 'AP+', AP: 'AP', FC_PLUS: 'FC+', FC: 'FC' }
+/** The clear grade as the game shows it: `AP+`, `FC`; none below a full combo. */
+export const GRADE_LABELS: Record<string, string> = { AP_PLUS: 'AP+', AP: 'AP', FC_PLUS: 'FC+', FC: 'FC' }
 
 /** An achievement in 0.0001% units, as the game shows it: `97.1562%`. */
 export const achievementText = (units: number) => `${(units / 10_000).toFixed(4)}%`

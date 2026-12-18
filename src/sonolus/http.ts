@@ -1,4 +1,5 @@
-// The HTTP app: request middleware, /healthz, /robots.txt, replay and built files, the Sonolus routes, the web UI.
+// The HTTP app: request middleware, /healthz, /robots.txt, replay and built files, the Sonolus routes, the web UI
+// (with link previews).
 import { SonolusRedirectShare, SonolusSpaShare } from '@sonolus/express'
 import express from 'express'
 import type { CatalogState } from './parts/catalog.js'
@@ -10,6 +11,7 @@ import { watchableReplayFile } from '../db/results.js'
 import { replayObject } from '../results/results.js'
 import { redirectTo } from '../files/route.js'
 import type { AppDeps } from './appDeps.js'
+import { openGraphRouter, sonolusPreviews } from './openGraph.js'
 
 /** Block anything beside the base /. No AI training */
 export const ROBOTS_TXT = ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /', ''].join('\n')
@@ -19,7 +21,7 @@ export type HttpParts = {
     sonolus: SonolusApp
     catalogState: CatalogState
     db?: Database
-    deps: Pick<AppDeps, 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store' | 'commit' | 'adminRoutes'>
+    deps: Pick<AppDeps, 'config' | 'onErrorResponse' | 'publisher' | 'share' | 'status' | 'store' | 'commit' | 'adminRoutes'>
 }
 
 export const createHttp = (parts: HttpParts) => {
@@ -80,7 +82,12 @@ export const createHttp = (parts: HttpParts) => {
         if (code?.startsWith('LIMIT_')) return void res.status(400).end()
         next(error)
     })
-    if (deps.share?.mode === 'spa') app.use(new SonolusSpaShare(deps.share.publicPath).router)
+    if (deps.share?.mode === 'spa') {
+        // An item's page carries its own link preview tags; anything else, or an item not found, gets the generic page.
+        const preview = sonolusPreviews({ sonolus, catalogState, db })
+        app.use(openGraphRouter({ publicPath: deps.share.publicPath, address: deps.config.address, preview, log: console.error }))
+        app.use(new SonolusSpaShare(deps.share.publicPath).router)
+    }
     if (deps.share?.mode === 'redirect') app.use(new SonolusRedirectShare(deps.share.root).router)
     return app
 }

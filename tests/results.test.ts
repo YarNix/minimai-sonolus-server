@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { after, before, describe, it } from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -7,6 +10,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import type { LevelItem, ReplayItem, ServiceUserProfile } from '@sonolus/core'
 
 import type { Catalog } from '../src/catalog/schema.js'
+import type { ShareConfig } from '../src/config.js'
 import { levelText, normalizeText, ratingOf, toEntries } from '../src/catalog/search.js'
 import type express from 'express'
 
@@ -24,7 +28,7 @@ import type { ResultMode } from '../src/results/results.js'
 import { dataKey, objectName } from '../src/files/keys.js'
 import { REPLAY_LAYOUT } from 'sonolus-minimai-engine'
 import { REPLAY_FILES_LOCK, type Retention } from '../src/db/retention.js'
-import { ratingText } from '../src/scoring/display.js'
+import { achievementText, rankOf, ratingText } from '../src/scoring/display.js'
 import { levelRating } from '../src/scoring/rating.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
 import { createApp } from '../src/sonolus/server.js'
@@ -71,7 +75,11 @@ const recording = (db: Database, texts: string[]): Database => ({
 })
 
 /** A server on a fresh database with the sample catalog's songs and levels, and a signed-in player. */
-const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?: MemoryStore; queries?: string[] } = {}) => {
+const serve = async (
+    mode: ResultMode,
+    retention?: Retention,
+    options: { bucket?: MemoryStore; queries?: string[]; share?: ShareConfig } = {},
+) => {
     const db = await migratedDatabase()
     const queries = options.queries
     await recordLevels(db, catalog)
@@ -93,6 +101,7 @@ const serve = async (mode: ResultMode, retention?: Retention, options: { bucket?
         builders: createBuilders(sources, simaiConverter),
         sessions,
         results: { db: queries ? recording(db, queries) : db, mode, retention, log: (line) => lines.push(line) },
+        share: options.share,
     })
     const { server, base } = listen(app)
     const player = profile('a'.repeat(64), 'player')
@@ -481,6 +490,31 @@ describe('bests on level items, replays, upload limit', () => {
     it('refuses a replay file over 5 MB, though the server takes larger files for admins', async () => {
         const big = (files: Buffer[]) => void (files[0] = randomBytes(5 * 1024 * 1024 + 1))
         assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!, { forge: big }), [200, 400])
+    })
+})
+
+describe('a replay link’s preview', () => {
+    let s: Awaited<ReturnType<typeof serve>>
+    before(async () => {
+        const publicPath = await mkdtemp(join(tmpdir(), 'og-replay-'))
+        const head = '<meta property="og:site_name" content="Test" /><meta property="og:title" content="Test" />'
+        await writeFile(join(publicPath, 'index.html'), `<html><head>${head}<title>Test</title></head></html>`)
+        s = await serve('log', undefined, { share: { mode: 'spa', publicPath } })
+    })
+    after(() => (s?.server.close(), s?.db.close()))
+    it('shows the level and title, and the player, combo, score and judgments', async () => {
+        assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
+        const [{ id }] = (await s.db.query<{ id: number }>('select id from replays')) as [{ id: number }]
+        const html = await (await fetch(`${s.base()}/replays/${replayItemName(id)}`)).text()
+        const content = (key: string) => new RegExp(`<meta property="${key}" content="([^"]*)"`).exec(html)?.[1]
+        assert.equal(content('og:title'), `[${target.level}] ${catalog.songs.find((song) => song.charts.includes(target))!.title}`)
+        const lines = content('og:description')!.split('&#10;')
+        assert.deepEqual(lines, [
+            "player#player's replay",
+            `Combo: ${DX_MAX / 3}`,
+            `AP+ ${achievementText(MAX)} ${rankOf(MAX)} ${DX_MAX} ✧✧✧✧✧ |`,
+            `${DX_MAX / 3} / 0 / 0 / 0 / 0`,
+        ])
     })
 })
 
