@@ -25,7 +25,7 @@
         "songs": "./data/songs.json",
         "zetaraku": "./data/zetaraku.json",
         "aliases": "./data/aliases.tsv",
-        "devSongs": "./fixtures/dev-songs.txt"
+        "devSongs": "./data/dev-songs.txt"
     },
     "drive": {
         "source": "auto",

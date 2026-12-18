@@ -97,7 +97,7 @@ Settings come from `config.json` in the project folder; `CONFIG=<file>` reads an
 | `sonolusShare` | `{ "mode": "spa", "publicPath": "./data/web" }` | What browsers get at `/`: the built web UI, or `{ "mode": "redirect", "root": "<host>" }` for `open.sonolus.com/<host>` |
 | `web.title`, `web.description` | `Minimai Servers`, `Play simai charts in Sonolus!` | The web UI's title and link preview |
 | `data.catalog` | `./data/catalog.json` | The catalog ingest writes and the server serves |
-| `data.songs`, `data.zetaraku`, `data.aliases`, `data.devSongs` | under `./data`, and `./fixtures/dev-songs.txt` | Ingest's inputs (`songs:build` writes the first three) |
+| `data.songs`, `data.zetaraku`, `data.aliases`, `data.devSongs` | under `./data` | Ingest's inputs (`songs:build` writes the first three; `fixtures/dev-songs.txt` is a starting `devSongs` list to copy) |
 | `drive.root` | the folder itself, for `folder:` | The Drive folder of songs (its id); for a folder on disk, a path inside it |
 | `drive.googleApiKey` | | A Google API key for the Drive API; without it Drive's public pages are read |
 | `drive.source` | `auto` | `folder:<dir>` reads the songs from a folder on disk; otherwise Drive, through its API with a key, else its public pages (`http` forces those) |

@@ -220,7 +220,7 @@ export const loadConfig = (file: unknown = readConfigFile()): Config => {
         songsJson: resolve(c.data?.songs || './data/songs.json'),
         zetarakuJson: resolve(c.data?.zetaraku || './data/zetaraku.json'),
         aliasesTsv: resolve(c.data?.aliases || './data/aliases.tsv'),
-        devSongs: resolve(c.data?.devSongs || './fixtures/dev-songs.txt'),
+        devSongs: resolve(c.data?.devSongs || './data/dev-songs.txt'),
         drive: c.drive?.source || 'auto',
         driveRoot: set(c.drive?.root) ?? (folderOf(c.drive?.source || '') !== undefined ? '' : undefined),
         adminToken: set(c.admin?.token),

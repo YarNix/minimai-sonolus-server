@@ -107,7 +107,7 @@ describe(
     () => {
         it('lists a public folder the same way the folder view does', { skip: process.env.DRIVE_LIVE !== '1' }, async () => {
             const { HttpDriveSource } = await import('../src/drive/source.js')
-            const folder = '1XvVggcwfWmmxYjQTn2ZYVcAF-skk8JDV'
+            const folder = '14fqFOP40RMass1qK5nZSgu3ysnHW_bCg'
             const viaApi = await new ApiDriveSource(process.env.GOOGLE_API_KEY!).listFolder(folder)
             const viaPage = await new HttpDriveSource().listFolder(folder)
             const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)

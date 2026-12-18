@@ -254,6 +254,7 @@ describe('the server post: the catalog update', () => {
     let staged = true
     let discarded = 0
     const jobs: MaintenanceJob[] = []
+    let maintenance: Maintenance
     const sample = { songs: [] as Catalog['songs'] }
 
     before(async () => {
@@ -261,7 +262,7 @@ describe('the server post: the catalog update', () => {
         sample.songs = ingested.catalog.songs
         const sessions = new MemorySessions()
         session = (await sessions.create(profile('a'.repeat(64), 'admin'))).session
-        const maintenance = new Maintenance((job) => (jobs.push(job), []), { onLog: () => undefined })
+        maintenance = new Maintenance((job) => (jobs.push(job), []), { onLog: () => undefined })
         const { app } = createApp({
             config: { address: 'http://localhost', packDir: await copyPack() },
             catalog: ingested.catalog,
@@ -317,7 +318,8 @@ describe('the server post: the catalog update', () => {
                 body: JSON.stringify({ values }),
             })
         ).status
-        await new Promise((r) => setTimeout(r, 10))
+        // The next job waits for this one: maintenance runs one at a time.
+        await maintenance.running
         return status
     }
 

@@ -27,6 +27,9 @@ describe('config.json', () => {
         assert.deepEqual(config.share, { mode: 'spa', publicPath: resolve('./data/web') })
         assert.deepEqual(config.storage, { kind: 'disk', dir: resolve('./data/store') })
         assert.equal(config.databaseUrl, undefined)
+        // Ingest's inputs are the server's own data, never the test fixtures.
+        for (const path of [config.songsJson, config.zetarakuJson, config.aliasesTsv, config.devSongs])
+            assert.ok(path.startsWith(resolve('data')), path)
     })
     it('takes config.example.json, its empty strings as unset', () => {
         const config = loadConfig(example)

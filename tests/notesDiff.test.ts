@@ -39,7 +39,8 @@ describe('note counts against zetaraku', () => {
 describe('ingest compares note counts with zetaraku', async () => {
     const data = await readJson<ZetarakuData>('zetaraku.sample.json')
     const plain = data.songs.find((s) => s.title === 'Plain Song')!
-    // Plain Song as served: three charts of 4 taps, then Master with one hold.
+    // Plain Song as served: Basic 4 taps; Advanced 5 taps and a break; Expert taps, a hold and a slide; Master a tap,
+    // a hold and 2 touches. zetaraku: Basic exact, Advanced and Master off, Expert without counts.
     plain.sheets[0]!.noteCounts = counts(4, 0)
     plain.sheets[1]!.noteCounts = counts(3, 0)
     plain.sheets[3]!.noteCounts = counts(0, 2)
@@ -54,7 +55,7 @@ describe('ingest compares note counts with zetaraku', async () => {
     it('records the difference on the chart only when there is one', () =>
         assert.deepEqual(
             charts.map((c) => c.notesDiff),
-            [undefined, { tap: 1 }, undefined, { hold: -1 }],
+            [undefined, { tap: 2, break: 1 }, undefined, { tap: 1, hold: -1, touch: 2 }],
         ))
     it('sums up exact, differing, unofficial and unbuildable charts', () => {
         assert.deepEqual(notesCheck, { exact: 1, differs: 2, noOfficial: 7, unbuildable: 0 })

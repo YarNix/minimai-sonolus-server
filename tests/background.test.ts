@@ -5,7 +5,14 @@ import { gunzipSync } from 'node:zlib'
 
 import sharp from 'sharp'
 
-import { BACKGROUND_CONFIGURATION, BACKGROUND_CONSTANTS, BACKGROUND_DATA, BACKGROUND_SIZE, toBackground } from '../src/files/background.js'
+import {
+    BACKGROUND_CONFIGURATION,
+    BACKGROUND_CONSTANTS,
+    BACKGROUND_DATA,
+    BACKGROUND_SCOPE,
+    BACKGROUND_SIZE,
+    toBackground,
+} from '../src/files/background.js'
 
 /** A `width` by `height` image, red on the left half and blue on the right. */
 const image = (width: number, height: number, format: 'png' | 'jpeg') =>
@@ -48,9 +55,9 @@ describe('background images', () => {
 
 describe('background constant files', () => {
     const json = (body: Buffer) => JSON.parse(gunzipSync(body).toString('utf8')) as unknown
-    it("are minimai's data, and its configuration with a darker mask", () => {
+    it("are minimai's data, and its configuration in the songs' scope with a darker mask", () => {
         assert.deepEqual(json(BACKGROUND_DATA.body), { aspectRatio: 1, fit: 'contain', color: '#000' })
-        assert.deepEqual(json(BACKGROUND_CONFIGURATION.body), { scope: 'maimai', blur: 0, mask: '#000000A0' })
+        assert.deepEqual(json(BACKGROUND_CONFIGURATION.body), { scope: BACKGROUND_SCOPE, blur: 0, mask: '#000000A0' })
     })
     it('are keyed by their SHA-1, and found by object name', () => {
         for (const file of [BACKGROUND_DATA, BACKGROUND_CONFIGURATION])

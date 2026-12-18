@@ -347,12 +347,13 @@ describe('resources', () => {
     it("bring every file's hash back after a restart, and are written only when new or changed", async () => {
         const db = await fresh()
         const saved: string[] = []
-        const index = new ResourceIndex((entry) => (saved.push(entry.key), void saveResource(db, entry)))
+        const writes: Promise<unknown>[] = []
+        const index = new ResourceIndex((entry) => (saved.push(entry.key), void writes.push(saveResource(db, entry))))
         index.record('level_cover', 'k1', Buffer.from('cover'))
         index.record('level_cover', 'k1', Buffer.from('cover'))
         index.record('level_data', 'k2', Buffer.from('data'))
         assert.deepEqual(saved, ['k1', 'k2'])
-        await new Promise((r) => setTimeout(r, 50))
+        await Promise.all(writes)
 
         const restarted = new ResourceIndex()
         restarted.load(await loadResources(db))

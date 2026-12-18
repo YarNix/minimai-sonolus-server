@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { describe, it } from 'node:test'
+import { afterEach, describe, it } from 'node:test'
 
 import express from 'express'
 
@@ -188,6 +188,14 @@ describe('warming a file', () => {
 })
 
 describe('files in the bucket', () => {
+    // Closed after each test, passed or failed: a server left open would keep the run from ending.
+    const servers: import('node:http').Server[] = []
+    afterEach(() => {
+        for (const server of servers.splice(0)) {
+            server.close()
+            server.closeAllConnections()
+        }
+    })
     const until = async (check: () => boolean) => {
         for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 5))
         assert.ok(check())
@@ -198,13 +206,18 @@ describe('files in the bucket', () => {
         const resources = new ResourceIndex()
         const recorded: string[] = []
         let clock = 0
-        const publisher = createPublisher({
+        const copier = createPublisher({
             store,
             bucket: { store: bucket, publicUrl: 'https://files.example' },
             record: async (kind, key, object) => (recorded.push(object), resources.setBucketObject(kind, key, object), true),
             failurePauseMs: 1000,
             now: () => clock,
         })
+        // Every copy the route starts, so a test can wait for them to finish before saying what didn't happen. The
+        // route starts one as it sends a file, before the response ends.
+        const copies: Promise<boolean>[] = []
+        const publisher = { ...copier, publish: (kind: string, key: string) => (copies.push(copier.publish(kind, key)), copies.at(-1)!) }
+        const copied = () => Promise.all(copies)
         const app = express()
         const builders: Builders = {
             cover: async () => ({ body: Buffer.from('cover-bytes'), contentType: 'image/jpeg' }),
@@ -215,9 +228,10 @@ describe('files in the bucket', () => {
         }
         app.get('/files/:type/:item/:key', createFileHandler({ store, index, builders, resources, publisher }))
         const server = app.listen(0)
+        servers.push(server)
         const get = (kind: string, key: string) =>
             fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/files/${objectName(kind, key)}`, { redirect: 'manual' })
-        return { store, bucket, resources, recorded, get, server, tick: (ms: number) => (clock += ms) }
+        return { store, bucket, resources, recorded, get, server, copied, tick: (ms: number) => (clock += ms) }
     }
 
     it('serves a file from the local store until it is copied, then redirects to the copy', async () => {
@@ -242,24 +256,24 @@ describe('files in the bucket', () => {
         server.close()
     })
     it('copies a stored file only once its hash is recorded', async () => {
-        const { store, recorded, get, server } = setUp()
+        const { store, recorded, get, server, copied } = setUp()
         await store.put(objectName('level_cover', cover.key), Buffer.from('stored-bytes'))
         await (await get('level_cover', cover.key)).text()
-        await new Promise((r) => setTimeout(r, 30))
+        await copied()
         assert.equal(recorded.length, 0, 'hashed as it was served, no row yet')
         await (await get('level_cover', cover.key)).text()
         await until(() => recorded.length === 1)
         server.close()
     })
     it('keeps serving a file here while copying it fails, and copies it after the pause', async () => {
-        const { bucket, recorded, get, server, tick } = setUp()
+        const { bucket, recorded, get, server, tick, copied } = setUp()
         bucket.failPut = true
         await (await get('level_cover', cover.key)).text()
-        await new Promise((r) => setTimeout(r, 30))
+        await copied()
         bucket.failPut = false
         const again = await get('level_cover', cover.key)
         assert.deepEqual([again.status, await again.text()], [200, 'cover-bytes'])
-        await new Promise((r) => setTimeout(r, 30))
+        await copied()
         assert.equal(recorded.length, 0, 'still paused')
         tick(1000)
         await (await get('level_cover', cover.key)).text()

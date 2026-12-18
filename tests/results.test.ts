@@ -318,8 +318,7 @@ describe('the replay file lock', () => {
         const s = await serve('log', { cap: 100, maxAgeDays: 365, protectTop: 10 }, { queries })
         try {
             assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
-            // The eviction runs after the upload answers.
-            await new Promise((r) => setTimeout(r, 500))
+            // The upload answers once its eviction is done: every lock it took is in by now.
             const locks = queries.filter((q) => q.includes(`(${REPLAY_FILES_LOCK})`))
             assert.deepEqual(locks, [`select pg_advisory_xact_lock_shared(${REPLAY_FILES_LOCK})`])
         } finally {

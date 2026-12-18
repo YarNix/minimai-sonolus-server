@@ -1,10 +1,9 @@
-# Development subset for the ingest: the songs it downloads when --all is not passed.
+# A development subset for the ingest: the songs `npm run dev:ingest` (and `admin.maintenanceScope: dev`) takes
+# instead of every song in songs.json. Copy it to data.devSongs (./data/dev-songs.txt by default) and edit it there.
 # One song per line as zetarakuId<TAB>title. zetarakuId alone is not unique (standard and DX versions share it),
 # but the pair is unique across songs.json. Blank lines and lines starting with # are ignored.
 #
 # These cover what songs.json shows: chart counts, naming and identity edge cases, dates and levels.
-# Still to cover from the first run's report: an ogg track, a track with no &demo_seek, the longest track,
-# a chart with &feat_ext, and the song of your 600-note chart. Swap any line below for them.
 
 # five charts (Re:Master); ASCII title
 only my railgun	only my railgun

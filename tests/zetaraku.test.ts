@@ -6,7 +6,8 @@ import type { SongRow } from '../src/ingest/rows.js'
 import { readJson } from './support.js'
 
 const rows = await readJson<SongRow[]>('dev-songs.rows.json')
-const zetaraku = indexZetaraku(await readJson<ZetarakuData>('zetaraku.dev.json'))
+const data = await readJson<ZetarakuData>('zetaraku.dev.json')
+const zetaraku = indexZetaraku(data)
 const match = (title: string) => {
     const row = rows.find((r) => r.title === title)!
     return matchSheets(row.levels, row.title, zetaraku.song(row.zetarakuId)!)
@@ -47,7 +48,9 @@ describe('matchSheets on real rows', () => {
 
     it('shortens version names', () => {
         assert.equal(zetaraku.versionLabel('FESTiVAL PLUS'), 'FESTiVAL+')
-        assert.equal(zetaraku.versionLabel('maimaiでらっくす'), 'でらっくす')
+        // A version named for the game, then its own word: the label keeps the word alone.
+        const deluxe = data.versions.find((v) => v.version.endsWith('でらっくす'))!
+        assert.equal(zetaraku.versionLabel(deluxe.version), 'でらっくす')
         assert.equal(zetaraku.versionLabel('Unknown'), 'Unknown')
     })
 })

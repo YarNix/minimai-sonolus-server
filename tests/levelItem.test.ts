@@ -33,11 +33,11 @@ describe('toLevelModel', () => {
             '#GENRE:#SEPARATOR_COLON:Test Category',
             'BPM: 121',
             // The sample's zetaraku data has no note counts: the chart's own, in brackets.
-            '#COMBO:#SEPARATOR_COLON:[1]',
-            '##LOCALIZE:{"en":"Tap: [0]","ja":"タップ: [0]"}',
+            '#COMBO:#SEPARATOR_COLON:[4]',
+            '##LOCALIZE:{"en":"Tap: [1]","ja":"タップ: [1]"}',
             '##LOCALIZE:{"en":"Hold: [1]","ja":"ホールド: [1]"}',
             '##LOCALIZE:{"en":"Slide: [0]","ja":"スライド: [0]"}',
-            '##LOCALIZE:{"en":"Touch: [0]","ja":"タッチ: [0]"}',
+            '##LOCALIZE:{"en":"Touch: [2]","ja":"タッチ: [2]"}',
             '##LOCALIZE:{"en":"Break: [0]","ja":"ブレイク: [0]"}',
             '',
             '#PREFIX_LIST:Plain',
@@ -45,14 +45,14 @@ describe('toLevelModel', () => {
         ]))
     it("shows zetaraku's counts, with the chart's own after a count that differs, in English and Japanese", () => {
         const plain = entry('Plain Song', '11')
-        // The chart has 1 hold; zetaraku says 2 holds and 1 break.
+        // The chart has a tap, a hold and 2 touches; zetaraku says 2 holds and 1 break.
         const chart = { ...plain.chart, officialNotes: { tap: 0, hold: 2, slide: 0, touch: 0, break: 1 } }
         assert.deepEqual(levelDescription(plain.song, chart).split('\n').slice(5, 11), [
-            '#COMBO:#SEPARATOR_COLON:##LOCALIZE:{"en":"3 [actual 1]","ja":"3 [実際 1]"}',
-            '##LOCALIZE:{"en":"Tap: 0","ja":"タップ: 0"}',
+            '#COMBO:#SEPARATOR_COLON:##LOCALIZE:{"en":"3 [actual 4]","ja":"3 [実際 4]"}',
+            '##LOCALIZE:{"en":"Tap: 0 [actual 1]","ja":"タップ: 0 [実際 1]"}',
             '##LOCALIZE:{"en":"Hold: 2 [actual 1]","ja":"ホールド: 2 [実際 1]"}',
             '##LOCALIZE:{"en":"Slide: 0","ja":"スライド: 0"}',
-            '##LOCALIZE:{"en":"Touch: 0","ja":"タッチ: 0"}',
+            '##LOCALIZE:{"en":"Touch: 0 [actual 2]","ja":"タッチ: 0 [実際 2]"}',
             '##LOCALIZE:{"en":"Break: 1 [actual 0]","ja":"ブレイク: 1 [実際 0]"}',
         ])
     })
@@ -67,12 +67,12 @@ describe('toLevelModel', () => {
             ['Master', '11', 'STD', 'One'],
         ))
     it("puts the player's best first, as the game shows it: achievement and rank, DX score and stars, grade", () => {
-        const plain = entry('Plain Song', '11') // 1 note: a DX score of 3 at most
+        const plain = entry('Plain Song', '11') // 4 notes: a DX score of 12 at most
         const tags = (best: { achievementUnits: number; dxScore: number; grade: string }) =>
             toLevelModel(plain, deps, new Map([[plain.chart.name, best]])).tags?.map((t) => t.title)
-        assert.deepEqual(tags({ achievementUnits: 1_010_000, dxScore: 3, grade: 'AP_PLUS' }), [
+        assert.deepEqual(tags({ achievementUnits: 1_010_000, dxScore: 12, grade: 'AP_PLUS' }), [
             '101.0000% SSS+',
-            '3/3 ✧✧✧✧✧',
+            '12/12 ✧✧✧✧✧',
             'AP+',
             'Master',
             '11',
@@ -81,7 +81,7 @@ describe('toLevelModel', () => {
         ])
         assert.deepEqual(tags({ achievementUnits: 972_500, dxScore: 2, grade: 'NONE' }), [
             '97.2500% S',
-            '2/3',
+            '2/12',
             'Master',
             '11',
             'STD',

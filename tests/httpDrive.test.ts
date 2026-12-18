@@ -19,10 +19,10 @@ const rejects = (promise: Promise<unknown>, retryable: boolean) =>
 describe('parseFolderView', () => {
     it('reads the files of a real folder page', () =>
         assert.deepEqual(parseFolderView(page, NOW), [
-            { id: '1qmEleipa2gQgOX2NqKD1dWhdaR4kT3vS', name: 'bg.png', modified: '2023-08-08' },
-            { id: '1eEbjyoZW8lVfMom-zUOU0Pn7fByCCUQa', name: 'maidata.txt', modified: '2024-05-29' },
-            { id: '1CBBUPoBOX88TH0MjF0p6iiMJhkT1S1D8', name: 'pv.mp4', modified: '2023-08-08' },
-            { id: '1luMAJFvf1joK5cjRhj7R3qPtGzkhxf-w', name: 'track.mp3', modified: '2023-08-08' },
+            { id: '1N69GFAxPF5eJaOuyIhYHUsa_ReB4aKnI', name: 'bg.png', modified: '2023-08-08' },
+            { id: '1UQ-wIew8FrMzOTS2_SQLU6edvVPU4uzR', name: 'maidata.txt', modified: '2024-05-29' },
+            { id: '1hkOciP5PNH0e28yxAT4xYRoVnBNqcO6i', name: 'pv.mp4', modified: '2023-08-08' },
+            { id: '1oI9BRU3atDw-5iy388ptWluZJavdVLCT', name: 'track.mp3', modified: '2023-08-08' },
         ]))
 
     it('decodes names and skips subfolders', () => {
@@ -81,7 +81,7 @@ describe('HttpDriveSource', () => {
 describe('real Drive', { skip: process.env.DRIVE_LIVE !== '1' && 'set DRIVE_LIVE=1 to run' }, () => {
     it('lists and downloads a development song', async () => {
         const drive = new HttpDriveSource()
-        const files = await drive.listFolder('1XvVggcwfWmmxYjQTn2ZYVcAF-skk8JDV')
+        const files = await drive.listFolder('14fqFOP40RMass1qK5nZSgu3ysnHW_bCg')
         const maidata = files.find((f) => f.name === 'maidata.txt')!
         assert.match((await drive.download(maidata.id)).toString('utf8'), /^&title=only my railgun/)
     })

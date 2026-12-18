@@ -158,14 +158,16 @@ describe('validatePlay: tampering', () => {
     })
 })
 
-// A real play, recorded on 2026-11-16 (fixtures/replays is out of git: it holds a real chart).
+// A real play, recorded on 2026-11-16 (fixtures/replays is out of git: it holds a real chart). It is the only check of
+// the replay stream format against what the engine actually writes: every other replay here is made by
+// tests/replays.ts from the same engine constants the validator reads. CI has no fixtures/replays, so CI always skips it.
 const replays = join(FIXTURES, 'replays')
 const gz = (name: string) => readFile(join(replays, name)).then((b) => JSON.parse(gunzipSync(b).toString('utf8')) as unknown)
 const real = await Promise.all(['ymtwtm-master.level.gz', 'ymtwtm-master.replay.gz', 'ymtwtm-master.configuration.gz'].map(gz)).catch(
     () => undefined,
 )
 
-describe('a real replay', { skip: real ? undefined : 'no fixtures/replays' }, () => {
+describe('a real replay', { skip: real ? undefined : 'no fixtures/replays (always skipped in CI)' }, () => {
     it('validates, its stream agreeing with its judgments, and finishes as the engine showed it', () => {
         const [lvl, data, configuration] = real as [{ entities: { archetype: string }[] }, ReplayData, ReplayConfiguration]
         const v = ok(validatePlay(lvl.entities, readReplay(data, configuration)))

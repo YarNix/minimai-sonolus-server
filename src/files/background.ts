@@ -39,11 +39,11 @@ const constant = (value: unknown): ConstantFile => {
 /** How the image is drawn: a square, fitted inside the screen, on black. */
 export const BACKGROUND_DATA = constant({ aspectRatio: 1, fit: 'contain', color: '#000' })
 
-/**
- * The player's settings: no blur, and a mask that darkens the image under the notes. The `maimai` scope shares the
- * settings with every background of that scope, minimai's own levels' included.
- */
-export const BACKGROUND_CONFIGURATION = constant({ scope: 'maimai', blur: 0, mask: '#000000A0' })
+/** The scope songs' backgrounds share their settings in: every background of it, minimai's own levels' included. */
+export const BACKGROUND_SCOPE = 'maimai'
+
+/** The player's settings: no blur, and a mask that darkens the image under the notes. */
+export const BACKGROUND_CONFIGURATION = constant({ scope: BACKGROUND_SCOPE, blur: 0, mask: '#000000A0' })
 
 /** The constant files by object name, for the file route. */
 export const BACKGROUND_CONSTANTS: ReadonlyMap<string, ConstantFile> = new Map([
