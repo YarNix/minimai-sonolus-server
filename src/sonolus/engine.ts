@@ -54,3 +54,7 @@ export const installItems = (sonolus: Target, packDir: string, defaults: EngineD
         configuration: sonolus.add(engineFile('EngineConfiguration')),
     })
 }
+
+/** The server's own image, the engine's thumbnail, for items that have none. */
+export const serverThumbnail = (sonolus: { engine: { items: EngineItemModel[] } }): Srl | undefined =>
+    sonolus.engine.items.find((item) => item.name === databaseEngineItem.name)?.thumbnail

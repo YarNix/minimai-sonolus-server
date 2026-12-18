@@ -105,7 +105,7 @@ describe('posts in the app', () => {
     after(async () => (close(), await db.close()))
 
     type Button = { type: string; title?: string; icon?: string; itemName?: string; badgeCount?: number }
-    type Item = { name: string; title: string; author: string; tags: { title: string }[] }
+    type Item = { name: string; title: string; author: string; tags: { title: string }[]; thumbnail?: { hash: string; url: string } }
     type Section = { title: string; icon?: string; items: Item[]; searchValues?: string }
     type Form = { type: string; options: { query: string; def?: unknown; required?: boolean }[] }
     const request = (path: string, session?: string, init: { method?: string; body?: string } = {}) =>
@@ -166,7 +166,17 @@ describe('posts in the app', () => {
         const welcome = await open(names.welcome)
         assert.deepEqual(
             [welcome.item.title, welcome.item.author, welcome.item.tags, welcome.description],
-            ['Welcome', 'admin', [{ title: '#PINNED' }], 'What this server is.'],
+            ['Welcome', 'admin#admin', [{ title: '#PINNED' }], 'What this server is.'],
+        )
+        // No post has an image of its own: each shows the server's, the engine's thumbnail.
+        const engine = (await get<{ items: Item[] }>('/sonolus/engines/list')).items[0]!
+        assert.ok(engine.thumbnail)
+        assert.deepEqual(welcome.item.thumbnail, engine.thumbnail)
+        const announced = (await info(admin)).sections.filter((s) => s.title !== 'Admin').flatMap((s) => s.items)
+        assert.ok(announced.length > 0)
+        assert.deepEqual(
+            announced.filter((i) => !i.thumbnail).map((i) => i.title),
+            [],
         )
         assert.equal((await create({ title: '', body: 'no title' })).status, 400)
         assert.equal((await create({ title: 'x'.repeat(101) })).status, 400)

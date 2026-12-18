@@ -1,6 +1,7 @@
 // The Posts screen (`sonolus.post`): announcements admins write and every player reads, with a badge of the player's
 // unread ones on the Posts button; and, for admins and moderators, the server's own posts (maintenance, status, the
 // log) and the activity log's rows as posts (`log-<id>`), found with the Activity search.
+import type { Srl } from '@sonolus/core'
 import type { PostItemModel } from '@sonolus/express'
 
 import { ACTIVITY_GROUPS, type ActivityEvent, type ActivityGroup, kindsVisibleTo } from '../admin/activity.js'
@@ -126,6 +127,8 @@ export type PostsDeps = {
     /** The server's posts (maintenance, status), in the Admin section for those they allow. The log post is added here. */
     specials?: SpecialPost[]
     banner?: unknown
+    /** The image every post shows: posts have none of their own. */
+    thumbnail?: Srl
     /** Hears each change to a post (who, what), for stdout. */
     log?: (line: string) => void
     /** Writes each change to a post to the activity log. */
@@ -139,13 +142,14 @@ const idOf = (prefix: string, name: string) => {
     return digits === undefined ? undefined : Number(digits)
 }
 
-const toPostModel = (p: Post): PostItemModel => ({
+const toPostModel = (p: Post, thumbnail?: Srl): PostItemModel => ({
     name: postName(p.id),
     version: 1,
     title: p.title,
     time: p.publishedAt.getTime(),
-    author: p.authorName ?? '#SERVER',
+    author: p.authorName === undefined ? '#SERVER' : `${p.authorName}#${p.authorHandle}`,
     tags: p.pinnedAt ? [{ title: '#PINNED' }] : [],
+    ...(thumbnail ? { thumbnail } : {}),
 })
 
 const ACTOR_NAMES: Record<string, string> = {
@@ -195,6 +199,7 @@ const markOf = (user: SessionUser | undefined) =>
     user?.firstSeen ? { firstSeen: user.firstSeen, ...(user.lastReadPostAt ? { lastReadPostAt: user.lastReadPostAt } : {}) } : undefined
 
 export const installPosts = (group: PostGroup, deps: PostsDeps) => {
+    const toPost = (p: Post) => toPostModel(p, deps.thumbnail)
     const { db } = deps
     let posts = db ? deps.posts : []
     const reload = async () => {
@@ -252,7 +257,7 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             title,
             ...(icon ? { icon } : {}),
             itemType: 'post' as const,
-            items: items.map(toPostModel),
+            items: items.map(toPost),
         })
         const admin = user ? specials.filter((s) => s.allowed(user)).map((s) => s.item()) : []
         return {
@@ -295,7 +300,7 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
         return {
             searches: {},
             pageCount: pageCount(found.length),
-            items: found.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(toPostModel),
+            items: found.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(toPost),
         }
     }
 
@@ -342,7 +347,7 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
         const actions = deps.may(user, 'posts.write')
             ? { edit: editForm(post.title, post.body), ...(post.pinnedAt ? { unpin: true } : { pin: true }), delete: true }
             : {}
-        return { item: toPostModel(post), description: post.body, actions, hasCommunity: false, leaderboards: [], sections: [] }
+        return { item: toPost(post), description: post.body, actions, hasCommunity: false, leaderboards: [], sections: [] }
     }
 
     group.createHandler = async ({ session, value }) => {

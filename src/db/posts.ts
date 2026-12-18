@@ -8,6 +8,7 @@ export type Post = {
     body: string
     authorId?: string
     authorName?: string
+    authorHandle?: string
     publishedAt: Date
     updatedAt: Date
     pinnedAt?: Date
@@ -19,6 +20,7 @@ type PostRow = {
     body: string
     author_id: string | null
     author_name: string | null
+    author_handle: string | null
     published_at: Date | string
     updated_at: Date | string
     pinned_at: Date | string | null
@@ -30,6 +32,7 @@ const toPost = (r: PostRow): Post => ({
     body: r.body,
     ...(r.author_id === null ? {} : { authorId: r.author_id }),
     ...(r.author_name === null ? {} : { authorName: r.author_name }),
+    ...(r.author_handle === null ? {} : { authorHandle: r.author_handle }),
     publishedAt: new Date(r.published_at),
     updatedAt: new Date(r.updated_at),
     ...(r.pinned_at === null ? {} : { pinnedAt: new Date(r.pinned_at) }),
@@ -39,7 +42,7 @@ const toPost = (r: PostRow): Post => ({
 export const loadPosts = async (db: Queryable) =>
     (
         await db.query<PostRow>(
-            `select t.id, t.title, t.body, t.author_id, p.name as author_name, t.published_at, t.updated_at, t.pinned_at
+            `select t.id, t.title, t.body, t.author_id, p.name as author_name, p.handle as author_handle, t.published_at, t.updated_at, t.pinned_at
                from posts t left join players p on p.id = t.author_id
               order by t.published_at desc, t.id desc`,
         )

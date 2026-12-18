@@ -5,6 +5,7 @@ import type { MaintenanceJob } from '../admin/maintenance.js'
 import type { SessionUser } from '../admin/sessions.js'
 import { activeBan } from '../db/players.js'
 import { STATUS_POST, type Status, healthName, statusLines } from '../admin/status.js'
+import { serverThumbnail } from './engine.js'
 import { type PostGroup, installPosts } from './posts.js'
 import { banMessage, reasonOf } from './users.js'
 import type { AppDeps } from './appDeps.js'
@@ -63,6 +64,7 @@ export const installHome = (parts: HomeParts) => {
         may,
         posts: deps.posts ?? [],
         banner: sonolus.banner,
+        thumbnail: serverThumbnail(sonolus),
         record,
         ...(admin
             ? {
