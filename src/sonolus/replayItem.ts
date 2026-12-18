@@ -10,6 +10,7 @@ import { NOTE_KINDS } from '../scoring/validate.js'
 import { type Bests, type ItemDeps, fileUrl, toLevelModel } from './levelItem.js'
 import { BREAK_INDENT, NOTE_NAMES } from './localization.js'
 import { labelled, labelledText, literal, localized, withNote } from './text.js'
+import { playerUserItem } from './userItem.js'
 
 /** A replay item is named by its row id: `replay-42`. */
 export const replayItemName = (id: number) => `replay-${id}`
@@ -98,7 +99,7 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         title: song.title,
         subtitle: song.artist,
         author: `${r.playerName}#${r.playerHandle}`,
-        authorUser: { name: r.playerId, title: `${r.playerName}#${r.playerHandle}`, handle: r.playerHandle, tags: [] },
+        authorUser: playerUserItem({ id: r.playerId, name: r.playerName, handle: r.playerHandle }),
         tags: [...(r.deleted ? [{ title: '#DELETED', icon: 'delete' as const }] : []), ...tags.map((title) => ({ title }))],
         description: replayDescription(r),
         level: {

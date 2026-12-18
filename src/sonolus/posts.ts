@@ -11,6 +11,7 @@ import { type ActivityRow, activityById, countActivity, listActivity } from '../
 import type { Database } from '../db/database.js'
 import { type Post, createPost, deletePost, editPost, loadPosts, markRead, setPinned, unreadPosts } from '../db/posts.js'
 import { literal, localized } from './text.js'
+import { authorUserOf } from './userItem.js'
 
 const PER_PAGE = 20
 const NEWEST_SIZE = 5
@@ -148,6 +149,7 @@ const toPostModel = (p: Post, thumbnail?: Srl): PostItemModel => ({
     title: p.title,
     time: p.publishedAt.getTime(),
     author: p.authorName === undefined ? '#SERVER' : `${p.authorName}#${p.authorHandle}`,
+    ...authorUserOf(p.authorId, p.authorName, p.authorHandle),
     tags: p.pinnedAt ? [{ title: '#PINNED' }] : [],
     ...(thumbnail ? { thumbnail } : {}),
 })
@@ -160,13 +162,17 @@ const ACTOR_NAMES: Record<string, string> = {
 const RUNNING = localized({ en: 'Running', ja: '実行中' })
 const FAILED = localized({ en: 'Failed', ja: '失敗' })
 
-/** An activity row as a post: its kind and outcome as tags; who did it as the author. */
+/** An activity row as a post: its kind and outcome as tags; who did it as the author (`name#handle` for a player). */
 const toActivityModel = (r: ActivityRow): PostItemModel => ({
     name: `log-${r.id}`,
     version: 1,
     title: literal(r.title),
     time: r.at.getTime(),
-    author: r.actorName ?? ACTOR_NAMES[r.actorKind] ?? r.actorKind,
+    author:
+        r.actorName !== undefined && r.actorHandle !== undefined
+            ? `${r.actorName}#${r.actorHandle}`
+            : (r.actorName ?? ACTOR_NAMES[r.actorKind] ?? r.actorKind),
+    ...authorUserOf(r.actorId, r.actorName, r.actorHandle),
     tags: [
         { title: literal(r.kind) },
         ...(r.finishedAt === undefined

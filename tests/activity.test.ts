@@ -10,7 +10,7 @@ import { runCleanup } from '../src/results/retention.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 import { Maintenance } from '../src/admin/maintenance.js'
 import { openDatabase } from '../src/db/database.js'
-import { activityById, countActivity, listActivity, trimActivity } from '../src/db/activity.js'
+import { activityById, countActivity, insertActivity, listActivity, trimActivity } from '../src/db/activity.js'
 import { recordLevels } from '../src/db/levels.js'
 import { DbSessions } from '../src/db/sessions.js'
 import { simaiConverter } from '../src/converter/index.js'
@@ -188,7 +188,8 @@ describe('the activity log in the app', () => {
     })
     after(async () => (close(), await db.close()))
 
-    type Item = { name: string; title: string; author: string; tags: { title: string }[] }
+    type User = { name: string; title: string; handle?: string; tags: unknown[]; source?: string }
+    type Item = { name: string; title: string; author: string; authorUser?: User; tags: { title: string }[] }
     type Section = { title: string; items: Item[]; searchValues?: string }
     const request = (path: string, session?: string, body?: string) =>
         fetch(`${base()}${path}`, {
@@ -238,7 +239,12 @@ describe('the activity log in the app', () => {
     it('opens an activity post for those who may read its kind, with its details; others get a 404', async () => {
         const [unban, ban, , hide] = await listActivity(db, { limit: 50 })
         const post = await get<{ item: Item; description: string }>(`/sonolus/posts/log-${ban!.id}`, mod)
-        assert.equal(post.item.author, 'mod')
+        assert.equal(post.item.author, 'mod#mod')
+        // Its author links to the moderator's profile; a row no player did links to none.
+        const { source: _, ...authorUser } = post.item.authorUser ?? ({} as User)
+        assert.deepEqual(authorUser, { name: MOD_ID, title: 'mod#mod', handle: 'mod', tags: [] })
+        const scheduled = await insertActivity(db, { actorKind: 'schedule', kind: 'maintenance', title: 'Scheduled run' })
+        assert.equal((await get<{ item: Item }>(`/sonolus/posts/log-${scheduled}`, admin)).item.authorUser, undefined)
         assert.match(post.description, /cheating/)
         assert.ok(unban)
         assert.equal((await request(`/sonolus/posts/log-${hide!.id}`, mod)).status, 404, 'not moderation')

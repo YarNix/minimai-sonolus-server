@@ -105,7 +105,14 @@ describe('posts in the app', () => {
     after(async () => (close(), await db.close()))
 
     type Button = { type: string; title?: string; icon?: string; itemName?: string; badgeCount?: number }
-    type Item = { name: string; title: string; author: string; tags: { title: string }[]; thumbnail?: { hash: string; url: string } }
+    type Item = {
+        name: string
+        title: string
+        author: string
+        authorUser?: { name: string; title: string; handle?: string; tags: unknown[]; source?: string }
+        tags: { title: string }[]
+        thumbnail?: { hash: string; url: string }
+    }
     type Section = { title: string; icon?: string; items: Item[]; searchValues?: string }
     type Form = { type: string; options: { query: string; def?: unknown; required?: boolean }[] }
     const request = (path: string, session?: string, init: { method?: string; body?: string } = {}) =>
@@ -168,6 +175,9 @@ describe('posts in the app', () => {
             [welcome.item.title, welcome.item.author, welcome.item.tags, welcome.description],
             ['Welcome', 'admin#admin', [{ title: '#PINNED' }], 'What this server is.'],
         )
+        // Its author links to the admin's profile.
+        const { source: _, ...authorUser } = welcome.item.authorUser ?? {}
+        assert.deepEqual(authorUser, { name: ADMIN, title: 'admin#admin', handle: 'admin', tags: [] })
         // No post has an image of its own: each shows the server's, the engine's thumbnail.
         const engine = (await get<{ items: Item[] }>('/sonolus/engines/list')).items[0]!
         assert.ok(engine.thumbnail)
