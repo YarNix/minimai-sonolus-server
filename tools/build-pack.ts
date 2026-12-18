@@ -2,7 +2,9 @@
 // sonolus.packPath, with @sonolus/pack. Levels, backgrounds and engines are left out (the catalog, the engine package
 // and @sonolus/free-pack give those), and so are the items free-pack has (pixel, 8bit, none, ...).
 //
-//   npm run pack:build -- <engine checkout>
+//   npm run pack:build -- <engine checkout> [--banner <png>]
+//
+// The server's banner (on its home page and info screens) is the PNG given, else data/banner.png when there is one.
 //
 // Build the packs in the engine first (`python main.py all <name> <source>`; minimai/resources/flat/README.md).
 import { spawnSync } from 'node:child_process'
@@ -10,17 +12,35 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 
 import { packPath as freePackPath } from '@sonolus/free-pack'
+import sharp from 'sharp'
 
 import { loadConfig } from '../src/config.js'
 
 const TYPES = ['skins', 'effects', 'particles'] as const
 
-const [checkout] = process.argv.slice(2)
-if (!checkout) {
-    console.error('usage: npm run pack:build -- <engine checkout>')
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { banner: { type: 'string' } } })
+const [checkout] = positionals
+if (!checkout || positionals.length > 1) {
+    console.error('usage: npm run pack:build -- <engine checkout> [--banner <png>]')
     process.exit(2)
+}
+const DEFAULT_BANNER = resolve('./data/banner.png')
+const banner = options.banner ? resolve(options.banner) : existsSync(DEFAULT_BANNER) ? DEFAULT_BANNER : undefined
+if (banner) {
+    const format = existsSync(banner)
+        ? (
+              await sharp(banner)
+                  .metadata()
+                  .catch(() => undefined)
+          )?.format
+        : undefined
+    if (format !== 'png') {
+        console.error(`${banner} is not a PNG image: the banner must be one`)
+        process.exit(2)
+    }
 }
 const engine = resolve(checkout)
 const resources = join(engine, 'resources')
@@ -34,6 +54,8 @@ const freePack = JSON.parse(readFileSync(join(freePackPath, 'db.json'), 'utf8'))
 const source = mkdtempSync(join(tmpdir(), 'minimai-pack-'))
 try {
     writeFileSync(join(source, 'info.json'), JSON.stringify({ title: { en: 'Minimai' } }))
+    if (banner) cpSync(banner, join(source, 'banner.png'))
+    console.log(`banner: ${banner ?? 'none'}`)
     for (const type of TYPES) {
         const free = new Set((freePack[type] ?? []).map((item) => item.name))
         const dir = join(resources, type)
