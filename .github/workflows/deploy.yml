@@ -92,10 +92,16 @@ jobs:
               with:
                   sparse-checkout: tools/deploy-ssh.pub
                   sparse-checkout-cone-mode: false
+            # Pinned, and checked against its SHA-256 (GitHub's release digest, confirmed by hashing the download): this
+            # job holds the deploy key. To update, take a release's .deb digest from its release page.
             - name: Install cloudflared
               if: steps.secrets.outputs.tunnel == 'true'
+              env:
+                  CLOUDFLARED_VERSION: 2026.12.2
+                  CLOUDFLARED_SHA256: a260a36f2ca67f64f71c8cdfda0e1c7a5c8bc32c6da0bb186f4a3e4481a11ac9
               run: |
-                  curl -fsSL -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+                  curl -fsSL -o cloudflared.deb "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64.deb"
+                  echo "$CLOUDFLARED_SHA256  cloudflared.deb" | sha256sum -c -
                   sudo dpkg -i cloudflared.deb
             # The server's host key (public, tools/deploy-ssh.pub), pinned under an alias whatever the SSH hostname is.
             - name: SSH key and the server's host key

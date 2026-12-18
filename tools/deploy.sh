@@ -11,6 +11,12 @@
 # rebuilt if its source changed (build_web). DEPLOY_TRY_ROLLBACK=1
 # fails the new version's health check at once, to try the rollback by hand.
 #
+# The checkout and `npm ci` happen while the old server still answers requests (a drain stops jobs, not requests). That
+# is safe while every module a request needs is loaded at startup: a lazy import() on a request path could load a file
+# of the new version, or fail, in that window. A drain drops jobs waiting in the queue, and undrain doesn't queue them
+# again: maintenance catches up through its missed-run check, cleanup at its next schedule. A rollback runs the old code
+# on the schema the new version migrated, which is why migrations are additive only.
+#
 # Everything is in main(), read whole before it runs: a checkout may replace this file while it runs. A dropped SSH
 # connection doesn't stop it (hangups and broken pipes are ignored); every line also goes to data/deploy.log.
 set -euo pipefail
@@ -53,10 +59,14 @@ main() {
     exec 9>data/deploy.lock
     flock -n 9 || die "another deploy is running"
 
-    local port token
-    port=$(jq -r '.port // 3000' config.json)
-    token=$(jq -r '.admin.token // ""' config.json)
-    BASE="http://127.0.0.1:$port"
+    # The server's own settings (CONFIG, as the server reads it), and its address: loopback unless it listens on one
+    # address only.
+    local config=${CONFIG:-config.json} port host token
+    port=$(jq -r '.port // 3000' "$config")
+    host=$(jq -r '.host // ""' "$config")
+    token=$(jq -r '.admin.token // ""' "$config")
+    case $host in "" | 0.0.0.0 | :: | localhost) host=127.0.0.1 ;; *:*) host="[$host]" ;; esac
+    BASE="http://$host:$port"
     TOKEN=$token
 
     local previous sha
@@ -75,7 +85,7 @@ main() {
     # Drain: no new job, and wait for the one running.
     local drained=0 started=$SECONDS running
     if [[ -z $TOKEN ]]; then
-        ((force)) || die "config.json has no admin.token, so the server can't drain (--force goes on without)"
+        ((force)) || die "$config has no admin.token, so the server can't drain (--force goes on without)"
         say "no admin.token: not draining (--force)"
     elif ! running=$(api POST /admin/drain | jq -er '.running // ""'); then
         ((force)) || die "the server didn't drain (--force goes on without)"
@@ -141,7 +151,9 @@ die() {
     exit 1
 }
 
-api() { curl -fsS --max-time 10 -H "authorization: Bearer $TOKEN" -X "$1" "$BASE$2"; }
+# The token goes to curl on its standard input (a header file, curl 7.55+), not as an argument other users could read
+# in `ps`. No call here sends a body.
+api() { printf 'authorization: Bearer %s\n' "$TOKEN" | curl -fsS --max-time 10 -H @- -X "$1" "$BASE$2"; }
 undrain() { api POST /admin/undrain >/dev/null && say "undrained" || say "undrain failed: restart the server to clear it"; }
 
 # A tag, master, or a commit (any form git takes), as a commit.

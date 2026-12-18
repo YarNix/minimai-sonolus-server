@@ -79,7 +79,7 @@ runs a small server on port 3100 from the songs in `fixtures/`, writing only to 
 - **Activity log:** read in the app with the #LOG button.
 - **Scripts and cron:** with `admin.token` set, the `/admin` routes start an update or a cleanup, reload the catalog, report status, and drain the server (no new job starts) or undrain it (`src/admin/http.ts`).
 - **Stopping:** SIGINT and SIGTERM stop the server gracefully: requests in flight get up to 20 seconds to finish. A job cut off is marked interrupted in the activity log at the next start.
-- **Database:** migrations in `supabase/migrations/` apply at start. Add a newer file for each change, never edit an applied one, and keep changes additive.
+- **Database:** migrations in `supabase/migrations/` apply at start. Add a newer file for each change, never edit an applied one, and keep changes additive: a deploy that rolls back runs the old code against the migrated schema.
 - **Backups:** back up the database, and `data/catalogs/` (the applied catalogs). The rest of `data/` can be rebuilt by an ingest.
 - **Engine updates:** bump `sonolus-minimai-engine`, `npm install`, `npm test`, then release it (below). New scoring rules archive open leaderboards at the next catalog update.
 
