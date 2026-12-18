@@ -11,7 +11,9 @@ import { ingestSample } from './support.js'
 const { catalog } = await ingestSample()
 const entries = toEntries(catalog.songs)
 const entry = (title: string, level: string) => entries.find((e) => e.song.title === title && e.chart.level === level)!
-const deps = { engine: 'minimai', sha1: (_kind: string, key: string) => (key.startsWith('a') ? 'sha' : undefined) }
+// Nothing built: a test that needs a built file says so. (Keys hash the fixtures' modified times, so they change with
+// each checkout: a stub that picks files by key would pick different ones on each.)
+const deps = { engine: 'minimai', sha1: (_kind: string, _key: string): string | undefined => undefined }
 
 describe('toLevelModel', () => {
     const master = toLevelModel(entry('Plain Song', '11'), { ...deps, sha1: () => 'cover-sha' })
