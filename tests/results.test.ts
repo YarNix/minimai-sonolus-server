@@ -427,6 +427,11 @@ describe('bests on level items, replays, upload limit', () => {
             BEST_TAGS,
         )
         assert.equal(details.item.name, replay.name)
+        // Its author links to the player's profile, named and titled as that profile.
+        const { source: _, ...authorUser } = details.item.authorUser ?? {}
+        assert.deepEqual(authorUser, { name: 'a'.repeat(64), title: 'player#player', handle: 'player', tags: [] })
+        const author = await get<{ item: { name: string; title: string } }>(`/sonolus/users/${details.item.authorUser!.name}`)
+        assert.equal(author.item.title, details.item.authorUser!.title)
         // The judgment table: a row for each kind of note the chart has, all critical perfect here.
         const lines = details.description.split('\n')
         assert.match(lines[0]!, /^#CREATED:#SEPARATOR_COLON:##TIME_FULL:\d{13}$/)

@@ -37,6 +37,12 @@ const BREAK_LINES = [
     [['GOOD'], ['MISS', 'unscored']],
 ]
 
+/** The result screen's columns added up over every kind of note: critical perfect, perfect, great, good, miss. */
+export const judgmentTotals = (byKind: Partial<Record<string, Record<string, number>>>) =>
+    NOTE_COLUMNS.map((names) =>
+        Object.values(byKind).reduce((total, counts) => total + names.reduce((n, name) => n + (counts?.[name] ?? 0), 0), 0),
+    )
+
 /** `Tap: 300 | 20 | 5 | 1 | 0`, one row per kind of note the chart has; break over three lines. */
 export const judgmentTable = (byKind: Partial<Record<string, Record<string, number>>>) =>
     NOTE_KINDS.flatMap((kind) => {
@@ -92,6 +98,7 @@ export const toReplayModel = (r: ListedReplay, entry: Entry, deps: ItemDeps, bes
         title: song.title,
         subtitle: song.artist,
         author: `${r.playerName}#${r.playerHandle}`,
+        authorUser: { name: r.playerId, title: `${r.playerName}#${r.playerHandle}`, handle: r.playerHandle, tags: [] },
         tags: [...(r.deleted ? [{ title: '#DELETED', icon: 'delete' as const }] : []), ...tags.map((title) => ({ title }))],
         description: replayDescription(r),
         level: {
