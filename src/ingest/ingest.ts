@@ -183,6 +183,7 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
             bpm: zSong?.bpm ?? fields.wholeBpm,
             imageName: zSong?.imageName,
             demoSeek: fields.demoSeek,
+            demoLen: fields.demoLen,
             folderId: row.id,
             files: { maidata: fileRef(maidataFile), track: fileRef(trackFile), cover: coverFile && fileRef(coverFile) },
             addedAt: earlier?.addedAt ?? now,

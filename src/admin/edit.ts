@@ -130,8 +130,8 @@ export const createEdits = (deps: EditDeps) => {
                 if (current.previewDerived) changes.preview = null
             } else if (song.demoSeek !== undefined && deps.tools.audio) {
                 const bgm = built.find((b) => b.kind === 'level_bgm')!
-                const key = derivedPreviewKey(changes.bgm, song.demoSeek)
-                const body = await deps.tools.audio.preview(bgm.body, 'mp3', song.demoSeek)
+                const key = derivedPreviewKey(changes.bgm, song.demoSeek, song.demoLen)
+                const body = await deps.tools.audio.preview(bgm.body, 'mp3', song.demoSeek, song.demoLen)
                 built.push({ kind: 'level_preview', key, body, contentType: 'audio/mpeg', source: 'derived' })
                 changes.preview = key
             }

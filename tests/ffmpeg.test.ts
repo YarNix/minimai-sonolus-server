@@ -51,6 +51,12 @@ describe('ffmpeg', { skip: available ? false : 'ffmpeg is not on PATH' }, () => 
         const expected = (PREVIEW_KBPS * 1000 * PREVIEW_SECONDS) / 8
         assert.ok(Math.abs(mp3.length - expected) < expected * 0.05, `${mp3.length} B at ${PREVIEW_KBPS} kbps`)
     })
+    it('cuts a preview of the length given', async () => {
+        assert.ok(Math.abs((await duration(await tools.preview(await tone(45, 'mp3'), 'mp3', 10, 14.3))) - 14.3) < 0.2)
+    })
+    it('cuts a preview shorter than the fade', async () => {
+        assert.ok(Math.abs((await duration(await tools.preview(await tone(10, 'mp3'), 'mp3', 1, 2))) - 2) < 0.2)
+    })
     it('ends a preview early when the track does', async () => {
         assert.ok(Math.abs((await duration(await tools.preview(await tone(12, 'ogg'), 'ogg', 4))) - 8) < 0.2)
     })

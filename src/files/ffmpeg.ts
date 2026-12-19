@@ -67,22 +67,15 @@ export const createFfmpeg = (exe = 'ffmpeg'): AudioTools => {
 
     return {
         toMp3: (track, ext) => run(track, ext, ['-i', '$IN']),
-        preview: (track, ext, seek) =>
-            run(
+        preview: (track, ext, seek, length = PREVIEW_SECONDS) => {
+            const fade = Math.min(PREVIEW_FADE_SECONDS, length)
+            return run(
                 track,
                 ext,
-                [
-                    '-ss',
-                    String(Math.max(0, seek)),
-                    '-t',
-                    String(PREVIEW_SECONDS),
-                    '-i',
-                    '$IN',
-                    '-af',
-                    `afade=t=out:st=${PREVIEW_SECONDS - PREVIEW_FADE_SECONDS}:d=${PREVIEW_FADE_SECONDS}`,
-                ],
+                ['-ss', String(Math.max(0, seek)), '-t', String(length), '-i', '$IN', '-af', `afade=t=out:st=${length - fade}:d=${fade}`],
                 PREVIEW_MP3,
-            ),
+            )
+        },
         encodePreview: (clip, ext) => run(clip, ext, ['-i', '$IN'], PREVIEW_MP3),
     }
 }

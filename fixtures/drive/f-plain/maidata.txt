@@ -2,6 +2,7 @@
 &genre=Test Genre
 &wholebpm=120
 &demo_seek=12.5
+&demo_len=14.3
 &des=Song Designer
 &des_5=Master Maker
 &lv_2=2

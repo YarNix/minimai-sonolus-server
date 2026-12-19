@@ -28,10 +28,16 @@ export type KeyInputs = (string | number)[]
 const hashOf = (inputs: KeyInputs) => createHash('sha1').update(inputs.join('|')).digest('hex')
 
 /**
+ * A preview's length is in its key only when the song sets one, so previews of songs without one keep their keys.
+ */
+const lengthInput = (demoLen: number | undefined): KeyInputs => (demoLen === undefined ? [] : [`len${demoLen}`])
+
+/**
  * A preview cut from an admin's music upload (`bgmKey`, the upload's key) at the song's demo seek. It is the song's
  * preview override until the admin uploads a preview of their own, and goes when the music upload is reverted.
  */
-export const derivedPreviewKey = (bgmKey: string, demoSeek: number) => hashOf(['preview', bgmKey, demoSeek, RECIPES.preview])
+export const derivedPreviewKey = (bgmKey: string, demoSeek: number, demoLen?: number) =>
+    hashOf(['preview', bgmKey, demoSeek, ...lengthInput(demoLen), RECIPES.preview])
 
 /** A background made from an admin's cover upload (`coverKey`, the upload's key); it goes with the upload. */
 export const derivedBackgroundKey = (coverKey: string) => hashOf(['background', coverKey, RECIPES.background])
@@ -56,6 +62,7 @@ const previewInputs = (song: Song): KeyInputs | undefined =>
               song.files.maidata.id,
               song.files.maidata.modified,
               song.demoSeek,
+              ...lengthInput(song.demoLen),
               RECIPES.preview,
           ]
 

@@ -167,7 +167,7 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
         const served = Buffer.from(await (await fetch(`${base()}${item.bgm.url}`)).arrayBuffer())
         assert.equal(item.bgm.hash, sha1(served))
         assert.ok(served.subarray(0, 3).toString('latin1') === 'ID3' || served[0] === 0xff, 'MP3')
-        assert.equal(urlKey(item.preview?.url), derivedPreviewKey(sha1(music), sample.song.demoSeek!))
+        assert.equal(urlKey(item.preview?.url), derivedPreviewKey(sha1(music), sample.song.demoSeek!, sample.song.demoLen))
         assert.ok(await store.head(`uploads/${sha1(music)}`), 'the original is kept')
         const other = (await (await fetch(`${base()}/sonolus/levels/${sample.song.charts[1]!.name}`)).json()) as { item: LevelItem }
         assert.equal(urlKey(other.item.bgm.url), sha1(music), 'every difficulty')
@@ -175,7 +175,7 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
             data: '',
             bgm: sha1(music),
             cover: '',
-            preview: derivedPreviewKey(sha1(music), sample.song.demoSeek!),
+            preview: derivedPreviewKey(sha1(music), sample.song.demoSeek!, sample.song.demoLen),
         })
         assert.match(logged.at(-1)!, /^admin#admin edited plain-song-\w+: bgm Drive → \w{8}, preview Drive → \w{8}$/)
     })
@@ -195,7 +195,10 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
         assert.equal(urlKey((await details()).item.preview?.url), previewKey(sample.song))
         const music = await tone(20, 'wav', 330)
         assert.deepEqual(await editWith({ bgm: music }), [200, 200])
-        assert.equal(urlKey((await details()).item.preview?.url), derivedPreviewKey(sha1(music), sample.song.demoSeek!))
+        assert.equal(
+            urlKey((await details()).item.preview?.url),
+            derivedPreviewKey(sha1(music), sample.song.demoSeek!, sample.song.demoLen),
+        )
         assert.deepEqual(await editWith({ bgm: '' }), [200])
         assert.equal(urlKey((await details()).item.preview?.url), previewKey(sample.song), 'the cut preview went with it')
         assert.equal((await loadOverrides(db)).size, 0)

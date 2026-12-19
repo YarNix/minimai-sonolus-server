@@ -33,6 +33,7 @@ describe('ingest of the sample folders', async () => {
         assert.equal(plain.category, 'Test Category')
         assert.equal(plain.bpm, 121)
         assert.equal(plain.demoSeek, 12.5)
+        assert.equal(plain.demoLen, 14.3)
         const ogg = find(catalog, 'おぐ')
         assert.equal(ogg.type, 'dx')
         assert.equal(ogg.version, 'Two+')

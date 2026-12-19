@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { backgroundKey, bgmKey, buildKeyIndex, coverKey, dataKey, previewKey } from '../src/files/keys.js'
+import { backgroundKey, bgmKey, buildKeyIndex, coverKey, dataKey, derivedPreviewKey, previewKey } from '../src/files/keys.js'
 import { ingestSample } from './support.js'
 
 const { catalog } = await ingestSample()
@@ -36,6 +36,11 @@ describe('source keys', () => {
     it('exist for a preview only when the song has a demo point', () => {
         assert.ok(previewKey(plain))
         assert.equal(previewKey(song('おぐ')), undefined)
+    })
+    it('change for a preview with the preview length', () => {
+        assert.notEqual(previewKey({ ...plain, demoLen: 20 }), previewKey(plain))
+        assert.notEqual(previewKey({ ...plain, demoLen: undefined }), previewKey(plain))
+        assert.notEqual(derivedPreviewKey('k', 12.5, 14.3), derivedPreviewKey('k', 12.5))
     })
 })
 

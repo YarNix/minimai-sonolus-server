@@ -22,12 +22,16 @@ const num = (value: string | undefined) => {
     return Number.isFinite(parsed) ? parsed : undefined
 }
 
+/** Charts write `0` (or nothing) for a value they leave unset. */
+const positive = (value: number | undefined) => (value !== undefined && value > 0 ? value : undefined)
+
 export const songFields = (maidata: Record<string, string>) => {
     const genre = maidata.genre?.trim()
     return {
         genre: genre || undefined,
         wholeBpm: num(maidata.wholebpm),
         demoSeek: num(maidata.demo_seek),
+        demoLen: positive(num(maidata.demo_len)),
     }
 }
 

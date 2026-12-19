@@ -17,8 +17,8 @@ const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg
 export type AudioTools = {
     /** The track (any format ffmpeg reads) as MP3. */
     toMp3: (track: Buffer, ext: string) => Promise<Buffer>
-    /** A clip from `seek` seconds into the track, fading out at its end, as MP3. */
-    preview: (track: Buffer, ext: string, seek: number) => Promise<Buffer>
+    /** A clip `length` seconds long (`PREVIEW_SECONDS` without one) from `seek` seconds into the track, fading out at its end, as MP3. */
+    preview: (track: Buffer, ext: string, seek: number, length?: number) => Promise<Buffer>
     /** A whole clip (an uploaded preview) in the previews' encoding, not cut. */
     encodePreview: (clip: Buffer, ext: string) => Promise<Buffer>
 }
@@ -45,7 +45,10 @@ export const createBuilders = (sources: SourceCache, convert: Converter, { audio
         if (song.demoSeek === undefined) throw new Error(`${song.songKey} has no preview start`)
         if (!audio) throw new NotImplementedError('previews need ffmpeg (FFMPEG)')
         const { ext } = song.files.track
-        return { body: await audio.preview(await sources.get(song.files.track), ext, song.demoSeek), contentType: 'audio/mpeg' }
+        return {
+            body: await audio.preview(await sources.get(song.files.track), ext, song.demoSeek, song.demoLen),
+            contentType: 'audio/mpeg',
+        }
     },
     cover: async ({ song }) => {
         const cover = song.files.cover

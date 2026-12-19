@@ -12,7 +12,7 @@ const convert = async () => Buffer.from('level')
 const calls: string[] = []
 const audio: AudioTools = {
     toMp3: async (_track, ext) => (calls.push(`mp3 ${ext}`), Buffer.from('mp3')),
-    preview: async (_track, ext, seek) => (calls.push(`preview ${ext} ${seek}`), Buffer.from('preview')),
+    preview: async (_track, ext, seek, length) => (calls.push(`preview ${ext} ${seek} ${length ?? '-'}`), Buffer.from('preview')),
     encodePreview: async (_clip, ext) => (calls.push(`encode ${ext}`), Buffer.from('preview')),
 }
 
@@ -27,14 +27,15 @@ describe('audio builders', () => {
         assert.equal((await builders.bgm(request('level_bgm', ogg))).body.toString(), 'mp3')
         assert.deepEqual(calls, [`mp3 ${ogg.files.track.ext}`])
     })
-    it('cuts the preview from the preview start', async () => {
+    it('cuts the preview from the preview start, at the preview length when the song has one', async () => {
         calls.length = 0
-        const withSeek = { ...plain, demoSeek: 12.5 }
+        const builders = createBuilders(sources, convert, { audio })
         assert.equal(
-            (await createBuilders(sources, convert, { audio }).preview(request('level_preview', withSeek))).body.toString(),
+            (await builders.preview(request('level_preview', { ...plain, demoSeek: 12.5, demoLen: 14 }))).body.toString(),
             'preview',
         )
-        assert.deepEqual(calls, [`preview ${plain.files.track.ext} 12.5`])
+        await builders.preview(request('level_preview', { ...plain, demoSeek: 12.5, demoLen: undefined }))
+        assert.deepEqual(calls, [`preview ${plain.files.track.ext} 12.5 14`, `preview ${plain.files.track.ext} 12.5 -`])
     })
     it('fails without ffmpeg', async () => {
         const builders = createBuilders(sources, convert)

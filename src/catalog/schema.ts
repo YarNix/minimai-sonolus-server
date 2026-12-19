@@ -56,6 +56,8 @@ export type Song = {
     /** zetaraku's cover file name, for its CDN. */
     imageName?: string
     demoSeek?: number
+    /** The preview's length in seconds (`&demo_len`); without it, previews are `PREVIEW_SECONDS` long. */
+    demoLen?: number
     folderId: string
     /** `cover` is absent when the folder has no bg image; the item then uses zetaraku's cover. */
     files: { maidata: FileRef; track: FileRef; cover?: FileRef }

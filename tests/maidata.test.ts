@@ -19,7 +19,12 @@ describe('readMaidata', () => {
 describe('songFields and chartDesigner', () => {
     const md = readMaidata('&genre= Pop \n&wholebpm=151.5\n&demo_seek=abc\n&des=Song Des\n&des_5=Chart Des\n')
     it('reads genre and bpm, ignores a bad number', () =>
-        assert.deepEqual(songFields(md), { genre: 'Pop', wholeBpm: 151.5, demoSeek: undefined }))
+        assert.deepEqual(songFields(md), { genre: 'Pop', wholeBpm: 151.5, demoSeek: undefined, demoLen: undefined }))
+    it('reads the preview length, and takes 0 or an empty length for none', () => {
+        assert.equal(songFields(readMaidata('&demo_seek=40.5\n&demo_len=14.3\n')).demoLen, 14.3)
+        assert.equal(songFields(readMaidata('&demo_len=0\n')).demoLen, undefined)
+        assert.equal(songFields(readMaidata('&demo_len=\n')).demoLen, undefined)
+    })
     it('prefers the chart designer, then the song designer', () => {
         assert.equal(chartDesigner(md, 5), 'Chart Des')
         assert.equal(chartDesigner(md, 3), 'Song Des')
