@@ -372,6 +372,33 @@ describe('song backgrounds', async () => {
     })
 })
 
+describe('a web UI built while the server runs', async () => {
+    const webDir = await mkdtemp(join(tmpdir(), 'web-later-'))
+    const { catalog, store, sources } = await ingestSample()
+    const builders = createBuilders(sources, async (text, inote) => Buffer.from(`level:${inote}:${text.length}`))
+    const { app } = createApp({
+        config: { address: 'http://localhost', packDir: await copyPack() },
+        catalog,
+        store,
+        builders,
+        share: { mode: 'spa', publicPath: webDir },
+    })
+    const base = listenDuringSuite(app)
+
+    it('is served once its index.html is there, without a restart (the first build, after a deploy started the server)', async () => {
+        const before = await fetch(`${base()}/`)
+        assert.equal(before.status, 404)
+        const unbuilt = await before.text()
+        assert.doesNotMatch(unbuilt, /<title>later<\/title>/)
+        assert.doesNotMatch(unbuilt, /ENOENT|index\.html/, 'a plain 404, not a failure to send a missing file')
+        assertServerInfo(await (await fetch(`${base()}/sonolus/info`)).json())
+        await writeFile(join(webDir, 'index.html'), '<!doctype html><title>later</title>')
+        const after = await fetch(`${base()}/levels/anything`)
+        assert.equal(after.status, 200)
+        assert.match(await after.text(), /<title>later<\/title>/)
+    })
+})
+
 describe('the web UI', async () => {
     const webDir = await mkdtemp(join(tmpdir(), 'web-'))
     await writeFile(join(webDir, 'index.html'), '<!doctype html><title>web</title>')

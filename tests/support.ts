@@ -111,3 +111,13 @@ export const listenDuringSuite = (app: { listen: (port: number) => import('node:
     after(() => server?.close())
     return () => `http://127.0.0.1:${(server!.address() as AddressInfo).port}`
 }
+
+/** The database, writing down each query it runs (the transaction's too), to check which ones run. */
+export const recording = (db: Database, texts: string[]): Database => ({
+    ...db,
+    query: (text, params) => (texts.push(text), db.query(text, params)),
+    transaction: (fn) =>
+        db.transaction((tx) =>
+            fn({ query: (text, params) => (texts.push(text), tx.query(text, params)), exec: (sql) => (texts.push(sql), tx.exec(sql)) }),
+        ),
+})

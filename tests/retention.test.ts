@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { migratedDatabase } from './support.js'
+import { migratedDatabase, recording } from './support.js'
 import { describe, it } from 'node:test'
 
 import { saveResources } from '../src/db/resources.js'
 import { insertReplay, raiseBest, saveReplayFiles } from '../src/db/results.js'
-import { type Retention, replaysToEvict } from '../src/db/retention.js'
+import { REPLAY_FILES_LOCK, type Retention, replaysToEvict } from '../src/db/retention.js'
 import { evictReplays, runCleanup } from '../src/results/retention.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
 
@@ -83,6 +83,22 @@ describe('replay retention', () => {
         assert.equal(await store.head('replay/configuration/c1'), null)
         assert.ok(await store.head('replay/data/d2'))
         assert.deepEqual((await db.query(`select 1 from resources where key in ('d1', 'c1')`)).length, 0, 'their rows go too')
+    })
+
+    it('sweeps replay files under the replay file lock taken alone: after an eviction, and in the nightly cleanup', async () => {
+        // Taken alone, no upload can be reusing a file the sweep deletes (uploads take it shared).
+        const alone = `select pg_advisory_xact_lock(${REPLAY_FILES_LOCK})`
+        const { db, store, replay } = await setUp()
+        for (const days of [5, 4, 3, 2]) await replay('p1', days)
+        const queries: string[] = []
+        assert.equal(await evictReplays({ db: recording(db, queries), store, retention: RULES }, 'p1'), 1)
+        assert.ok(queries.includes(alone), "an upload's eviction that removed a replay")
+        queries.length = 0
+        await evictReplays({ db: recording(db, queries), store, retention: RULES })
+        assert.ok(queries.includes(alone), 'the nightly cleanup, which always sweeps')
+        queries.length = 0
+        assert.equal(await evictReplays({ db: recording(db, queries), store, retention: RULES }, 'p1'), 0)
+        assert.ok(!queries.some((q) => q.includes(`(${REPLAY_FILES_LOCK})`)), 'an eviction that removed nothing takes no lock')
     })
 
     it('keeps a configuration file another replay still shares', async () => {

@@ -36,7 +36,7 @@ import { levelRating } from '../src/scoring/rating.js'
 import { judgmentTable, replayIdOf, replayItemName } from '../src/sonolus/replayItem.js'
 import { createApp } from '../src/sonolus/server.js'
 import { J, engineReplay, replayOptions } from './replays.js'
-import { copyPack, ingestSample, migratedDatabase } from './support.js'
+import { copyPack, ingestSample, migratedDatabase, recording } from './support.js'
 
 const profile = (id: string, handle: string) => ({ id, handle, name: handle }) as unknown as ServiceUserProfile
 const sha1 = (b: Buffer) => createHash('sha1').update(b).digest('hex')
@@ -66,16 +66,6 @@ const onOtherNotes = (): Catalog => {
     next.songs.flatMap((song) => song.charts).find((c) => c.name === target.name)!.notesHash = 'e'.repeat(40)
     return next
 }
-
-/** The database, its statements (in transactions too) written down in `texts`. */
-const recording = (db: Database, texts: string[]): Database => ({
-    ...db,
-    query: (text, params) => (texts.push(text), db.query(text, params)),
-    transaction: (fn) =>
-        db.transaction((tx) =>
-            fn({ query: (text, params) => (texts.push(text), tx.query(text, params)), exec: (sql) => (texts.push(sql), tx.exec(sql)) }),
-        ),
-})
 
 /** A server on a fresh database with the sample catalog's songs and levels, and a signed-in player. */
 const serve = async (

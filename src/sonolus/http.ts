@@ -2,6 +2,8 @@
 // (with link previews).
 import { SonolusRedirectShare, SonolusSpaShare } from '@sonolus/express'
 import express from 'express'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { CatalogState } from './parts/catalog.js'
 import type { Database } from '../db/database.js'
 import type { SonolusApp } from './parts/sonolus.js'
@@ -86,7 +88,11 @@ export const createHttp = (parts: HttpParts) => {
         // An item's page carries its own link preview tags; anything else, or an item not found, gets the generic page.
         const preview = sonolusPreviews({ sonolus, catalogState, db })
         app.use(openGraphRouter({ publicPath: deps.share.publicPath, address: deps.config.address, preview, log: console.error }))
-        app.use(new SonolusSpaShare(deps.share.publicPath).router)
+        // The web UI once it's built: a first build can land after the server starts (a deploy builds it then), so its
+        // index.html is looked for on each request; until then the request goes on, to a plain 404.
+        const spa = new SonolusSpaShare(deps.share.publicPath).router
+        const index = join(deps.share.publicPath, 'index.html')
+        app.use((req, res, next) => (existsSync(index) ? spa(req, res, next) : next()))
     }
     if (deps.share?.mode === 'redirect') app.use(new SonolusRedirectShare(deps.share.root).router)
     return app

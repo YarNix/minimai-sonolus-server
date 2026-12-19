@@ -160,9 +160,9 @@ if (adminIds.size > 0) console.log(`admins from admin.userIds: ${adminIds.size}`
 
 // The web UI: our build (npm run web:build), or a redirect to open.sonolus.com.
 const { share } = config
-const built = share.mode === 'redirect' || existsSync(join(share.publicPath, 'index.html'))
 if (share.mode === 'redirect') console.log(`web UI: redirects to open.sonolus.com/${share.root}`)
-else console.log(built ? `web UI: ${share.publicPath} at /` : `no web UI (${share.publicPath} has no index.html; npm run web:build)`)
+else if (existsSync(join(share.publicPath, 'index.html'))) console.log(`web UI: ${share.publicPath} at /`)
+else console.log(`no web UI yet (${share.publicPath} has no index.html; npm run web:build): served at / once built`)
 
 // With a database every player can sign in and submit results; without one, only admins sign in (in memory).
 const sessions = db ? new DbSessions(db) : undefined
@@ -231,7 +231,7 @@ const {
           )
         : undefined,
     results: db && { db, mode: config.resultValidation, retention: RETENTION },
-    share: built ? share : undefined,
+    share,
     activity,
     status,
     ...(commit ? { commit } : {}),
