@@ -48,8 +48,10 @@ describe('database', () => {
         const db = await openDatabase(server.url)
         try {
             assert.deepEqual(await db.query('select 1'), [])
+            // The pool says when it notices the dropped connection: wait for that rather than a while.
+            const noticed = new Promise<void>((resolve) => mock.method(console, 'error', () => resolve()))
             server.reset()
-            await new Promise((resolve) => setTimeout(resolve, 100))
+            await noticed
             assert.deepEqual(await db.query('select 1'), [])
         } finally {
             await db.close()
