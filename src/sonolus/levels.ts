@@ -2,6 +2,8 @@
 
 import { levelLabel } from '../catalog/schema.js'
 import { paginate } from '../catalog/search.js'
+import { CHANGE_LISTS, type LevelChanges } from '../admin/levelChanges.js'
+import { activityById } from '../db/activity.js'
 import { editForm } from '../admin/edit.js'
 import { setSongHidden } from '../db/levels.js'
 import { archiveBoard, boardActions, reopenBoard } from '../db/leaderboards.js'
@@ -25,12 +27,15 @@ export type LevelsParts = {
     db?: Database
 }
 
+/** The activity kinds whose rows keep a catalog run's level lists. */
+const RUN_KINDS = new Set(['catalog.apply', 'catalog.rollback', 'song.reingest'])
+
 export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsFor) => {
     const { sonolus, catalogState, auth, adminTools, db } = parts
     const { overrides, levelOverrides, seed, ratings, newest, oldest, listed } = catalogState
-    const { levelModel, levelSection, levelSearchesFor, problemLines, problemLevelModel } = parts.items
+    const { levelModel, levelSection, levelSearchesFor, problemLines, problemLevelModel, levelRefModel } = parts.items
     const { RANDOM, NEWEST, OLDEST, searchFor, textOption } = parts.items
-    const { sessions, may, bestsFor, isAdminRequest, seesProblems } = auth
+    const { sessions, may, bestsFor, isAdminRequest, seesProblems, readsActivityKind } = auth
     const { admin, record, canHide, edits, editLevel } = adminTools
     /** A served level as players name it, for the log; its name when it isn't served. */
     const levelLabelOf = (name: string) => {
@@ -54,6 +59,19 @@ export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsF
         const sees = await seesProblems(session)
         const bests = await bestsFor(session)
         const forms = levelSearchesFor(sees)
+        if (search.type === 'catalogRun') {
+            // One list of one catalog run's levels, from its log post's More: for those who may read that row.
+            const empty = { searches: forms, pageCount: 1, items: [] }
+            const id = Number(search.options.log)
+            const list = CHANGE_LISTS.find((l) => l.list === search.options.list)?.list
+            if (!db || !list || !Number.isSafeInteger(id) || id <= 0) return empty
+            const row = await activityById(db, id)
+            if (!row || !RUN_KINDS.has(row.kind) || !(await readsActivityKind(session, row.kind))) return empty
+            const refs = (row.detail.levels as LevelChanges | undefined)?.[list]
+            if (!Array.isArray(refs) || refs.length === 0) return empty
+            const { pageCount, items } = paginate(refs, page)
+            return { searches: forms, pageCount, items: items.map(levelRefModel) }
+        }
         if (search.type === 'problems') {
             // Anyone can ask for it by hand; only admins and moderators get anything.
             const kinds = toProblems(search.options)

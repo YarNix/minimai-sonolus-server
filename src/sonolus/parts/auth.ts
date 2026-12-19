@@ -1,5 +1,6 @@
 // Sign-in and permissions: who a request is, and what they may do. Roles alone decide (a player's roles, and `admin`
 // for those `admin.userIds` names); the screens never look at admin tooling to know who may see what.
+import { mayReadKind } from '../../admin/activity.js'
 import { type Permission, can, rolesOf } from '../../admin/permissions.js'
 import type { SessionStore, SessionUser } from '../../admin/sessions.js'
 import type { Database } from '../../db/database.js'
@@ -37,6 +38,11 @@ export const createAuth = (deps: AuthDeps) => {
         isAdminRequest: async (session: string | undefined) => may(await userOf(session), 'songs.edit'),
         /** Whether the viewer may use the #MISCELLANEOUS and Hidden searches and open what they list (to look, not act). */
         seesProblems: async (session: string | undefined) => may(await userOf(session), 'songs.problem.search'),
+        /** Whether the viewer may read an activity row of this kind, as the log decides. */
+        readsActivityKind: async (session: string | undefined, kind: string) => {
+            const user = await userOf(session)
+            return mayReadKind({ all: may(user, 'activity.all'), moderation: may(user, 'activity.moderation') }, kind)
+        },
     }
 }
 

@@ -31,6 +31,12 @@ export const MODERATION_KINDS: readonly string[] = ACTIVITY_GROUPS.moderation
 export const kindsVisibleTo = (may: { all: boolean; moderation: boolean }): readonly string[] | undefined =>
     may.all ? undefined : may.moderation ? MODERATION_KINDS : []
 
+/** Whether one row of this kind may be read: the log's rule for a single row. */
+export const mayReadKind = (may: { all: boolean; moderation: boolean }, kind: string) => {
+    const kinds = kindsVisibleTo(may)
+    return kinds === undefined || kinds.includes(kind)
+}
+
 /** Who did it: a player with a role, or the server itself, a schedule, or a script (the /admin routes). */
 export type Actor = { id: string; name: string; handle: string } | Exclude<ActorKind, 'admin'>
 
