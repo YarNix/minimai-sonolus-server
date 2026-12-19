@@ -1,6 +1,15 @@
 // The home screen (server info and its buttons), the posts with the server's own (status, catalog), and sign-in.
 
-import { ADMIN_POST, adminPost, catalogLines, describeCleanup, describeJobs, describeMaintenance, rollbackForm } from '../admin/sonolus.js'
+import {
+    ADMIN_POST,
+    adminPost,
+    catalogLines,
+    describeCleanup,
+    describeJobs,
+    describeMaintenance,
+    maintenanceLog,
+    rollbackForm,
+} from '../admin/sonolus.js'
 import type { MaintenanceJob } from '../admin/maintenance.js'
 import type { SessionUser } from '../admin/sessions.js'
 import { activeBan } from '../db/players.js'
@@ -80,14 +89,20 @@ export const installHome = (parts: HomeParts) => {
                                   ? await Promise.all([admin.catalog.staged(), admin.catalog.applied()])
                                   : [undefined, []]
                               stagedNow = staged !== undefined
-                              const description = [
-                                  admin.jobs && describeJobs(admin.jobs.status()),
-                                  describeMaintenance(admin.maintenance.status()),
-                                  admin.cleanup && describeCleanup(admin.cleanup.status()),
-                                  admin.catalog && catalogLines(staged, applied).join('\n'),
+                              // Blocks parted by a blank line: the queue, maintenance, the catalog, cleanup, then the last log lines.
+                              const maintenance = admin.maintenance.status()
+                              const blocks = [
+                                  admin.jobs ? describeJobs(admin.jobs.status()) : [],
+                                  describeMaintenance(maintenance),
+                                  ...(admin.catalog ? catalogLines(staged, applied) : []),
+                                  admin.cleanup ? describeCleanup(admin.cleanup.status()) : [],
+                                  maintenanceLog(maintenance),
                               ]
                               return {
-                                  description: description.filter(Boolean).join('\n\n'),
+                                  description: blocks
+                                      .filter((block) => block.length > 0)
+                                      .map((block) => block.join('\n'))
+                                      .join('\n\n'),
                                   actions: {
                                       run: true,
                                       ...(admin.cleanup ? { cleanup: true } : {}),

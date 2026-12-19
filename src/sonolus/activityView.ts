@@ -158,6 +158,9 @@ const bodyLines = (body: string) => {
     return [...all.slice(0, 10).map(literal), ...(all.length > 10 ? ['…'] : [])]
 }
 const titleCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+/** A catalog check as one line: `✗ Unbuildable charts rising: 0 → 1`. */
+export const guardLine = (guard: { name: unknown; failed: unknown; detail: unknown }) =>
+    literal(`${guard.failed === true ? '✗' : '✓'} ${titleCase(String(guard.name))}: ${String(guard.detail)}`)
 const ordinal = (n: number) => {
     const tens = n % 100
     return `${number(n)}${tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
@@ -308,15 +311,7 @@ const describeKind = (r: ActivityRow): Described => {
                 blocks: [
                     r.summary ? r.summary.split('\n').map(literal) : [],
                     list(d.guards).length
-                        ? [
-                              en('Checks'),
-                              ...list(d.guards).map((g) => {
-                                  const guard = obj(g)
-                                  return literal(
-                                      `${guard.failed === true ? '✗' : '✓'} ${titleCase(String(guard.name))}: ${String(guard.detail)}`,
-                                  )
-                              }),
-                          ]
+                        ? [en('Checks'), ...list(d.guards).map((g) => guardLine(obj(g) as Parameters<typeof guardLine>[0]))]
                         : [],
                 ],
                 uses: ['summary', 'runId', 'guards'],

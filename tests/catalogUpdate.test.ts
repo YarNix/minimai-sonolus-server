@@ -351,10 +351,11 @@ describe('the server post: the catalog update', () => {
     it('shows the staged catalog with its diff and guards, tagged for review, with what can be done to it', async () => {
         const post = await details(`posts/${ADMIN_POST}`)
         assert.ok(post.item.tags.some((t) => /review/i.test(t.title)))
-        assert.match(post.description, /Staged r2/)
+        assert.match(post.description, /Staged, waiting for review/)
+        assert.match(post.description, /Run: r2/)
         assert.match(post.description, /1 new songs/)
-        assert.match(post.description, /FAILED unbuildable charts rising: 0 → 1/)
-        assert.match(post.description, /r1, 5 songs/)
+        assert.match(post.description, /✗ Unbuildable charts rising: 0 → 1/)
+        assert.match(post.description, /\nr1 · 5 songs\n##TIME_FULL:\d+/)
         assert.deepEqual(
             post.actions.map((a) => a.type),
             ['run', 'applyStaged', 'discardStaged', 'rollback', 'reload'],

@@ -300,14 +300,18 @@ describe('server reload and the admin post', async () => {
             })
         const description = async () =>
             ((await (await get('/sonolus/posts/maintenance', admin)).json()) as { description: string }).description
-        assert.match(await description(), /Cleanup not run since the server started/)
-        assert.match(await description(), /No cleanup schedule \(admin\.cleanupSchedule\)/)
+        // The cleanup block: its heading, then how it went, then the next run.
+        const cleanupBlock = async () => (await description()).split('\n\n').find((block) => block.includes('{"en":"Cleanup"}'))!
+        assert.match(await cleanupBlock(), /Not run since the server started/)
+        assert.match(await cleanupBlock(), /No schedule \(admin\.cleanupSchedule\)/)
         assert.equal((await submit('cleanup')).status, 200)
         await cleanup.running
         assert.equal(cleaned, 1)
-        assert.match(await description(), /Cleanup last finished .+ \(admin admin\): 2 replays deleted/)
+        assert.match(await cleanupBlock(), /Idle · last run finished/)
+        assert.match(await cleanupBlock(), /Started by: admin admin/)
+        assert.match(await cleanupBlock(), /\n2 replays deleted\n/)
         jobs.drain()
-        assert.match(await description(), /Drained for a deploy/)
+        assert.match(await description(), /Paused for a deploy/)
         assert.equal((await submit('cleanup')).status, 400)
         jobs.undrain()
     })

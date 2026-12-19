@@ -4,7 +4,9 @@ import type { DatabaseTag } from '@sonolus/core'
 import type { PostItemModel, ServerFormsModel } from '@sonolus/express'
 
 import type { StaffOnly } from '../catalog/search.js'
+import { guardLine, timeFull, timeRelative } from '../sonolus/activityView.js'
 import { NOTES_DIFF, UNBUILDABLE } from '../sonolus/localization.js'
+import { labelledLocalized, literal, localized } from '../sonolus/text.js'
 import { type CatalogDiff, type Guard, describeCatalogDiff } from './catalogUpdate.js'
 import { editForm } from './edit.js'
 import type { Cleanup, CleanupStatus, Jobs, JobsStatus } from './jobs.js'
@@ -177,40 +179,58 @@ export const staffTags = (w: StaffOnly & { notesDiff?: boolean }): DatabaseTag[]
     ...(w.notesDiff ? [{ title: NOTES_DIFF, icon: 'warning' as const }] : []),
 ]
 
-export const describeMaintenance = (s: MaintenanceStatus) =>
-    [
-        s.running
-            ? `Running since ${s.startedAt} (${s.trigger}), now: ${s.step}`
-            : s.finishedAt
-              ? `Last run ${s.ok ? 'finished' : 'FAILED'} ${s.finishedAt} (${s.trigger})`
-              : 'Not run since the server started',
-        s.error ? `Error: ${s.error}` : undefined,
-        ...s.summary,
-        s.nextRun ? `Next scheduled run: ${s.nextRun}` : 'No schedule (admin.maintenanceSchedule)',
-        s.log.length ? `\nLast log lines:\n${s.log.slice(-12).join('\n')}` : undefined,
-    ]
-        .filter(Boolean)
-        .join('\n')
+/** English for now; other languages are added by filling in more keys. */
+const en = (text: string) => localized({ en: text })
+/** A step's name with a capital (`build` → `Build`). */
+const stepName = (step: string | undefined) => (step ? step.charAt(0).toUpperCase() + step.slice(1) : '')
+const at = (iso: string | undefined) => (iso ? [timeRelative(Date.parse(iso))] : [])
+const startedBy = (trigger: string | undefined) => (trigger ? [labelledLocalized({ en: 'Started by' }, trigger)] : [])
+const nextRun = (iso: string | undefined, none: string) => (iso ? [en('Next run'), timeRelative(Date.parse(iso))] : [en(none)])
 
-export const describeCleanup = (s: CleanupStatus) =>
-    [
-        s.running
-            ? `Cleanup running since ${s.startedAt} (${s.trigger})`
-            : s.finishedAt
-              ? `Cleanup last ${s.ok ? 'finished' : 'FAILED'} ${s.finishedAt} (${s.trigger}): ${s.error ?? s.summary}`
-              : 'Cleanup not run since the server started',
-        s.nextRun
-            ? `Next scheduled cleanup: ${s.nextRun}`
-            : 'No cleanup schedule (admin.cleanupSchedule): one runs a minute after each start',
-    ].join('\n')
+/** The maintenance block of the server post: how the last run went or what runs now, and the next run. */
+export const describeMaintenance = (s: MaintenanceStatus): string[] => [
+    '#MAINTENANCE',
+    ...(s.running
+        ? [en(`Running · ${stepName(s.step)}`), ...at(s.startedAt), ...startedBy(s.trigger)]
+        : s.finishedAt
+          ? [
+                en(s.ok ? 'Idle · last run finished' : `Failed · ${stepName(s.step)}`),
+                ...at(s.finishedAt),
+                ...startedBy(s.trigger),
+                ...(s.error ? [labelledLocalized({ en: 'Error' }, s.error)] : []),
+            ]
+          : [en('Not run since the server started')]),
+    ...s.summary.map(literal),
+    ...nextRun(s.nextRun, 'No schedule (admin.maintenanceSchedule)'),
+]
 
-export const describeJobs = (j: JobsStatus) =>
-    [
-        j.drained ? 'Drained for a deploy: no job starts until it ends' : undefined,
-        j.waiting.length ? `Waiting: ${j.waiting.join(', ')}` : undefined,
-    ]
-        .filter(Boolean)
-        .join('\n')
+/** The last lines a run logged, as written; none without. */
+export const maintenanceLog = (s: MaintenanceStatus): string[] =>
+    s.log.length ? [en('Last log lines'), ...s.log.slice(-12).map(literal)] : []
+
+/** The cleanup block of the server post. */
+export const describeCleanup = (s: CleanupStatus): string[] => [
+    en('Cleanup'),
+    ...(s.running
+        ? [en('Running'), ...at(s.startedAt), ...startedBy(s.trigger)]
+        : s.finishedAt
+          ? [
+                en(s.ok ? 'Idle · last run finished' : 'Failed'),
+                ...at(s.finishedAt),
+                ...startedBy(s.trigger),
+                ...(s.error ? [labelledLocalized({ en: 'Error' }, s.error)] : s.summary ? [literal(s.summary)] : []),
+            ]
+          : [en('Not run since the server started')]),
+    ...nextRun(s.nextRun, 'No schedule (admin.cleanupSchedule): one runs a minute after each start'),
+]
+
+/** The queue's line: paused for a deploy, or what waits; none when it's clear. */
+export const describeJobs = (j: JobsStatus): string[] =>
+    j.drained
+        ? [en('Paused for a deploy: no job starts until it ends')]
+        : j.waiting.length
+          ? [labelledLocalized({ en: 'Waiting' }, j.waiting.join(', '))]
+          : []
 
 export const adminPost = (maintenance: Maintenance, now: number, needsReview = false): PostItemModel => {
     const status = maintenance.status()
@@ -224,23 +244,35 @@ export const adminPost = (maintenance: Maintenance, now: number, needsReview = f
             { title: { en: status.running ? 'Running' : status.ok === false ? 'Failed' : 'Idle' } },
             ...(needsReview ? [{ title: { en: 'Needs review' }, icon: 'bell' as const }] : []),
         ],
-        description: { en: describeMaintenance(status) },
+        description: describeMaintenance(status).join('\n'),
     }
 }
 
-/** The catalog update's lines on the server post: the staged build (its diff and guards), and the applied catalogs. */
+/** The catalog blocks of the server post: the staged build (its diff and checks), and the applied catalogs. */
 export const catalogLines = (
     staged: Awaited<ReturnType<CatalogAdmin['staged']>>,
     applied: Awaited<ReturnType<CatalogAdmin['applied']>>,
-) => [
-    ...(staged
+): [string[], string[]] => [
+    [
+        en('Catalog'),
+        ...(staged
+            ? [
+                  en('Staged, waiting for review'),
+                  en('Built'),
+                  ...at(staged.builtAt),
+                  labelledLocalized({ en: 'Run' }, staged.runId),
+                  ...describeCatalogDiff(staged.diff).map(literal),
+                  ...staged.guards.map(guardLine),
+              ]
+            : [en('Nothing staged')]),
+    ],
+    applied.length
         ? [
-              `Staged ${staged.runId} (built ${staged.builtAt}), waiting for review:`,
-              ...describeCatalogDiff(staged.diff),
-              ...staged.guards.map((g) => `${g.failed ? 'FAILED' : 'passed'} ${g.name}: ${g.detail}`),
+              en('Applied catalogs'),
+              ...applied.flatMap((a) => [
+                  literal(`${a.runId} · ${a.songs.toLocaleString('en-US')} songs`),
+                  timeFull(Date.parse(a.appliedAt)),
+              ]),
           ]
-        : ['Nothing staged.']),
-    ...(applied.length
-        ? ['', 'Applied catalogs (latest first):', ...applied.map((a) => `${a.runId}, ${a.songs} songs, applied ${a.appliedAt}`)]
-        : []),
+        : [],
 ]
