@@ -55,10 +55,10 @@ describe('ingest compares note counts with zetaraku', async () => {
     it('records the difference on the chart only when there is one', () =>
         assert.deepEqual(
             charts.map((c) => c.notesDiff),
-            [undefined, { tap: 2, break: 1 }, undefined, { tap: 1, hold: -1, touch: 2 }],
+            [undefined, undefined, { tap: 2, break: 1 }, undefined, { tap: 1, hold: -1, touch: 2 }],
         ))
     it('sums up exact, differing, unofficial and unbuildable charts', () => {
-        assert.deepEqual(notesCheck, { exact: 1, differs: 2, noOfficial: 7, unbuildable: 0 })
+        assert.deepEqual(notesCheck, { exact: 1, differs: 2, noOfficial: 8, unbuildable: 0 })
         assert.equal(
             Object.values(notesCheck).reduce((a, b) => a + b),
             catalog.songs.flatMap((s) => s.charts).length,

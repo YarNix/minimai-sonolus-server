@@ -14,6 +14,13 @@ export const baseTitle = (song: Pick<Song, 'title' | 'type'>) => {
 /** The hardest chart: the highest slot (Re:Master before Master), the only chart of an utage song. */
 export const hardest = (song: Song): Chart => song.charts.reduce((a, b) => (b.slot > a.slot ? b : a))
 
+/** The song's chart at `slot`, else the closest one (the harder of two as close): Master for Re:Master, Basic for Easy. */
+const closest = (song: Song, slot: number): Chart =>
+    song.charts.reduce((a, b) => {
+        const [da, db] = [Math.abs(a.slot - slot), Math.abs(b.slot - slot)]
+        return db < da || (db === da && b.slot > a.slot) ? b : a
+    })
+
 const hardestEntry = (song: Song): Entry => ({ song, chart: hardest(song) })
 
 /** No designer named: `-`, an empty name, or none at all. */
@@ -61,10 +68,7 @@ export const createRelations = (entries: Entry[]) => {
             const otherVersions =
                 song.type === 'utage'
                     ? playable.map(hardestEntry)
-                    : [
-                          ...playable.map((s) => ({ song: s, chart: s.charts.find((c) => c.slot === chart.slot) ?? hardest(s) })),
-                          ...utage.map(hardestEntry),
-                      ]
+                    : [...playable.map((s) => ({ song: s, chart: closest(s, chart.slot) })), ...utage.map(hardestEntry)]
 
             const inFamily = new Set(family)
             const sameArtist = songs.filter((s) => s.artist === song.artist && !inFamily.has(s))

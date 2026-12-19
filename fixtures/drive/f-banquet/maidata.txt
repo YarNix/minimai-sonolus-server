@@ -1,0 +1,4 @@
+&title=Banquet Folder
+&genre=Utage
+&lv_7=*
+&inote_7=(120){4}1,

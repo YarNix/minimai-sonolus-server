@@ -46,19 +46,19 @@ describe('ingest of the sample folders', async () => {
         const plain = find(catalog, 'Plain Song')
         assert.deepEqual(
             plain.charts.map((c) => c.inote),
-            [2, 3, 4, 5],
+            [1, 2, 3, 4, 5],
         )
         assert.deepEqual(
             plain.charts.map((c) => c.designer),
-            ['Song Designer', 'Song Designer', 'Song Designer', 'Master Maker'],
+            ['Easy Maker', 'Song Designer', 'Song Designer', 'Song Designer', 'Master Maker'],
         )
         assert.deepEqual(
             plain.charts.map((c) => c.level),
-            ['2', '5', '8+', '11'],
+            ['1', '2', '5', '8+', '11'],
         )
         assert.deepEqual(
             plain.charts.map((c) => c.internalLevelValue),
-            [2, 5, 8.7, 11.4],
+            [undefined, 2, 5, 8.7, 11.4],
         )
     })
 
@@ -76,20 +76,23 @@ describe('ingest of the sample folders', async () => {
         assert.match(report.find((r) => r.title === 'Guess')!.warnings.at(-1)!, /not in zetaraku/)
     })
 
-    it('gives two entries that share a folder their own charts and names', () => {
+    it('gives two utage entries with one title their own &inote_7 charts and names', () => {
         const utage = find(catalog, '[協] Shared', '(宴) Shared')
         const coop = find(catalog, '[協] Shared', '[協]Shared')
-        assert.equal(utage.charts[0]?.inote, 1)
-        assert.equal(coop.charts[0]?.inote, 2)
+        assert.deepEqual(
+            [utage, coop].map((s) => s.charts.map((c) => [c.inote, c.slot, c.level])),
+            [[[7, 6, '*']], [[7, 6, '12?']]],
+        )
         assert.notEqual(utage.songKey, coop.songKey)
-        assert.ok(utage.charts[0].name.endsWith('-special'))
+        assert.notEqual(utage.charts[0]!.name, coop.charts[0]!.name)
+        assert.ok(utage.charts[0]!.name.endsWith('-special'))
     })
 
     it('names levels after the difficulty', () => {
         const plain = find(catalog, 'Plain Song')
         assert.deepEqual(
             plain.charts.map((c) => c.name.replace(`${plain.songKey}-`, '')),
-            ['basic', 'advanced', 'expert', 'master'],
+            ['easy', 'basic', 'advanced', 'expert', 'master'],
         )
     })
 
@@ -103,10 +106,194 @@ describe('ingest of the sample folders', async () => {
         assert.equal(report.find((r) => r.title === 'Plain Song')?.warnings.length, 0)
     })
 
+    it('takes &inote_1 as the Easy chart, slot 0, before Basic, and counts it in the report without a warning', () => {
+        const plain = find(catalog, 'Plain Song')
+        const easy = plain.charts[0]!
+        assert.equal(easy.slot, 0)
+        assert.equal(easy.inote, 1)
+        assert.equal(easy.level, '1')
+        assert.deepEqual(easy.notes, { tap: 2, hold: 0, slide: 0, touch: 0, break: 0 })
+        assert.ok(easy.contentHash && easy.notesHash)
+        const row = report.find((r) => r.title === 'Plain Song')!
+        assert.equal(row.charts, 5)
+        assert.deepEqual(row.warnings, [])
+    })
+    it('gives the Easy chart nothing from zetaraku, which has no Easy sheets: no internal level, regions, official counts or diff', () => {
+        const easy = find(catalog, 'Plain Song').charts[0]!
+        assert.equal(easy.internalLevel, undefined)
+        assert.equal(easy.internalLevelValue, undefined)
+        assert.equal(easy.regions, undefined)
+        assert.equal(easy.label, undefined)
+        assert.equal(easy.officialNotes, undefined)
+        assert.equal(easy.notesDiff, undefined)
+    })
+    it('counts the Easy chart as having no official counts in the notes check', async () => {
+        const { notesCheck } = await ingestSample()
+        const charts = catalog.songs.flatMap((s) => s.charts)
+        assert.equal(notesCheck.exact + notesCheck.differs + notesCheck.noOfficial + notesCheck.unbuildable, charts.length)
+        const { notesCheck: without } = await ingestPlain((text) => text.replace(/^&inote_1=.*\n/m, ''))
+        assert.equal(notesCheck.noOfficial, without.noOfficial + 1)
+        assert.equal(notesCheck.exact, without.exact)
+    })
     it('reports what the first run should show', () => {
         const row = report.find((r) => r.title === 'おぐ')!
         assert.equal(row.track, 'track.ogg')
         assert.equal(row.demoSeek, undefined)
+    })
+})
+
+/** Ingests the sample with Plain Song's maidata changed by `edit`, and its row's levels by `levels`. */
+const ingestPlain = async (edit: (text: string) => string, levels?: (levels: (string | null)[]) => (string | null)[]) => {
+    const inner = fixtureDrive()
+    const drive: DriveSource = {
+        listFolder: (id) => inner.listFolder(id),
+        download: async (id) =>
+            id === 'f-plain/maidata.txt' ? Buffer.from(edit((await inner.download(id)).toString('utf8'))) : inner.download(id),
+    }
+    const rows = (await sampleRows()).map((r) => (r.title === 'Plain Song' && levels ? { ...r, levels: levels(r.levels) } : r))
+    const result = await ingestSongs(rows, undefined, {
+        drive,
+        sources: new SourceCache(new MemoryStore(), drive),
+        zetaraku: await sampleZetaraku(),
+    })
+    return { ...result, plain: find(result.catalog, 'Plain Song'), warnings: result.report.find((r) => r.title === 'Plain Song')!.warnings }
+}
+
+describe('Easy charts', () => {
+    it('leaves out an empty &inote_1', async () => {
+        const { plain, warnings } = await ingestPlain((text) => text.replace(/^&inote_1=.*$/m, '&inote_1='))
+        assert.deepEqual(
+            plain.charts.map((c) => c.inote),
+            [2, 3, 4, 5],
+        )
+        assert.deepEqual(warnings, [])
+    })
+    it('leaves out an Easy chart without &lv_1, and says so', async () => {
+        const { plain, warnings } = await ingestPlain((text) => text.replace(/^&lv_1=.*\n/m, ''))
+        assert.deepEqual(
+            plain.charts.map((c) => c.inote),
+            [2, 3, 4, 5],
+        )
+        assert.deepEqual(warnings, ['Easy (&inote_1): no &lv_1, so it is left out'])
+    })
+    it('takes the Easy level as written, even when it is not below Basic', async () => {
+        const { plain } = await ingestPlain((text) => text.replace(/^&lv_1=.*$/m, '&lv_1= 2 +'))
+        assert.deepEqual(
+            plain.charts.map((c) => c.level),
+            ['2+', '2', '5', '8+', '11'],
+        )
+    })
+    it('takes the song designer for an Easy chart without its own', async () => {
+        const { plain } = await ingestPlain((text) => text.replace(/^&des_1=.*\n/m, ''))
+        assert.equal(plain.charts[0]?.designer, 'Song Designer')
+    })
+    it('hides an Easy chart the converter rejects, and says why', async () => {
+        const { plain, warnings, notesCheck } = await ingestPlain((text) => text.replace(/^&inote_1=.*$/m, '&inote_1=(120){4}9,'))
+        const easy = plain.charts[0]!
+        assert.equal(easy.inote, 1)
+        assert.match(easy.unbuildable ?? '', /9/)
+        assert.equal(easy.notes, undefined)
+        assert.equal(notesCheck.unbuildable, 1)
+        assert.match(warnings.join('\n'), /^&inote_1: the converter cannot build it/m)
+    })
+    it('adds Easy to a song with Re:Master: six charts, Easy to Re:Master', async () => {
+        const { plain } = await ingestPlain(
+            (text) => `${text}&lv_6=12\n&inote_6=(120){4}1,2,3,\n`,
+            (levels) => [...levels, '12'],
+        )
+        assert.deepEqual(
+            plain.charts.map((c) => [c.slot, c.name.replace(`${plain.songKey}-`, '')]),
+            [
+                [0, 'easy'],
+                [1, 'basic'],
+                [2, 'advanced'],
+                [3, 'expert'],
+                [4, 'master'],
+                [5, 'remaster'],
+            ],
+        )
+    })
+    it('takes the Easy chart for a song whose row leaves Basic out', async () => {
+        const { plain } = await ingestPlain(
+            (text) => text,
+            (levels) => [null, ...levels.slice(1)],
+        )
+        assert.deepEqual(
+            plain.charts.map((c) => c.inote),
+            [1, 3, 4, 5],
+        )
+    })
+    it('keeps the Easy chart with one song when two entries share the folder', async () => {
+        const rows = await sampleRows()
+        const plain = rows.find((r) => r.title === 'Plain Song')!
+        const copy = { ...plain, zetarakuId: 'Plain Copy', title: 'Plain Copy', levels: [null, null, null, '11'] }
+        const drive = fixtureDrive()
+        const { catalog, report } = await ingestSongs([...rows, copy], undefined, {
+            drive,
+            sources: new SourceCache(new MemoryStore(), drive),
+        })
+        const owners = catalog.songs.filter((s) => s.folderId === plain.id && s.charts.some((c) => c.inote === 1))
+        assert.deepEqual(
+            owners.map((s) => s.title),
+            ['Plain Song'],
+        )
+        assert.match(report.find((r) => r.title === 'Plain Copy')!.warnings.join(), /&inote_1 is the same chart as plain-song-/)
+    })
+})
+
+/** Ingests the sample with [協] Shared's maidata (fixtures/drive/f-shared) changed by `edit`. */
+const ingestShared = async (edit: (text: string) => string, rows?: (rows: SongRow[]) => SongRow[]) => {
+    const inner = fixtureDrive()
+    const drive: DriveSource = {
+        listFolder: (id) => inner.listFolder(id),
+        download: async (id) =>
+            id === 'f-shared/maidata.txt' ? Buffer.from(edit((await inner.download(id)).toString('utf8'))) : inner.download(id),
+    }
+    const sample = await sampleRows()
+    return ingestSongs(rows ? rows(sample) : sample, undefined, {
+        drive,
+        sources: new SourceCache(new MemoryStore(), drive),
+        zetaraku: await sampleZetaraku(),
+    })
+}
+
+describe('utage charts', () => {
+    it('takes only &inote_7 from an utage folder, with no Easy chart from an &inote_1 beside it', async () => {
+        const { catalog } = await ingestShared((text) => `&lv_1=1\n&inote_1=(120){4}1,\n&lv_2=12?\n&inote_2=(120){4}1,2,\n${text}`)
+        assert.deepEqual(
+            find(catalog, '[協] Shared', '[協]Shared').charts.map((c) => c.inote),
+            [7],
+        )
+    })
+    it('skips an utage song whose folder has no &inote_7, though it has another chart at its level, and says why', async () => {
+        const { catalog, report } = await ingestShared((text) => text.replace('&lv_7=', '&lv_2=').replace('&inote_7=', '&inote_2='))
+        assert.equal(
+            catalog.songs.find((s) => s.zetarakuId === '[協]Shared'),
+            undefined,
+        )
+        assert.deepEqual(report.find((r) => r.title === '[協] Shared' && r.songKey === '')?.warnings, ['skipped, no chart matched'])
+    })
+    it('takes &inote_7 when &lv_7 holds neither the level nor the kind, and says so', async () => {
+        const { catalog, report } = await ingestShared((text) => text.replace('&lv_7=12?', '&lv_7=9'))
+        const coop = find(catalog, '[協] Shared', '[協]Shared')
+        assert.equal(coop.charts[0]?.inote, 7)
+        assert.equal(coop.charts[0]?.level, '12?', "the row's level, not &lv_7")
+        const row = report.find((r) => r.songKey === coop.songKey)!
+        assert.ok(row.warnings.includes('level 12?: &lv_7 holds neither it nor the utage kind'), row.warnings.join('; '))
+    })
+    it('keeps a chart two utage entries share with the one rated higher, dropping the other', async () => {
+        const { catalog, report } = await ingestShared(
+            (text) => text,
+            (rows) => rows.map((r) => (r.zetarakuId === '(宴) Shared' ? { ...r, id: 'f-shared' } : r)),
+        )
+        const shared = catalog.songs.filter((s) => s.folderId === 'f-shared')
+        assert.deepEqual(
+            shared.map((s) => [s.zetarakuId, s.charts.map((c) => c.inote)]),
+            [['[協]Shared', [7]]],
+        )
+        const dropped = report.find((r) => r.warnings.some((w) => /same chart as/.test(w)))!
+        assert.equal(dropped.charts, 0)
+        assert.match(dropped.warnings.join(), /&inote_7 is the same chart as /)
     })
 })
 
@@ -125,7 +312,7 @@ describe('entries that resolve to the same chart', () => {
             catalog.songs.find((s) => s.title === 'Plain Copy'),
             undefined,
         )
-        assert.equal(catalog.songs.find((s) => s.title === 'Plain Song')?.charts.length, 4)
+        assert.equal(catalog.songs.find((s) => s.title === 'Plain Song')?.charts.length, 5)
         const row = report.find((r) => r.title === 'Plain Copy')!
         assert.equal(row.charts, 0)
         assert.match(row.warnings.join(), /same chart as plain-song-/)
@@ -152,7 +339,13 @@ describe('what ingest downloads', () => {
         }
         const sources = new SourceCache(new MemoryStore(), drive)
         await ingestSongs(await sampleRows(), undefined, { drive, sources })
-        assert.deepEqual(downloaded.sort(), ['f-guess/maidata.txt', 'f-ogg/maidata.txt', 'f-plain/maidata.txt', 'f-shared/maidata.txt'])
+        assert.deepEqual(downloaded.sort(), [
+            'f-banquet/maidata.txt',
+            'f-guess/maidata.txt',
+            'f-ogg/maidata.txt',
+            'f-plain/maidata.txt',
+            'f-shared/maidata.txt',
+        ])
     })
 
     it('makes no Drive request on a second run and keeps names and dates', async () => {
@@ -163,7 +356,7 @@ describe('what ingest downloads', () => {
             now: () => new Date('2026-12-01T00:00:00Z'),
             known: knownOf(first.catalog),
         })
-        assert.equal(first.sources.downloads, 4)
+        assert.equal(first.sources.downloads, 5)
         assert.deepEqual(
             second.catalog.songs.map((s) => s.songKey),
             first.catalog.songs.map((s) => s.songKey),
@@ -179,7 +372,7 @@ describe('what ingest downloads', () => {
         const first = await ingestSample()
         const sources = new SourceCache(first.store, first.drive, true)
         await ingestSongs(await sampleRows(), first.catalog, { drive: first.drive, sources })
-        assert.equal(sources.downloads, 4)
+        assert.equal(sources.downloads, 5)
     })
 })
 
@@ -219,8 +412,8 @@ describe('song keys from the songs the database knows', async () => {
         assert.equal(find(catalog, 'Plain Song').songKey, 'plain-kept')
     })
 
-    it('gives two entries that share a folder their own known keys', async () => {
-        const known = knownOf(first.catalog).map((k) => (k.folderId === 'f-shared' ? { ...k, songKey: `kept-${k.zetarakuId}` } : k))
+    it('gives two entries with one title their own known keys', async () => {
+        const known = knownOf(first.catalog).map((k) => (k.title === '[協] Shared' ? { ...k, songKey: `kept-${k.zetarakuId}` } : k))
         const { catalog } = await run(known)
         assert.equal(find(catalog, '[協] Shared', '(宴) Shared').songKey, 'kept-(宴) Shared')
         assert.equal(find(catalog, '[協] Shared', '[協]Shared').songKey, 'kept-[協]Shared')
@@ -286,7 +479,7 @@ describe('ingest with zetaraku covers and levels', async () => {
         const plain = catalog.songs.find((s) => s.title === 'Plain Song')!
         assert.deepEqual(
             plain.charts.map((c) => c.internalLevel),
-            [undefined, undefined, undefined, '11.4'],
+            [undefined, undefined, undefined, undefined, '11.4'],
         )
         assert.equal(catalog.songs.find((s) => s.title === 'No Cover')!.charts[0]!.internalLevelValue, 1.2)
     })

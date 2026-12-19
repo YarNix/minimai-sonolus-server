@@ -243,7 +243,7 @@ describe('server reload and the admin post', async () => {
     it('serves a new catalog after reload, and refuses an invalid one', async () => {
         const count = async () => ((await (await get('/sonolus/levels/list')).json()) as { items: unknown[] }).items.length
         const playlists = async () => ((await (await get('/sonolus/playlists/list')).json()) as { items: unknown[] }).items.length
-        assert.equal(await count(), 10)
+        assert.equal(await count(), 11)
         reload({ ...catalog, songs: catalog.songs.slice(0, 1) })
         assert.equal(await count(), catalog.songs[0]!.charts.length)
         assert.equal(await playlists(), 1, 'every screen reads the catalog state live, the playlists too')

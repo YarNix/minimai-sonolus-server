@@ -66,6 +66,25 @@ describe('toLevelModel', () => {
             master.tags?.map((t) => t.title),
             ['Master', '11', 'STD', 'One'],
         ))
+    it("serves an Easy level as Easy, rated by its own level, by its designer, with the chart's own counts", () => {
+        const easy = toLevelModel(entry('Plain Song', '1'), deps)
+        assert.ok(easy.name.endsWith('-easy'))
+        assert.deepEqual(
+            easy.tags?.map((t) => t.title),
+            ['Easy', '1', 'STD', 'One'],
+        )
+        assert.equal(easy.rating, 1)
+        assert.equal(easy.author, 'Easy Maker')
+        assert.ok((easy.description as string).includes('#COMBO:#SEPARATOR_COLON:[2]'))
+    })
+    it('lists the playlist levels hardest first, Easy last', () => {
+        const { song } = entry('Plain Song', '11')
+        const playlist = toPlaylistModel({ name: song.songKey, title: song.title, songs: [song] }, deps)
+        assert.deepEqual(
+            playlist.levels.map((l) => (typeof l === 'string' ? l : l.name).replace(`${song.songKey}-`, '')),
+            ['master', 'expert', 'advanced', 'basic', 'easy'],
+        )
+    })
     it("puts the player's best first, as the game shows it: achievement and rank, DX score and stars, grade", () => {
         const plain = entry('Plain Song', '11') // 4 notes: a DX score of 12 at most
         const tags = (best: { achievementUnits: number; dxScore: number; grade: string }) =>
@@ -201,7 +220,7 @@ describe('toPlaylistModel', () => {
     it('lists the levels from the hardest down', () => {
         assert.deepEqual(
             playlist.levels.map((l) => (typeof l === 'string' ? l : l.tags?.[1]?.title)),
-            ['11', '8+', '5', '2'],
+            ['11', '8+', '5', '2', '1'],
         )
     })
     it('names it by song key and shows the song', () => {

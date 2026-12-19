@@ -4,12 +4,15 @@
 &demo_seek=12.5
 &demo_len=14.3
 &des=Song Designer
+&des_1=Easy Maker
 &des_5=Master Maker
+&lv_1=1
 &lv_2=2
 &lv_3=5
 &lv_4=8+
 &lv_5=11
 &first=0.25
+&inote_1=(120){4}1,2,
 &inote_2=(120){4}1,2,3,4,
 &inote_3=(120){4}1,2,3,4,5,6b,
 &inote_4=(120){4}1,2h[4:1],3-7[4:1],4,

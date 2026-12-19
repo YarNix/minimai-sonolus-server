@@ -76,13 +76,13 @@ describe('Sonolus server over the sample catalog', async () => {
 
     it('lists every available chart on one page', async () => {
         const page = await list()
-        assert.equal(page.items.length, 10)
+        assert.equal(page.items.length, 11)
         assert.equal(page.pageCount, 1)
     })
 
     it('searches with the form and with the quick search', async () => {
         assert.equal((await list('?type=search&keywords=ogu')).items.length, 2)
-        assert.equal((await list('?type=quick&keywords=plain')).items.length, 4)
+        assert.equal((await list('?type=quick&keywords=plain')).items.length, 5)
     })
 
     it('sorts and filters by the form options', async () => {
@@ -94,7 +94,7 @@ describe('Sonolus server over the sample catalog', async () => {
         )
     })
 
-    it('falls back to defaults for a bad option', async () => assert.equal((await list('?type=search&sort=nonsense')).items.length, 10))
+    it('falls back to defaults for a bad option', async () => assert.equal((await list('?type=search&sort=nonsense')).items.length, 11))
 
     type Section = { title: string; icon?: string; items: Item[]; searchValues?: string }
     const searchOf = (section: Section | undefined) => Object.fromEntries(new URLSearchParams(section?.searchValues ?? ''))
@@ -141,7 +141,12 @@ describe('Sonolus server over the sample catalog', async () => {
             details.sections.map((s) => s.title),
             ['#OTHER_DIFFICULTIES', '#RANDOM'],
         )
-        assert.deepEqual(levels(details.sections[0]), [level('Plain Song', '8+'), level('Plain Song', '5'), level('Plain Song', '2')])
+        assert.deepEqual(levels(details.sections[0]), [
+            level('Plain Song', '8+'),
+            level('Plain Song', '5'),
+            level('Plain Song', '2'),
+            level('Plain Song', '1'),
+        ])
         const random = details.sections[1]!
         assert.equal(random.icon, 'shuffle')
         assert.equal(random.items.length, 4, 'every other song once (the sample has five)')
@@ -222,10 +227,10 @@ describe('Sonolus server over the sample catalog', async () => {
         const plain = playlists.items.find((p) => p.levels[0]?.title === 'Plain Song')!
         assert.deepEqual(
             plain.levels.map((l) => l.rating),
-            [11.4, 8.7, 5, 2],
+            [11.4, 8.7, 5, 2, 1],
         )
         const details = await json<{ item: { name: string; levels: Item[] } }>(`/sonolus/playlists/${encodeURIComponent(plain.name)}`)
-        assert.equal(details.item.levels.length, 4)
+        assert.equal(details.item.levels.length, 5)
         assert.equal((await fetch(`${base()}/sonolus/playlists/nope`)).status, 404)
     })
 
@@ -264,9 +269,9 @@ describe('Sonolus server over the sample catalog', async () => {
             ],
         )
         const values = (query: string) => options.find((o) => o.query === query)!.values!.map((v) => v.name)
-        assert.deepEqual(values('level'), ['lv2', 'lv3', 'lv4', 'lv5', 'lv6', 'lv7', 'lv8+', 'lv11', 'lv12?', 'lv*'])
+        assert.deepEqual(values('level'), ['lv1', 'lv2', 'lv3', 'lv4', 'lv5', 'lv6', 'lv7', 'lv8+', 'lv11', 'lv12?', 'lv*'])
         assert.deepEqual(values('version'), ['One', 'Two+'])
-        assert.deepEqual(values('difficulty'), ['basic', 'advanced', 'expert', 'master', '【協】', '【宴】'])
+        assert.deepEqual(values('difficulty'), ['easy', 'basic', 'advanced', 'expert', 'master', '【協】', '【宴】'])
         type Form = { type: string; title: string; options: { name: string }[] }
         const forms = (await json<{ searches: Form[] }>('/sonolus/levels/info')).searches
         assert.deepEqual(

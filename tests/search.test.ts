@@ -31,14 +31,14 @@ describe('parseRating', () => {
 })
 
 describe('search', () => {
-    it('has one entry per available chart', () => assert.equal(entries.length, 10))
-    it('matches aliases', () => assert.equal(run({ keywords: 'ps' }).length, 4))
+    it('has one entry per available chart', () => assert.equal(entries.length, 11))
+    it('matches aliases', () => assert.equal(run({ keywords: 'ps' }).length, 5))
     it('matches the romanized title and the original', () => {
         assert.equal(run({ keywords: 'ogu' }).length, 2)
         assert.equal(run({ keywords: 'おぐ' }).length, 2)
     })
     it('needs every keyword to match', () => {
-        assert.equal(run({ keywords: 'plain song' }).length, 4)
+        assert.equal(run({ keywords: 'plain song' }).length, 5)
         assert.equal(run({ keywords: 'plain ogu' }).length, 0)
     })
     it('filters by difficulty and level range', () => {
@@ -59,6 +59,7 @@ describe('search', () => {
 
 describe('search filters', () => {
     const set = (list: typeof entries) => new Set(titles(list))
+    it('filters by the Easy difficulty', () => assert.deepEqual(titles(run({ difficulties: ['easy'] })), ['Plain Song/1']))
     it('takes several difficulties, utage kinds included', () => {
         assert.deepEqual(set(run({ difficulties: ['master', 'expert'] })), new Set(['Plain Song/11', 'Plain Song/8+']))
         assert.deepEqual(titles(run({ difficulties: ['【協】'] })), ['[協] Shared/12?'])
@@ -69,23 +70,25 @@ describe('search filters', () => {
     it('filters by type, category and version', () => {
         assert.deepEqual(new Set(run({ types: ['dx'] }).map((e) => e.song.title)), new Set(['おぐ']))
         assert.equal(run({ types: ['utage'] }).length, 2)
-        assert.equal(run({ categories: ['Test Category'] }).length, 6)
+        assert.equal(run({ categories: ['Test Category'] }).length, 7)
         assert.equal(run({ categories: ['Nothing'] }).length, 0)
         assert.deepEqual(new Set(run({ versions: ['Two+'] }).map((e) => e.song.title)), new Set(['おぐ', '[協] Shared']))
     })
     it('filters by artist and chart designer, by part of the name', () => {
-        assert.equal(run({ artist: 'artist a' }).length, 4)
+        assert.equal(run({ artist: 'artist a' }).length, 5)
         assert.deepEqual(titles(run({ designer: 'master mak' })), ['Plain Song/11'])
     })
     it('filters by BPM range, hiding songs without a BPM once narrowed', () => {
-        assert.equal(run({ bpmFrom: 100, bpmTo: 130 }).length, 4)
+        assert.equal(run({ bpmFrom: 100, bpmTo: 130 }).length, 5)
         assert.equal(run({ bpmFrom: 130 }).length, 0)
-        assert.equal(run({}).length, 10)
+        assert.equal(run({}).length, 11)
     })
     it('filters by region, in or not in', () => {
         assert.equal(run({ region: 'intl' }).length, 4)
         assert.equal(run({ region: 'jp' }).length, 6)
-        assert.equal(run({ region: '!intl' }).length, 6)
+        // Charts zetaraku has no regions for (Easy charts, songs it lacks) are not in a region.
+        assert.equal(run({ region: '!intl' }).length, 7)
+        assert.ok(!run({ region: 'jp' }).some((e) => e.chart.slot === 0))
     })
     it('shuffles the same way for one seed and differently for another', () => {
         assert.deepEqual(titles(run({ random: true }, 7)), titles(run({ random: true }, 7)))
@@ -104,7 +107,7 @@ describe('paginate', () => {
     it('counts pages and slices', () => {
         const page = paginate(entries, 2, 4)
         assert.equal(page.pageCount, 3)
-        assert.equal(page.items.length, 2)
+        assert.equal(page.items.length, 3)
     })
 })
 

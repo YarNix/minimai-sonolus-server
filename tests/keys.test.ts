@@ -14,12 +14,11 @@ describe('source keys', () => {
         const keys = plain.charts.map((c) => dataKey(plain, c))
         assert.equal(new Set(keys).size, keys.length)
     })
-    it('differ for two entries that share a folder, because their chart numbers differ', () => {
-        const [a, b] = catalog.songs.filter((s) => s.folderId === 'f-shared')
-        assert.ok(a && b)
-        assert.notEqual(dataKey(a, a.charts[0]!), dataKey(b, b.charts[0]!))
-        assert.equal(bgmKey(a), bgmKey(b))
-        assert.equal(coverKey(a), coverKey(b))
+    it('are shared by two entries of one folder for the files they share', () => {
+        const copy = { ...plain, songKey: 'plain-copy', zetarakuId: 'Plain Copy' }
+        assert.equal(bgmKey(copy), bgmKey(plain))
+        assert.equal(coverKey(copy), coverKey(plain))
+        assert.equal(dataKey(copy, copy.charts[0]!), dataKey(plain, plain.charts[0]!))
     })
     it('change when the source file changes', () => {
         const touched = { ...plain, files: { ...plain.files, maidata: { ...plain.files.maidata, modified: 'later' } } }
@@ -49,6 +48,8 @@ describe('buildKeyIndex', () => {
         const index = buildKeyIndex(catalog)
         const backgrounds = [...index.values()].filter((r) => r.kind === 'background_image')
         assert.equal(backgrounds.length, new Set(catalog.songs.map(backgroundKey).filter(Boolean)).size)
-        assert.equal(index.size - backgrounds.length, 19)
+        assert.equal(index.size - backgrounds.length, 22)
+        const copy = { ...catalog.songs[0]!, songKey: 'copy', zetarakuId: 'Copy' }
+        assert.equal(buildKeyIndex({ ...catalog, songs: [...catalog.songs, copy] }).size, index.size, 'a shared file once')
     })
 })

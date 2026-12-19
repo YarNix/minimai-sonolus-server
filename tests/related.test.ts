@@ -5,7 +5,7 @@ import { SECTION_SIZE, baseTitle, createRelations, hardest } from '../src/catalo
 import { type Chart, type Song, slotOf } from '../src/catalog/schema.js'
 import { type Entry, toEntries } from '../src/catalog/search.js'
 
-// Charts by &inote_N: Basic 2 to Re:Master 6, utage 7.
+// Charts by &inote_N: Easy 1, Basic 2 to Re:Master 6, utage 7.
 const chart = (inote: number, level: string, designer?: string): Chart => ({
     slot: slotOf(inote),
     inote,
@@ -32,7 +32,13 @@ const label = (e: Entry) => `${e.song.title} ${e.chart.level}`
 const VERSION = 'Version B'
 const OTHER_VERSION = 'Version A'
 
-const std = song('幻想のサテライト', 'std', [chart(2, '3'), chart(3, '7'), chart(4, '10', 'Kazuki'), chart(5, '12+', 'Kazuki')])
+const std = song('幻想のサテライト', 'std', [
+    chart(1, '1'),
+    chart(2, '3'),
+    chart(3, '7'),
+    chart(4, '10', 'Kazuki'),
+    chart(5, '12+', 'Kazuki'),
+])
 const dx = song('幻想のサテライト [DX]', 'dx', [chart(2, '4'), chart(3, '8'), chart(4, '11'), chart(5, '13'), chart(6, '13+')])
 const zo = song('[蔵] 幻想のサテライト', 'utage', [{ ...chart(7, '13?'), label: '【蔵】' }])
 const hana = song('[花] 幻想のサテライト', 'utage', [{ ...chart(7, '12?'), label: '【花】' }])
@@ -63,6 +69,7 @@ describe('related levels', () => {
             '幻想のサテライト 12+',
             '幻想のサテライト 7',
             '幻想のサテライト 3',
+            '幻想のサテライト 1',
         ]))
     it('lists the other versions at the same difficulty, then the utage charts', () =>
         assert.deepEqual(relations.related(at(std, 4), 1).otherVersions.map(label), [
@@ -70,8 +77,12 @@ describe('related levels', () => {
             '[花] 幻想のサテライト 12?',
             '[蔵] 幻想のサテライト 13?',
         ]))
-    it('falls back to the hardest chart of a version without that difficulty', () =>
-        assert.deepEqual(relations.related(at(dx, 6), 1).otherVersions.map(label)[0], '幻想のサテライト 12+'))
+    it('falls back to the closest difficulty of a version without that one: Master for Re:Master, Basic for Easy', () => {
+        assert.deepEqual(relations.related(at(dx, 6), 1).otherVersions.map(label)[0], '幻想のサテライト 12+')
+        assert.deepEqual(relations.related(at(std, 1), 1).otherVersions.map(label)[0], '幻想のサテライト [DX] 4')
+    })
+    it('lists the Easy chart among the other difficulties, last', () =>
+        assert.deepEqual(relations.related(at(std, 2), 1).otherDifficulties.map(label).at(-1), '幻想のサテライト 1'))
     it("gives an utage chart its variants as other difficulties and the song's STD and DX at their hardest as other versions", () => {
         const related = relations.related(at(zo, 7), 1)
         assert.deepEqual(related.otherDifficulties.map(label), ['[花] 幻想のサテライト 12?'])

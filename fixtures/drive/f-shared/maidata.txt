@@ -1,6 +1,4 @@
 &title=Shared Folder
 &genre=Utage
-&lv_1=*
-&lv_2=12?
-&inote_1=(120){4}1,
-&inote_2=(120){4}2,
+&lv_7=12?
+&inote_7=(120){4}2,

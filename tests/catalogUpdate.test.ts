@@ -95,6 +95,31 @@ describe('the catalog update', () => {
         assert.equal((await readApplied(target.dir, 'r1'))?.catalog.songs.length, built.catalog.songs.length)
         await db.close()
     })
+    it('takes newly found Easy charts as new levels, past every guard, on boards of their own', async () => {
+        const { db, build, target } = await setUp()
+        const built = await build()
+        const withoutEasy = structuredClone(built.catalog)
+        for (const song of withoutEasy.songs) song.charts = song.charts.filter((c) => c.slot !== 0)
+        const easy = built.catalog.songs.flatMap((s) => s.charts).filter((c) => c.slot === 0)
+        assert.ok(easy.length > 0, 'the sample has an Easy chart')
+        await applyCatalog(target, { runId: 'r1', catalog: withoutEasy, notesCheck: built.notesCheck })
+        const diff = await diffCatalog(withoutEasy, built.catalog, db)
+        assert.equal(diff.newLevels, easy.length)
+        assert.deepEqual(diff.notesChanged, [])
+        assert.deepEqual(diff.newSongs, [])
+        const checks = { before: { ...built.notesCheck, noOfficial: built.notesCheck.noOfficial - easy.length }, after: built.notesCheck }
+        assert.deepEqual(
+            guardsOf(withoutEasy, built.catalog, diff, checks).filter((g) => g.failed),
+            [],
+        )
+        await applyCatalog(target, { runId: 'r2', catalog: built.catalog, levelData: built.levelData, notesCheck: built.notesCheck })
+        const rows = await db.query<{ name: string; slot: number; inote: number }>('select name, slot, inote from levels where slot = 0')
+        assert.deepEqual(
+            rows.map((r) => [r.name, r.slot, r.inote]),
+            easy.map((c) => [c.name, 0, 1]),
+        )
+        await db.close()
+    })
     it('counts the records on the boards a catalog would archive, and stops at the guards', async () => {
         const { db, build, target } = await setUp()
         const built = await build()

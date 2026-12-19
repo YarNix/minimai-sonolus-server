@@ -1,4 +1,4 @@
-import { chartDesigner, matchCharts, readMaidata, rowInote, songFields } from '../catalog/maidata.js'
+import { chartDesigner, easyChart, matchCharts, readMaidata, rowInote, songFields } from '../catalog/maidata.js'
 import { buildLevelData, countNotes, type LevelData, levelHash, notesHash, SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import { notesDiffOf, officialNotes } from '../catalog/officialNotes.js'
 import { makeLevelName, makeSongKey, matchKnown } from '../catalog/names.js'
@@ -70,8 +70,8 @@ const builtOf = (
 }
 
 /**
- * Utage folders whose &lv_N holds a kind that is neither zetaraku's nor their own tag's, by folder name. With
- * those two, they confirm the chart (`matchCharts`).
+ * Utage folders whose &lv_7 holds a kind that is neither zetaraku's nor their own tag's, by folder name. With
+ * those two, they confirm the chart; unconfirmed, it is still taken, with a warning (`matchCharts`).
  */
 export const UTAGE_KIND_ALIASES: Record<string, string> = {
     // 騷, wrong form of 騒.
@@ -87,7 +87,7 @@ const zetarakuKind = (song: ZetarakuSong | undefined) => {
     return /^【(.+)】$/.exec(difficulty)?.[1]
 }
 
-/** The kinds an utage chart's &lv_N may hold: zetaraku's, the folder's tag (`[協] Love You`), and an alias. */
+/** The kinds an utage chart's &lv_7 may hold: zetaraku's, the folder's tag (`[協] Love You`), and an alias. */
 const utageKinds = (row: SongRow, zSong: ZetarakuSong | undefined): string[] => {
     const kinds = [zetarakuKind(zSong), parseFolderName(row.title).utage?.kind, UTAGE_KIND_ALIASES[row.title]]
     return kinds.filter((kind) => kind !== undefined)
@@ -150,7 +150,8 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
         const maidataText = bytes.toString('utf8')
         const maidata = readMaidata(maidataText)
         const matches = matchCharts(row.levels, maidata, utageKinds(row, zSong))
-        for (const m of matches) if (m.guessed) warnings.push(`level ${row.levels[m.index]}: no &lv_N matched, assumed &inote_${m.inote}`)
+        for (const m of matches)
+            if (m.guessed) warnings.push(`level ${row.levels[m.index]}: &lv_${m.inote} holds neither it nor the utage kind`)
         row.levels.forEach((level, index) => {
             if (level && !matches.some((m) => m.index === index))
                 warnings.push(`${SLOT_LABELS[slotOf(rowInote(row.levels, index))] ?? 'Utage'} (${level}): no chart in the folder`)
@@ -190,24 +191,34 @@ export const ingestSongs = async (rows: SongRow[], previous: Catalog | undefined
             status: 'available',
             charts: [],
         }
+        // The charts to build: the Easy chart, which no row or zetaraku sheet lists, then the row's levels.
+        const easy = easyChart(row.levels, maidata)
+        if (easy && !easy.level) warnings.push(`Easy (&inote_${easy.inote}): no &lv_${easy.inote}, so it is left out`)
+        const targets = [
+            ...(easy?.level ? [{ inote: easy.inote, level: easy.level, sheet: undefined }] : []),
+            ...matches.map((m) => {
+                const sheet = sheets?.sheets[m.index]
+                if (sheets && !sheet) warnings.push(`&inote_${m.inote}: no ${sheets.type} sheet in zetaraku data`)
+                // zetaraku gives some utage charts no level (`*`, internal 0); the row's level beats none.
+                const level = (sheet && sheet.level !== '*' ? sheet.level : undefined) ?? row.levels[m.index] ?? sheet?.level ?? ''
+                return { inote: m.inote, level, sheet }
+            }),
+        ]
         const levels: [Chart, LevelData][] = []
-        song.charts = matches.map((m) => {
-            const sheet = sheets?.sheets[m.index]
-            if (sheets && !sheet) warnings.push(`&inote_${m.inote}: no ${sheets.type} sheet in zetaraku data`)
-            // zetaraku gives some utage charts no level (`*`, internal 0); the row's level beats none.
+        song.charts = targets.map(({ inote, level: chartLevel, sheet }) => {
             const known = sheet && sheet.level !== '*' ? sheet : undefined
-            const { fields: built, level } = builtOf(maidataText, m.inote, song.bpm, warnings)
+            const { fields: built, level } = builtOf(maidataText, inote, song.bpm, warnings)
             const notesDiff = built.notes && notesDiffOf(built.notes, sheet?.noteCounts)
             const chart: Chart = {
-                slot: slotOf(m.inote),
-                inote: m.inote,
+                slot: slotOf(inote),
+                inote,
                 name: '',
-                level: known?.level ?? row.levels[m.index] ?? sheet?.level ?? '',
+                level: chartLevel,
                 internalLevel: known?.internalLevel ?? undefined,
                 internalLevelValue: known?.internalLevelValue,
                 label: sheet?.type === 'utage' ? sheet.difficulty : undefined,
                 regions: sheet?.regions && REGIONS.filter((r) => sheet.regions?.[r]),
-                designer: chartDesigner(maidata, m.inote),
+                designer: chartDesigner(maidata, inote),
                 ...built,
                 notesDiff,
                 officialNotes: officialNotes(sheet?.noteCounts),

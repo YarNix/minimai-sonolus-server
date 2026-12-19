@@ -47,7 +47,8 @@ export const inoteNumbers = (maidata: Record<string, string>) =>
 
 const normalizeLevel = (level: string) => level.replace(/\s+/g, '')
 
-/** &inote_2 is Basic, the first of a song row's levels; &inote_7 an utage or custom chart. */
+/** &inote_1 is Easy, which song rows leave out; &inote_2 Basic, the first of their levels; &inote_7 an utage or custom chart. */
+const INOTE_EASY = 1
 const INOTE_BASIC = 2
 const INOTE_UTAGE = 7
 
@@ -59,7 +60,7 @@ export type ChartMatch = { index: number; inote: number; guessed: boolean }
 
 /**
  * Pairs each of a song row's levels with its &inote_N chart; `guessed` when it could not be confirmed. `kinds` are the
- * utage kinds (`協`) an utage chart's &lv_N may hold in place of its level, which then confirm it.
+ * utage kinds (`協`) an utage chart's &lv_7 may hold in place of its level, which then confirm it.
  */
 export const matchCharts = (levels: (string | null)[], maidata: Record<string, string>, kinds: string[] = []): ChartMatch[] => {
     const inotes = inoteNumbers(maidata)
@@ -71,12 +72,20 @@ export const matchCharts = (levels: (string | null)[], maidata: Record<string, s
         )
     }
     const [level] = levels
-    if (!level) return []
-    // An utage chart: by &lv_N, since the folder may hold several charts; many hold the kind there instead of the
-    // level. Else the only chart, or &inote_7.
-    const lv = (n: number) => normalizeLevel(maidata[`lv_${n}`] ?? '')
-    const confirmed = inotes.find((n) => lv(n) === normalizeLevel(level)) ?? inotes.find((n) => kinds.includes(lv(n)))
-    const inote = confirmed ?? (inotes.length === 1 ? inotes[0] : rowInote(levels, 0))
-    if (inote === undefined || !inotes.includes(inote)) return []
-    return [{ index: 0, inote, guessed: confirmed === undefined }]
+    // An utage chart: always &inote_7, as every utage folder has it. Its &lv_7 confirms it, holding the level or, in
+    // many folders, the kind.
+    if (!level || !inotes.includes(INOTE_UTAGE)) return []
+    const lv = normalizeLevel(maidata[`lv_${INOTE_UTAGE}`] ?? '')
+    return [{ index: 0, inote: INOTE_UTAGE, guessed: lv !== normalizeLevel(level) && !kinds.includes(lv) }]
+}
+
+/**
+ * The Easy chart of a song with several levels, when its folder has one (older songs do). Song rows list Basic up, so
+ * its level is the chart's own &lv_1; none when the maidata has no &lv_1. A song with one level, an utage song, has
+ * none: its chart is &inote_7.
+ */
+export const easyChart = (levels: unknown[], maidata: Record<string, string>): { inote: number; level?: string } | undefined => {
+    if (levels.length <= 1 || !inoteNumbers(maidata).includes(INOTE_EASY)) return undefined
+    const level = normalizeLevel(maidata[`lv_${INOTE_EASY}`] ?? '')
+    return level ? { inote: INOTE_EASY, level } : { inote: INOTE_EASY }
 }

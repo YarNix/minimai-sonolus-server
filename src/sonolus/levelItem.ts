@@ -214,7 +214,6 @@ export const toLevelModel = ({ song, chart }: Entry, deps: ItemDeps, bests?: Bes
     }
 }
 
-/** A song as a playlist of its levels, hardest first (Re:Master to Basic). */
 /** A playlist: a song's levels, hardest first, or a group's, member by member. */
 export const toPlaylistModel = (playlist: Playlist, deps: ItemDeps, bests?: Bests): PlaylistItemModel => {
     const [first] = playlist.songs as [Song, ...Song[]]

@@ -31,7 +31,7 @@
   "romanizedArtist": "Artist B"
  },
  {
-  "id": "f-shared",
+  "id": "f-banquet",
   "zetarakuId": "(宴) Shared",
   "title": "[協] Shared",
   "artist": "Artist C",
@@ -56,7 +56,10 @@
   "title": "No Cover",
   "artist": "Artist D",
   "levels": [
-   "1"
+   "1",
+   null,
+   null,
+   null
   ]
  },
  {

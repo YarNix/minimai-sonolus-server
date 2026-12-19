@@ -12,6 +12,7 @@ import { copyPack, ingestSample, listenDuringSuite } from './support.js'
 // What each difficulty of fixtures/drive/f-plain plays, read off its maidata by hand. Every difficulty differs in its
 // note counts, so a level served with another difficulty's chart shows here by name.
 const PLAIN_SONG = {
+    Easy: { tap: 2, hold: 0, slide: 0, touch: 0, break: 0 },
     Basic: { tap: 4, hold: 0, slide: 0, touch: 0, break: 0 },
     Advanced: { tap: 5, hold: 0, slide: 0, touch: 0, break: 1 },
     Expert: { tap: 3, hold: 1, slide: 1, touch: 0, break: 0 },
