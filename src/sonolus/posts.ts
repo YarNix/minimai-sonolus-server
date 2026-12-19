@@ -11,7 +11,8 @@ import type { SessionStore, SessionUser } from '../admin/sessions.js'
 import { type ActivityRow, activityById, countActivity, listActivity } from '../db/activity.js'
 import type { Database } from '../db/database.js'
 import { type Post, createPost, deletePost, editPost, loadPosts, markRead, setPinned, unreadPosts } from '../db/posts.js'
-import { literal, localized } from './text.js'
+import { activityDescription, activityTags, activityTitle } from './activityView.js'
+import { localized } from './text.js'
 import { authorUserOf } from './userItem.js'
 
 const PER_PAGE = 20
@@ -20,8 +21,6 @@ const TITLE_LIMIT = 100
 const BODY_LIMIT = 4000
 /** The log page's section: the newest rows a viewer may read. */
 const LOG_SECTION_SIZE = 20
-/** The log lines an activity post shows (a maintenance run's last ones). */
-const LOG_LINES_SHOWN = 30
 
 const text = (name: string, def = '', required = false, limit = TITLE_LIMIT) =>
     ({ name, required, type: 'text', placeholder: name, def, limit, shortcuts: [] as string[] }) as const
@@ -161,40 +160,20 @@ const ACTOR_NAMES: Record<string, string> = {
     schedule: localized({ en: 'Schedule', ja: 'スケジュール' }),
     script: localized({ en: 'Script', ja: 'スクリプト' }),
 }
-const RUNNING = localized({ en: 'Running', ja: '実行中' })
-const FAILED = localized({ en: 'Failed', ja: '失敗' })
 
-/** An activity row as a post: its kind and outcome as tags; who did it as the author (`name#handle` for a player). */
+/** An activity row as a post: `Action: Object` as its title, its numbers and outcome as tags, who did it as the author. */
 const toActivityModel = (r: ActivityRow): PostItemModel => ({
     name: `log-${r.id}`,
     version: 1,
-    title: literal(r.title),
+    title: activityTitle(r),
     time: r.at.getTime(),
     author:
         r.actorName !== undefined && r.actorHandle !== undefined
             ? `${r.actorName}#${r.actorHandle}`
             : (r.actorName ?? ACTOR_NAMES[r.actorKind] ?? r.actorKind),
     ...authorUserOf(r.actorId, r.actorName, r.actorHandle),
-    tags: [
-        { title: literal(r.kind) },
-        ...(r.finishedAt === undefined
-            ? [{ title: RUNNING, icon: 'clock' as const }]
-            : r.ok === false
-              ? [{ title: FAILED, icon: 'xMark' as const }]
-              : []),
-    ],
+    tags: activityTags(r),
 })
-
-/** An activity post's description: its summary, the reason given, the rest of its details, and a run's last log lines. */
-const activityDescription = (r: ActivityRow) => {
-    const { reason, log, ...rest } = r.detail
-    return [
-        ...(r.summary ? [literal(r.summary)] : []),
-        ...(typeof reason === 'string' && reason ? [`#REASON:#SEPARATOR_COLON:${literal(reason)}`] : []),
-        ...Object.entries(rest).map(([key, value]) => literal(`${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)),
-        ...(Array.isArray(log) && log.length ? ['', ...log.slice(-LOG_LINES_SHOWN).map((line) => literal(String(line)))] : []),
-    ].join('\n')
-}
 
 /** The markers the multi option sends, chosen ones only. */
 const chosen = (value: unknown) =>
@@ -404,11 +383,15 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             await editPost(db, post.id, { ...(title ? { title } : {}), ...(body ? { body } : {}), markAsNew })
             note('post.update', `${who} edited ${itemName}${markAsNew ? ', marked as new' : ''}`, {
                 ...(title && title !== post.title ? { before: post.title, after: title } : {}),
-                ...(body ? { body } : {}),
+                // The old body beside the new: the log shows the edit as a line diff.
+                ...(body ? { body, bodyBefore: post.body } : {}),
+                ...(markAsNew ? { markAsNew: true } : {}),
             })
         } else if (value.type === 'pin' || value.type === 'unpin') {
             await setPinned(db, post.id, value.type === 'pin')
-            note(value.type === 'pin' ? 'post.pin' : 'post.unpin', `${who} ${value.type === 'pin' ? 'pinned' : 'unpinned'} ${itemName}`)
+            note(value.type === 'pin' ? 'post.pin' : 'post.unpin', `${who} ${value.type === 'pin' ? 'pinned' : 'unpinned'} ${itemName}`, {
+                title: post.title,
+            })
         } else return 400
         await reload()
         return { ...done, shouldUpdateItem: true }

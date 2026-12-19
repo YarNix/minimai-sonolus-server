@@ -97,6 +97,10 @@ export const difficultyName = (song: Pick<Song, 'charts' | 'type'>, slot: number
 export const difficultyLabel = (song: Pick<Song, 'charts' | 'type'>, chart: Pick<Chart, 'slot' | 'label'>) =>
     chart.label ?? (isSpecial(song) ? 'Special' : (SLOT_LABELS[chart.slot] ?? `Slot ${chart.slot}`))
 
+/** A level as players name it: `Plain Song (Master)`. */
+export const levelLabel = (song: Pick<Song, 'title' | 'charts' | 'type'>, chart: Pick<Chart, 'slot' | 'label'>) =>
+    `${song.title} (${difficultyLabel(song, chart)})`
+
 /** The game's categories in its own order (the search form lists them so; others follow). */
 export const CATEGORY_ORDER = [
     'POPS＆アニメ',

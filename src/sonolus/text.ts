@@ -17,5 +17,12 @@ export const withNote = (key: `#${string}`, note: string) => `${key}:#SEPARATOR_
 /** A text in the languages given, for what has no standard key. */
 export const localized = (texts: { en: string } & Record<string, string>) => `##LOCALIZE:${JSON.stringify(texts)}`
 
+/**
+ * `Label: value` for a label with no standard key, in each language the label is given in. The value is shown as
+ * written, never read as a key.
+ */
+export const labelledLocalized = (label: { en: string } & Record<string, string>, value: string | number) =>
+    localized(Object.fromEntries(Object.entries(label).map(([language, text]) => [language, `${text}: ${value}`])) as { en: string })
+
 /** A list item (`- text`). */
 export const listItem = (text: string) => `#PREFIX_LIST:${literal(text)}`

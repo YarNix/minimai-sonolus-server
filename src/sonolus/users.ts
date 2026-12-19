@@ -7,7 +7,8 @@ import type { LevelItemModel, ReplayItemModel, UserItemModel } from '@sonolus/ex
 import type { ActivityEvent } from '../admin/activity.js'
 import type { Permission, Role } from '../admin/permissions.js'
 import type { SessionStore, SessionUser } from '../admin/sessions.js'
-import { difficultyLabel } from '../catalog/schema.js'
+import { totalNotes } from 'sonolus-minimai-engine'
+import { difficultyLabel, levelLabel } from '../catalog/schema.js'
 import type { Entry } from '../catalog/search.js'
 import type { Database } from '../db/database.js'
 import { deletePlayerReplays, recordsWithoutReplay, removeRecord, restorePlayerReplays } from '../db/moderation.js'
@@ -229,6 +230,12 @@ const bannable = (player: Player, viewer: SessionUser) => player.roles.length ==
 
 export const installUsers = (group: UserGroup, deps: UsersDeps) => {
     const { db, sessions } = deps
+    /** A player's rating from their bests now, as their profile works it out. */
+    const ratingNow = async (playerId: string) => {
+        const levels = deps.levels()
+        const bests = (await profileBests(db, playerId)).filter((b) => levels.has(b.levelName))
+        return playerRating(ratingInputs(bests, levels, deps.newVersions())).rating
+    }
     /** The signed-in player and whether they may ban, and moderate replays. */
     const viewerOf = async (session: string | undefined) => {
         const viewer = session ? await sessions.user(session) : undefined
@@ -387,12 +394,31 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
         if (removing) {
             const raw = value.options.record
             const boardId = typeof raw === 'string' && raw.startsWith(RECORD_PREFIX) ? Number(raw.slice(RECORD_PREFIX.length)) : NaN
-            if (!Number.isSafeInteger(boardId) || !(await removeRecord(db, player.id, boardId))) return 400
+            if (!Number.isSafeInteger(boardId)) return 400
+            // What the record was and what it counted for, kept for the log: its rating either side of the removal.
+            const ratingBefore = await ratingNow(player.id)
+            const removed = await removeRecord(db, player.id, boardId)
+            if (!removed) return 400
+            const entry = deps.levels().get(removed.levelName)
             deps.onModerated(`${who} removed the record of ${whom} on board ${boardId}`, {
                 actor: viewer,
                 kind: 'record.remove',
                 target: player.id,
-                detail: { board: boardId },
+                detail: {
+                    board: boardId,
+                    level: removed.levelName,
+                    levelLabel: entry ? levelLabel(entry.song, entry.chart) : removed.levelName,
+                    playerName: `${player.name}#${player.handle}`,
+                    record: {
+                        achievementUnits: removed.achievementUnits,
+                        dxScore: removed.dxScore,
+                        maxCombo: removed.maxCombo,
+                        grade: removed.grade,
+                        ...(entry?.chart.notes ? { scoredNotes: totalNotes(entry.chart.notes) } : {}),
+                    },
+                    place: removed.place,
+                    rating: { before: ratingBefore, after: await ratingNow(player.id) },
+                },
             })
             return { key: '', hashes: [], shouldUpdateItem: true }
         }
@@ -408,7 +434,7 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                 actor: viewer,
                 kind: 'player.unban',
                 target: player.id,
-                ...(restored ? { detail: { restored } } : {}),
+                detail: { playerName: `${player.name}#${player.handle}`, ...(restored ? { restored } : {}) },
             })
         } else {
             const reason = reasonOf(value.options.reason)
@@ -428,7 +454,12 @@ export const installUsers = (group: UserGroup, deps: UsersDeps) => {
                     actor: viewer,
                     kind: 'player.ban',
                     target: player.id,
-                    detail: { ...(reason ? { reason } : {}), until: until ? utc(until) : 'unbanned', ...(deleted ? { deleted } : {}) },
+                    detail: {
+                        playerName: `${player.name}#${player.handle}`,
+                        ...(reason ? { reason } : {}),
+                        until: until ? utc(until) : 'unbanned',
+                        ...(deleted ? { deleted } : {}),
+                    },
                 },
             )
         }

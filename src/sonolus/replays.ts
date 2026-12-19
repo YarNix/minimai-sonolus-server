@@ -15,6 +15,8 @@ import {
     recordsAround,
 } from '../db/leaderboards.js'
 import { deleteReplay, restoreReplay } from '../db/moderation.js'
+import { playerById } from '../db/players.js'
+import { levelLabel } from '../catalog/schema.js'
 import type { ActivityEvent } from '../admin/activity.js'
 import { totalNotes } from 'sonolus-minimai-engine'
 import {
@@ -209,6 +211,9 @@ export const installResults = (parts: ResultsParts, resultsDeps: NonNullable<App
                   ? await restoreReplay(resultsDb, id)
                   : undefined
         if (!done) return 400
+        // Who and which level, as players name them, kept for the log.
+        const [owner, board] = await Promise.all([playerById(resultsDb, done.playerId), boardById(resultsDb, done.leaderboardId)])
+        const entry = board && catalogState.current().byName.get(board.levelName)
         const verb = value.type === 'delete' ? 'deleted' : 'restored'
         moderated(
             `${user.name}#${user.handle} ${verb} replay ${id} of ${done.playerId}${reason ? `: ${reason}` : ''}`,
@@ -216,7 +221,12 @@ export const installResults = (parts: ResultsParts, resultsDeps: NonNullable<App
                 actor: user,
                 kind: value.type === 'delete' ? 'replay.delete' : 'replay.restore',
                 target: String(id),
-                detail: { player: done.playerId, ...(reason ? { reason } : {}) },
+                detail: {
+                    player: done.playerId,
+                    ...(owner ? { playerName: `${owner.name}#${owner.handle}` } : {}),
+                    ...(entry ? { levelLabel: levelLabel(entry.song, entry.chart) } : board ? { levelLabel: board.levelName } : {}),
+                    ...(reason ? { reason } : {}),
+                },
             },
             done.leaderboardId,
         )

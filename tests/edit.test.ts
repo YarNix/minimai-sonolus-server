@@ -11,8 +11,10 @@ import type { LevelItem, ServiceUserProfile } from '@sonolus/core'
 import sharp from 'sharp'
 
 import { ADMIN_UPLOAD_BYTES } from '../src/admin/edit.js'
+import { createActivity } from '../src/admin/activity.js'
 import { Maintenance } from '../src/admin/maintenance.js'
 import { simaiConverter } from '../src/converter/index.js'
+import { listActivity } from '../src/db/activity.js'
 import { openDatabase } from '../src/db/database.js'
 import { recordLevels } from '../src/db/levels.js'
 import { loadOverrides } from '../src/db/overrides.js'
@@ -100,6 +102,7 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
             },
             songOverrides: await loadOverrides(db),
             uploadTools: { audio, thumbnail: toThumbnail, background: toBackground },
+            activity: createActivity(db),
         })
         const server = app.listen(0)
         base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -162,6 +165,8 @@ describe('admins replacing music, cover and preview', { skip: available ? false 
     it('serves a new music file as MP3, with a preview cut from it, for every level of the song', async () => {
         const music = await tone(20, 'ogg')
         assert.deepEqual(await editWith({ bgm: music }), [200, 200])
+        const [edited] = await listActivity(db, { kinds: ['song.edit'], limit: 1 })
+        assert.deepEqual([edited?.detail.songTitle, edited?.detail.changed], [sample.song.title, ['bgm', 'preview']])
         const { item } = await details()
         assert.equal(urlKey(item.bgm.url), sha1(music))
         const served = Buffer.from(await (await fetch(`${base()}${item.bgm.url}`)).arrayBuffer())

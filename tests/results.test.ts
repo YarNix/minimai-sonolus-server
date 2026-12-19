@@ -15,6 +15,9 @@ import { levelText, normalizeText, ratingOf, toEntries } from '../src/catalog/se
 import type express from 'express'
 
 import { simaiConverter } from '../src/converter/index.js'
+import { createActivity } from '../src/admin/activity.js'
+import { levelLabel } from '../src/catalog/schema.js'
+import { listActivity } from '../src/db/activity.js'
 import { type Database } from '../src/db/database.js'
 import { boardRecords } from '../src/db/leaderboards.js'
 import { openBoard, recordLevels } from '../src/db/levels.js'
@@ -102,6 +105,7 @@ const serve = async (
         sessions,
         results: { db: queries ? recording(db, queries) : db, mode, retention, log: (line) => lines.push(line) },
         share: options.share,
+        activity: createActivity(db),
     })
     const { server, base } = listen(app)
     const player = profile('a'.repeat(64), 'player')
@@ -970,6 +974,20 @@ describe('the Players screen and profiles', () => {
             assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, s.session)).status, 404)
             assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, mod)).status, 200)
             assert.ok(!(await recordHolders()).includes(PLAYER))
+            // The log keeps what the record was: its level, its score, its place, and the player's rating either side.
+            const [removed] = await listActivity(s.db, { kinds: ['record.remove'], limit: 1 })
+            const kept = removed!.detail as {
+                level: string
+                levelLabel: string
+                playerName: string
+                record: { achievementUnits: number; scoredNotes: number }
+                place: { rank: number; of: number }
+                rating: { before: number; after: number }
+            }
+            assert.deepEqual([kept.level, kept.levelLabel, kept.playerName], [target.name, levelLabel(song, target), 'player#player'])
+            assert.ok(kept.record.achievementUnits > 0 && kept.record.scoredNotes > 0)
+            assert.ok(kept.place.rank >= 1 && kept.place.of >= kept.place.rank)
+            assert.ok(kept.rating.before > kept.rating.after, JSON.stringify(kept.rating))
             assert.ok(!(await get<{ actions: Form[] }>(`/sonolus/users/${PLAYER}`, mod)).actions.some((a) => a.type === 'removeRecord'))
             assert.equal((await post(`/sonolus/users/${PLAYER}`, `type=removeRecord&record=b${board.id}`, mod)).status, 400)
         })

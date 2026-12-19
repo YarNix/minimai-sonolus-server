@@ -143,11 +143,48 @@ export const recordsWithoutReplay = async (db: Queryable, playerId: string) =>
         )
     ).map((r) => ({ boardId: Number(r.leaderboard_id), levelName: r.level_name }))
 
-/** Removes a player's record on a board when it has no replay (one with a replay goes by deleting the replay). No restore. */
-export const removeRecord = async (db: Queryable, playerId: string, boardId: number) =>
-    (
-        await db.query('delete from best_scores where player_id = $1 and leaderboard_id = $2 and replay_id is null returning 1', [
-            playerId,
-            boardId,
-        ])
-    ).length > 0
+/** A record as it was when it was removed: its score, its level, and its place on the board then. */
+export type RemovedRecord = {
+    levelName: string
+    achievementUnits: number
+    dxScore: number
+    maxCombo: number
+    grade: string
+    place: { rank: number; of: number }
+}
+
+/**
+ * Removes a player's record on a board when it has no replay (one with a replay goes by deleting the replay), and
+ * returns what it was; undefined when there was none to remove. No restore.
+ */
+export const removeRecord = (db: Database, playerId: string, boardId: number): Promise<RemovedRecord | undefined> =>
+    db.transaction(async (tx) => {
+        const [r] = await tx.query<{
+            level_name: string
+            achievement_units: number
+            dx_score: number
+            max_combo: number
+            grade: string
+            rank: string | number
+            of: string | number
+        }>(
+            `select b.level_name, s.achievement_units, s.dx_score, s.max_combo, s.grade,
+                    1 + (select count(*) from best_scores o where o.leaderboard_id = s.leaderboard_id
+                          and (o.achievement_units > s.achievement_units
+                               or (o.achievement_units = s.achievement_units and o.dx_score > s.dx_score))) as rank,
+                    (select count(*) from best_scores o where o.leaderboard_id = s.leaderboard_id) as of
+               from best_scores s join leaderboards b on b.id = s.leaderboard_id
+              where s.player_id = $1 and s.leaderboard_id = $2 and s.replay_id is null`,
+            [playerId, boardId],
+        )
+        if (!r) return undefined
+        await tx.query('delete from best_scores where player_id = $1 and leaderboard_id = $2', [playerId, boardId])
+        return {
+            levelName: r.level_name,
+            achievementUnits: r.achievement_units,
+            dxScore: r.dx_score,
+            maxCombo: r.max_combo,
+            grade: r.grade,
+            place: { rank: Number(r.rank), of: Number(r.of) },
+        }
+    })

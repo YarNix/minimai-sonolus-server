@@ -101,10 +101,10 @@ describe('server status', () => {
         await status.report({ force: true })
         const rows = await listActivity(db, { kinds: ['health.change'], limit: 10 })
         assert.deepEqual(
-            rows.map((r) => [r.title, r.ok]),
+            rows.map((r) => [r.title, r.ok, r.detail.before, r.detail.after]),
             [
-                ['Health: Down → OK', true],
-                ['Health: OK → Down', false],
+                ['Health: Down → OK', true, 'down', 'ok'],
+                ['Health: OK → Down', false, 'ok', 'down'],
             ],
         )
         await db.close()

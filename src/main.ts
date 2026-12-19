@@ -275,7 +275,7 @@ const listening = () => {
         actor: 'server',
         kind: 'server.start',
         title: `Server started${version ? ` (${version})` : ''}`,
-        detail: { songs: catalog.songs.length },
+        detail: { songs: catalog.songs.length, ...(version ? { version } : {}) },
     })
 }
 const server = config.host ? app.listen(config.port, config.host, listening) : app.listen(config.port, listening)

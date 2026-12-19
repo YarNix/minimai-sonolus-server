@@ -290,7 +290,10 @@ describe('the activity log in the app', () => {
         assert.equal((await logged(admin))[0]!.items.length, 4)
         const modView = await logged(mod)
         assert.equal(modView[0]!.items.length, 2)
-        assert.ok(titles(modView).every((t) => /banned|unbanned/.test(t)))
+        assert.ok(
+            titles(modView).every((t) => /#BANNED|Unbanned/.test(t)),
+            JSON.stringify(titles(modView)),
+        )
         assert.equal(modView[0]!.searchValues, 'type=activity')
     })
     it('opens an activity post for those who may read its kind, with its details; others get a 404', async () => {
@@ -322,6 +325,21 @@ describe('the activity log in the app', () => {
             ['activity'],
         )
         assert.deepEqual((await logPage(player)).searches, [])
+    })
+    it('keeps what a post edit changed: the old body beside the new, and Marked as new; the description shows a line diff', async () => {
+        const created = await request('/sonolus/posts/create', admin, JSON.stringify({ values: 'type=post&title=Diffed&body=one%0Atwo' }))
+        const name = ((await created.json()) as { shouldNavigateToItem: string }).shouldNavigateToItem
+        assert.equal((await submit(`/sonolus/posts/${name}`, 'type=edit&body=one%0Athree&markAsNew=1', admin)).status, 200)
+        const [edited] = await listActivity(db, { kinds: ['post.update'], limit: 1 })
+        assert.deepEqual([edited?.detail.bodyBefore, edited?.detail.body, edited?.detail.markAsNew], ['one\ntwo', 'one\nthree', true])
+        const post = await get<{ item: Item; description: string }>(`/sonolus/posts/log-${edited!.id}`, admin)
+        assert.ok(post.description.includes('- two\n+ three'), post.description)
+    })
+    it("keeps the song's title for a hide, and the player's name for a ban", async () => {
+        const [hide] = await listActivity(db, { kinds: ['song.hide'], limit: 1 })
+        assert.equal(hide?.detail.songTitle, sample.catalog.songs[0]!.title)
+        const [ban] = await listActivity(db, { kinds: ['player.ban'], limit: 1 })
+        assert.equal(ban?.detail.playerName, 'player#player')
     })
 })
 

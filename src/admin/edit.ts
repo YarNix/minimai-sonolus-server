@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import type { ServerFormModel } from '@sonolus/express'
 
-import type { Song } from '../catalog/schema.js'
+import { type Song, levelLabel } from '../catalog/schema.js'
 import { SCORE_RULES_VERSION } from 'sonolus-minimai-engine'
 import type { Database } from '../db/database.js'
 import { type BoardChanges, settleBoards } from '../db/levels.js'
@@ -72,6 +72,12 @@ export const editForm = (current: EditCurrent = {}) =>
 
 /** The level an edit is made on: its name, and the notes hash of Drive's data (null when Drive's doesn't build). */
 export type EditLevel = { name: string; driveNotesHash: string | null }
+
+/** A level as players name it, for the log; its name when the song no longer has it. */
+const labelOf = (song: Song, level: EditLevel) => {
+    const chart = song.charts.find((c) => c.name === level.name)
+    return chart ? levelLabel(song, chart) : level.name
+}
 
 type Changes = Partial<Record<OverrideColumn | 'data', string | null>>
 type Pending = { song: Song; level: EditLevel; admin: SessionUser; changes: Changes; uploads: UploadField[]; at: number }
@@ -197,6 +203,12 @@ export const createEdits = (deps: EditDeps) => {
             target: data === undefined ? song.songKey : level.name,
             title: line,
             ok: true,
+            detail: {
+                songTitle: song.title,
+                levelLabel: labelOf(song, level),
+                changed: Object.keys(changes),
+                boards: [...(boardChanges?.archived.length ? ['archived'] : []), ...(boardChanges?.reopened.length ? ['reopened'] : [])],
+            },
         })
     }
 
@@ -222,7 +234,14 @@ export const createEdits = (deps: EditDeps) => {
                 if (!(error instanceof UploadError)) throw error
                 const line = `${who(admin)} edit of ${level.name} refused: ${error.message}`
                 deps.log(line)
-                deps.record?.({ actor: admin, kind: 'song.edit', target: level.name, title: line, ok: false })
+                deps.record?.({
+                    actor: admin,
+                    kind: 'song.edit',
+                    target: level.name,
+                    title: line,
+                    ok: false,
+                    detail: { levelLabel: labelOf(song, level), error: error.message },
+                })
                 return 400 as const
             }
             return { key: '', hashes: [], shouldUpdateItem: true }
@@ -259,7 +278,14 @@ export const createEdits = (deps: EditDeps) => {
             if (!(error instanceof UploadError)) throw error
             const line = `${who(admin)} edit of ${p.level.name} refused: ${error.message}`
             deps.log(line)
-            deps.record?.({ actor: admin, kind: 'song.edit', target: p.level.name, title: line, ok: false })
+            deps.record?.({
+                actor: admin,
+                kind: 'song.edit',
+                target: p.level.name,
+                title: line,
+                ok: false,
+                detail: { levelLabel: labelOf(p.song, p.level), error: error.message },
+            })
             return 400 as const
         }
         return { shouldUpdateItem: true }

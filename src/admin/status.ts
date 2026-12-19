@@ -274,6 +274,7 @@ export const createStatus = (deps: StatusDeps) => {
                     kind: 'health.change',
                     title: `Health: ${healthName(before)} → ${healthName(last.state)}`,
                     ...(last.problems.length ? { summary: last.problems.join('\n') } : {}),
+                    detail: { before, after: last.state },
                     ok: last.state === 'ok',
                 })
             return last

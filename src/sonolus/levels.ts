@@ -1,5 +1,6 @@
 // The level screen: its sections, lists (the #MISCELLANEOUS search too), details and actions.
 
+import { levelLabel } from '../catalog/schema.js'
 import { paginate } from '../catalog/search.js'
 import { editForm } from '../admin/edit.js'
 import { setSongHidden } from '../db/levels.js'
@@ -31,6 +32,11 @@ export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsF
     const { RANDOM, NEWEST, OLDEST, searchFor, textOption } = parts.items
     const { sessions, may, bestsFor, isAdminRequest, seesProblems } = auth
     const { admin, record, canHide, edits, editLevel } = adminTools
+    /** A served level as players name it, for the log; its name when it isn't served. */
+    const levelLabelOf = (name: string) => {
+        const entry = catalogState.current().byName.get(name) ?? catalogState.current().staffOnlyByName.get(name)
+        return entry ? levelLabel(entry.song, entry.chart) : name
+    }
     sonolus.level.infoHandler = async ({ session }) => {
         const bests = await bestsFor(session)
         return {
@@ -143,7 +149,7 @@ export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsF
                 kind: archiving ? 'board.archive' : 'board.reopen',
                 target: itemName,
                 title: line,
-                detail: { board, ...(reason ? { reason } : {}) },
+                detail: { board, levelLabel: levelLabelOf(itemName), ...(reason ? { reason } : {}) },
             })
             ratings?.recompute()
             return { key: '', hashes: [], shouldUpdateItem: true }
@@ -162,7 +168,13 @@ export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsF
         catalogState.setHidden(songKey, hide)
         const line = `${user.name}#${user.handle} ${hide ? 'hid' : 'showed'} ${songKey}`
         admin.log?.(line)
-        record({ actor: user, kind: hide ? 'song.hide' : 'song.show', target: songKey, title: line })
+        record({
+            actor: user,
+            kind: hide ? 'song.hide' : 'song.show',
+            target: songKey,
+            title: line,
+            detail: { songTitle: entry.song.title },
+        })
         return { key: '', hashes: [], shouldUpdateItem: true }
     }
     // The files of an Edit: only the admin who submitted it may upload them.

@@ -177,5 +177,10 @@ describe('Archive Board and Reopen Board on a level', () => {
                 ['board.archive', level, 'leaked'],
             ],
         )
+        // The level's name as players see it, kept for the log even if the level goes.
+        assert.ok(
+            rows.every((r) => typeof r.detail.levelLabel === 'string' && / \(\w/.test(r.detail.levelLabel)),
+            JSON.stringify(rows[0]?.detail),
+        )
     })
 })
