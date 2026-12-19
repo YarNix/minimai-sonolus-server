@@ -129,6 +129,8 @@ export class Cleanup {
                 await this.activity!.update(row, {
                     title: this.state.ok ? 'Cleanup finished' : `Cleanup failed: ${this.state.error}`,
                     ...(this.state.summary ? { summary: this.state.summary } : {}),
+                    // The error kept apart from the title, which the log shows only as `Cleanup`.
+                    ...(this.state.ok ? {} : { detail: { trigger, error: this.state.error } }),
                     ok: this.state.ok === true,
                     finished: true,
                 })

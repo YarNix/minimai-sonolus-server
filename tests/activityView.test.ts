@@ -94,7 +94,7 @@ describe('activity tags', () => {
     })
     it('marks a staged catalog that needs review', () => {
         const guard = (failed: boolean) => ({ name: 'boards with records archived', failed, detail: 'none' })
-        assert.deepEqual(tagTitles(row('catalog.stage', { runId: 'r', guards: [guard(false), guard(true)] })), [en('Needs review')])
+        assert.deepEqual(tagTitles(row('catalog.stage', { runId: 'r', guards: [guard(false), guard(true)] })), ['#REVIEWING'])
         assert.deepEqual(tagTitles(row('catalog.stage', { runId: 'r', guards: [guard(false)] })), [en('Built')])
     })
     it("tags a ban's deleted replays and its end, or a permanent one", () => {
@@ -245,7 +245,7 @@ describe('activity descriptions', () => {
                     { summary: '482 new levels' },
                 ),
             ),
-            ['482 new levels', '', en('Checks'), '✗ Many levels on new notes: 10 levels'],
+            ['482 new levels', labelledLocalized({ en: 'Run' }, 'r1'), '', en('Checks'), '✗ Many levels on new notes: 10 levels'],
         ))
     it("shows an applied catalog's diff and run, and an old row's boards as labelled lines", () => {
         assert.deepEqual(lines(row('catalog.apply', { runId: 'r1', levels: {} }, { summary: '1956 songs' })), [
@@ -282,6 +282,24 @@ describe('activity descriptions', () => {
                 literal('#two'),
             ],
         ))
+    it("shows a failed cleanup's error, and an older failed row's stored sentence", () => {
+        assert.deepEqual(lines(row('cleanup', { trigger: 'schedule', error: 'bucket unreachable' }, { ok: false })), [
+            labelledLocalized({ en: 'Started by' }, 'schedule'),
+            labelledText('#TIME', timeFull(AT)),
+            labelledLocalized({ en: 'Error' }, 'bucket unreachable'),
+        ])
+        assert.deepEqual(lines(row('cleanup', { trigger: 'schedule' }, { ok: false, title: 'Cleanup failed: bucket unreachable' })), [
+            labelledLocalized({ en: 'Started by' }, 'schedule'),
+            labelledText('#TIME', timeFull(AT)),
+            'Cleanup failed: bucket unreachable',
+        ])
+    })
+    it('repeats no stored sentence for a failure that is only a state: a health drop, a report with errors', () => {
+        assert.deepEqual(lines(row('health.change', { before: 'ok', after: 'down' }, { ok: false, summary: 'Database: down' })), [
+            'Database: down',
+        ])
+        assert.ok(!lines(row('report.daily', { accepted: 1, responses5xx: 2 }, { ok: false })).includes('the stored sentence'))
+    })
     it('prints values as written, even ones that start with # or hold a colon', () =>
         assert.deepEqual(lines(row('board.reopen', { levelLabel: '#Song: x', board: 1, reason: '#BANNED: test' })), [
             labelled('#LEVEL', '#Song: x'),

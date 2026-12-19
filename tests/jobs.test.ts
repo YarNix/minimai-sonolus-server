@@ -150,6 +150,7 @@ describe('cleanup runs', () => {
         assert.equal(cleanup.status().error, 'database down')
         assert.equal(rows[0]!.actor, 'server')
         assert.equal(rows[0]!.title, 'Cleanup failed: database down')
+        assert.deepEqual(rows[0]!.detail, { trigger: 'start', error: 'database down' }, 'the error kept for the log')
         assert.equal(rows[0]!.ok, false)
     })
     it('waits for maintenance on the shared queue', async () => {

@@ -107,7 +107,7 @@ const numberTags = (r: ActivityRow): string[] => {
             ]
         }
         case 'catalog.stage':
-            return [list(d.guards).some((g) => obj(g).failed === true) ? 'Needs review' : 'Built']
+            return [list(d.guards).some((g) => obj(g).failed === true) ? '#REVIEWING' : 'Built']
         case 'player.ban': {
             const end = banEnd(d.until)
             const until =
@@ -144,7 +144,8 @@ const numberTags = (r: ActivityRow): string[] => {
 /** A row's tags: its numbers, then Running or Failed. */
 export const activityTags = (r: ActivityRow): DatabaseTag[] => [
     ...(r.kind === 'server.start' && str(r.detail.version) ? [{ title: literal(r.detail.version as string) }] : []),
-    ...numberTags(r).map((title) => ({ title: en(title) })),
+    // A Sonolus key (`#REVIEWING`) as it is, for the app to translate; the rest are English phrases.
+    ...numberTags(r).map((title) => ({ title: title.startsWith('#') ? title : en(title) })),
     ...(r.finishedAt === undefined
         ? [{ title: en('Running'), icon: 'clock' as const }]
         : r.ok === false
@@ -309,7 +310,10 @@ const describeKind = (r: ActivityRow): Described => {
         case 'catalog.stage':
             return {
                 blocks: [
-                    r.summary ? r.summary.split('\n').map(literal) : [],
+                    [
+                        ...(r.summary ? r.summary.split('\n').map(literal) : []),
+                        ...(str(d.runId) ? [labelledLocalized({ en: 'Run' }, d.runId as string)] : []),
+                    ],
                     list(d.guards).length
                         ? [en('Checks'), ...list(d.guards).map((g) => guardLine(obj(g) as Parameters<typeof guardLine>[0]))]
                         : [],
@@ -363,10 +367,11 @@ const describeKind = (r: ActivityRow): Described => {
                         ...(str(d.trigger) ? [labelledLocalized({ en: 'Started by' }, d.trigger as string)] : []),
                         ...(r.finishedAt ? [labelledText('#TIME', timeFull(r.finishedAt.getTime()))] : []),
                         ...(d.interrupted === true ? [en('Interrupted by a restart')] : []),
+                        ...(str(d.error) ? [labelledLocalized({ en: 'Error' }, d.error as string)] : []),
                     ],
                     r.summary ? r.summary.split('\n').map(literal) : [],
                 ],
-                uses: ['summary', 'trigger', 'job', 'interrupted'],
+                uses: ['summary', 'trigger', 'job', 'interrupted', 'error'],
             }
         case 'replay.purge':
             return { blocks: [], uses: ['purged'] }
@@ -374,6 +379,9 @@ const describeKind = (r: ActivityRow): Described => {
             return { blocks: [], uses: [] }
     }
 }
+
+/** Kinds whose failure said why only in the stored sentence before their error was kept (a run's log is trimmed). */
+const REASON_IN_TITLE = new Set(['cleanup', 'maintenance', 'song.edit'])
 
 /** The log lines an activity post shows (a run's last ones). */
 const LOG_LINES_SHOWN = 30
@@ -386,7 +394,9 @@ export const activityDescription = (r: ActivityRow) => {
     const { blocks, uses } = describeKind(r)
     const reason = str(r.detail.reason)
     const [first = [], ...rest] = blocks
-    const lead = [...first, ...(reason ? [labelled('#REASON', reason)] : [])]
+    // A failed run or refused edit that kept no error of its own (older rows) says why only in its stored sentence.
+    const why = r.ok === false && r.detail.error === undefined && REASON_IN_TITLE.has(r.kind) ? [literal(r.title)] : []
+    const lead = [...first, ...why, ...(reason ? [labelled('#REASON', reason)] : [])]
     const summary = !uses.includes('summary') && r.summary ? r.summary.split('\n').map(literal) : []
     const shown = new Set([...uses, 'reason', 'log'])
     const unknown = Object.entries(r.detail)

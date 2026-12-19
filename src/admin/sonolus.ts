@@ -242,7 +242,7 @@ export const adminPost = (maintenance: Maintenance, now: number, needsReview = f
         author: { en: 'Server' },
         tags: [
             { title: { en: status.running ? 'Running' : status.ok === false ? 'Failed' : 'Idle' } },
-            ...(needsReview ? [{ title: { en: 'Needs review' }, icon: 'bell' as const }] : []),
+            ...(needsReview ? [{ title: '#REVIEWING', icon: 'bell' as const }] : []),
         ],
         description: describeMaintenance(status).join('\n'),
     }

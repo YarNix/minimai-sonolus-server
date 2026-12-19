@@ -385,7 +385,7 @@ describe('the server post: the catalog update', () => {
 
     it('shows the staged catalog with its diff and guards, tagged for review, with what can be done to it', async () => {
         const post = await details(`posts/${ADMIN_POST}`)
-        assert.ok(post.item.tags.some((t) => /review/i.test(t.title)))
+        assert.ok(post.item.tags.some((t) => t.title === '#REVIEWING'))
         assert.match(post.description, /Staged, waiting for review/)
         assert.match(post.description, /Run: r2/)
         assert.match(post.description, /1 new songs/)
