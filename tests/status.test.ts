@@ -17,6 +17,7 @@ import { DbSessions } from '../src/db/sessions.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
 import { MemoryStore } from '../src/storage/memoryStore.js'
+import { labelled, labelledLocalized, localized, timeRelative } from '../src/sonolus/text.js'
 import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const MB = 1024 * 1024
@@ -45,6 +46,116 @@ const setUp = async (o: Partial<StatusDeps> = {}) => {
     return { db, status: createStatus(deps), heads, advance: (ms: number) => (now += ms) }
 }
 
+describe('the status post', () => {
+    const en = (text: string) => localized({ en: text })
+    const T = Date.UTC(2026, 11, 19, 6, 0)
+    const report = {
+        state: 'warning' as const,
+        checkedAt: T,
+        problems: ['database at 85% of its limit'],
+        server: {
+            version: 'abc1234',
+            uptimeSeconds: 3 * 86400 + 4 * 3600,
+            node: 'v26.1.0',
+            rssBytes: 120 * 1024 ** 2,
+            heapBytes: 60 * 1024 ** 2,
+            catalog: { songs: 1956, levels: 11034, unbuildable: 3, hidden: 2 },
+            maintenance: {
+                running: false,
+                lastRun: new Date(T - 3600_000).toISOString(),
+                lastOk: true,
+                nextRun: new Date(T + 86400_000).toISOString(),
+            },
+            sessions: 12,
+            ffmpeg: true,
+            drive: false,
+        },
+        database: {
+            ok: true,
+            latencyMs: 12,
+            sizeBytes: 425 * 1024 ** 2,
+            limitBytes: 500 * 1024 ** 2,
+            largest: [{ table: 'replays', bytes: 300 * 1024 ** 2 }],
+            rows: { replays: 1200 },
+            lastMigration: '20261218000001_activity',
+        },
+        bucket: {
+            ok: true,
+            writable: true,
+            bytes: 2 * 1024 ** 3,
+            limitBytes: 10 * 1024 ** 3,
+            byKind: [
+                { kind: 'level_data', files: 1, bytes: 2 * 1024 ** 2 },
+                { kind: 'level_bgm', files: 2400, bytes: 1.9 * 1024 ** 3 },
+            ],
+        },
+        disks: [{ label: 'data', freeBytes: 20 * 1024 ** 3, totalBytes: 50 * 1024 ** 3 }],
+    }
+    it('reads like the other admin posts: blocks under headings, times the app shows, problems first', () =>
+        assert.deepEqual(statusLines(report), [
+            en('Warning · checked'),
+            timeRelative(T),
+            en('Problems'),
+            '✗ database at 85% of its limit',
+            '',
+            '#SERVER',
+            labelled('#VERSION', 'abc1234'),
+            labelledLocalized({ en: 'Up' }, '3d 4h'),
+            labelledLocalized({ en: 'Node' }, 'v26.1.0'),
+            labelledLocalized({ en: 'Memory' }, '120.0 MB (heap 60.0 MB)'),
+            labelledLocalized({ en: 'Sessions' }, '12 active'),
+            labelledLocalized({ en: 'ffmpeg' }, 'Found'),
+            labelledLocalized({ en: 'Drive' }, 'Not answering'),
+            '',
+            en('Catalog'),
+            '1,956 songs, 11,034 levels',
+            '3 unbuildable, 2 hidden songs',
+            '',
+            '#MAINTENANCE',
+            en('Idle · last run finished'),
+            timeRelative(T - 3600_000),
+            en('Next run'),
+            timeRelative(T + 86400_000),
+            '',
+            en('Database'),
+            en('OK · 12 ms'),
+            labelledLocalized({ en: 'Size' }, '425.0 MB of 500.0 MB (85%)'),
+            labelledLocalized({ en: 'Largest' }, 'replays 300.0 MB'),
+            labelledLocalized({ en: 'Rows (estimated)' }, 'replays 1,200'),
+            labelledLocalized({ en: 'Last migration' }, '20261218000001_activity'),
+            '',
+            en('Bucket'),
+            en('OK · writable'),
+            labelledLocalized({ en: 'Size' }, '2.0 GB of 10.0 GB (20%)'),
+            'level_data: 1 file, 2.0 MB',
+            'level_bgm: 2,400 files, 1.9 GB',
+            '',
+            en('Disks'),
+            labelledLocalized({ en: 'data' }, '20.0 GB free of 50.0 GB'),
+        ]))
+    it('says what fails in words, without capitals', () => {
+        const failing = statusLines({
+            ...report,
+            state: 'down',
+            problems: [],
+            server: { ...report.server, maintenance: { running: false, lastRun: new Date(T).toISOString(), lastOk: false }, ffmpeg: false },
+            database: { ...report.database, ok: false, error: 'connection refused' },
+            bucket: { ...report.bucket, ok: false, writable: false },
+        })
+        for (const line of [
+            en('Down · checked'),
+            labelledLocalized({ en: 'ffmpeg' }, 'Missing'),
+            en('Failed · last run'),
+            en('No schedule (admin.maintenanceSchedule)'),
+            labelledLocalized({ en: 'Failing' }, 'connection refused'),
+            en('Failing · not writable'),
+        ])
+            assert.ok(failing.includes(line), line)
+        assert.ok(!failing.includes(en('Problems')), 'no Problems heading without problems')
+        assert.ok(!failing.some((line) => /FAIL|NOT /.test(line)))
+    })
+})
+
 describe('server status', () => {
     it('reports the server, the database and the bucket, OK while everything answers within its limits', async () => {
         const { db, status, heads } = await setUp()
@@ -58,9 +169,10 @@ describe('server status', () => {
         assert.deepEqual(r.bucket!.byKind, [{ kind: 'level_data', files: 1, bytes: 2 * MB }])
         assert.deepEqual(heads, ['https://files.example/level/data/k1'])
         assert.equal(r.bucket!.writable, true)
-        const lines = statusLines(r).join('\n')
-        assert.match(lines, /abc1234/)
-        assert.match(lines, /level_data: 1 files, 2\.0 MB/)
+        const lines = statusLines(r)
+        assert.ok(lines.includes(labelled('#VERSION', 'abc1234')))
+        assert.ok(lines.includes('level_data: 1 file, 2.0 MB'))
+        assert.ok(lines.includes(timeRelative(r.checkedAt)))
         await db.close()
     })
     it('warns over 80% of a limit, and is down when the database or the bucket fails', async () => {
@@ -196,7 +308,7 @@ describe('the status post and /healthz', () => {
             description: string
             actions: { type: string }[]
         }
-        assert.deepEqual([seen.item.title, seen.item.tags[0]?.title, seen.actions], ['#STATUS', 'OK', []])
+        assert.deepEqual([seen.item.title, seen.item.tags[0]?.title, seen.actions], ['#STATUS', localized({ en: 'OK' }), []])
         assert.match(seen.description, /#SERVER/)
         const asAdmin = (await (await request(`/sonolus/posts/${STATUS_POST}`, admin)).json()) as { actions: { type: string }[] }
         assert.deepEqual(

@@ -26,3 +26,8 @@ export const labelledLocalized = (label: { en: string } & Record<string, string>
 
 /** A list item (`- text`). */
 export const listItem = (text: string) => `#PREFIX_LIST:${literal(text)}`
+
+/** A moment as the app shows it, relative to now (`in 5 days`, `2 hours ago`); alone on its line or last in a key chain. */
+export const timeRelative = (ms: number) => `##TIME_RELATIVE:${ms}`
+/** A moment as the app shows it, in full. */
+export const timeFull = (ms: number) => `##TIME_FULL:${ms}`

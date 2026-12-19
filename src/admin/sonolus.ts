@@ -4,9 +4,9 @@ import type { DatabaseTag } from '@sonolus/core'
 import type { PostItemModel, ServerFormsModel } from '@sonolus/express'
 
 import type { StaffOnly } from '../catalog/search.js'
-import { guardLine, timeFull, timeRelative } from '../sonolus/activityView.js'
+import { guardLine } from '../sonolus/activityView.js'
 import { NOTES_DIFF, UNBUILDABLE } from '../sonolus/localization.js'
-import { labelledLocalized, literal, localized } from '../sonolus/text.js'
+import { labelledLocalized, literal, localized, timeFull, timeRelative } from '../sonolus/text.js'
 import { type CatalogDiff, type Guard, describeCatalogDiff } from './catalogUpdate.js'
 import { editForm } from './edit.js'
 import type { Cleanup, CleanupStatus, Jobs, JobsStatus } from './jobs.js'
@@ -237,11 +237,16 @@ export const adminPost = (maintenance: Maintenance, now: number, needsReview = f
     return {
         name: ADMIN_POST,
         version: 1,
-        title: { en: 'Server maintenance' },
+        title: '#MAINTENANCE',
         time: now,
-        author: { en: 'Server' },
+        author: '#SERVER',
         tags: [
-            { title: { en: status.running ? 'Running' : status.ok === false ? 'Failed' : 'Idle' } },
+            // The state as the log's run tags show it.
+            status.running
+                ? { title: en('Running'), icon: 'clock' as const }
+                : status.ok === false
+                  ? { title: en('Failed'), icon: 'xMark' as const }
+                  : { title: en('Idle') },
             ...(needsReview ? [{ title: '#REVIEWING', icon: 'bell' as const }] : []),
         ],
         description: describeMaintenance(status).join('\n'),

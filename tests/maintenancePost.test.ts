@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { catalogLines, describeCleanup, describeJobs, describeMaintenance, maintenanceLog } from '../src/admin/sonolus.js'
-import { timeFull, timeRelative } from '../src/sonolus/activityView.js'
-import { labelledLocalized, literal, localized } from '../src/sonolus/text.js'
+import { Maintenance } from '../src/admin/maintenance.js'
+import { adminPost, catalogLines, describeCleanup, describeJobs, describeMaintenance, maintenanceLog } from '../src/admin/sonolus.js'
+import { labelledLocalized, literal, localized, timeFull, timeRelative } from '../src/sonolus/text.js'
 
 const en = (text: string) => localized({ en: text })
 const T = (minutes: number) => new Date(Date.UTC(2026, 11, 19, 6, minutes)).toISOString()
 const ms = (minutes: number) => Date.UTC(2026, 11, 19, 6, minutes)
+
+describe('the server post item', () => {
+    it('is titled and authored with keys, like the status post, with the state as an icon tag', () => {
+        const idle = adminPost(new Maintenance(() => []), 0)
+        assert.deepEqual([idle.title, idle.author, idle.tags], ['#MAINTENANCE', '#SERVER', [{ title: en('Idle') }]])
+        assert.deepEqual(adminPost(new Maintenance(() => []), 0, true).tags, [{ title: en('Idle') }, { title: '#REVIEWING', icon: 'bell' }])
+    })
+})
 
 describe('the maintenance block', () => {
     it('reads idle, with the last run and the next', () =>

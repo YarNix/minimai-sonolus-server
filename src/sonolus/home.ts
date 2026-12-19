@@ -22,6 +22,7 @@ import type { Admin } from './parts/admin.js'
 import type { Auth } from './parts/auth.js'
 import type { Database } from '../db/database.js'
 import { createActivitySections } from './activitySections.js'
+import { localized } from './text.js'
 import type { CatalogState } from './parts/catalog.js'
 import type { Items } from './parts/items.js'
 import type { SonolusApp } from './parts/sonolus.js'
@@ -53,7 +54,19 @@ export const installHome = (parts: HomeParts) => {
                 title: '#STATUS',
                 time: r?.checkedAt ?? Date.now(),
                 author: '#SERVER',
-                tags: r ? [{ title: healthName(r.state) }] : [],
+                // The health as a tag, flagged when it isn't OK, like the log's Failed tag.
+                tags: r
+                    ? [
+                          {
+                              title: localized({ en: healthName(r.state) }),
+                              ...(r.state === 'down'
+                                  ? { icon: 'xMark' as const }
+                                  : r.state === 'warning'
+                                    ? { icon: 'warning' as const }
+                                    : {}),
+                          },
+                      ]
+                    : [],
             }
         },
         details: async (user: SessionUser) => ({

@@ -8,12 +8,7 @@ import { healthName, type Health } from '../admin/status.js'
 import type { ActivityRow } from '../db/activity.js'
 import { GRADE_LABELS, achievementText, dxText, rankOf } from '../scoring/display.js'
 import { lineDiff } from './lineDiff.js'
-import { labelled, labelledLocalized, labelledText, literal, localized } from './text.js'
-
-/** A moment as the app shows it, relative to now (`in 5 days`, `2 hours ago`). */
-export const timeRelative = (ms: number) => `##TIME_RELATIVE:${ms}`
-/** A moment as the app shows it, in full. */
-export const timeFull = (ms: number) => `##TIME_FULL:${ms}`
+import { labelled, labelledLocalized, labelledText, literal, localized, timeFull, timeRelative } from './text.js'
 
 /** English for now; every custom text goes through `localized`, so other languages are added by filling in keys. */
 const en = (text: string) => localized({ en: text })

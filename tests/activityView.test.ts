@@ -3,9 +3,9 @@ import { describe, it } from 'node:test'
 
 import { ACTIVITY_GROUPS } from '../src/admin/activity.js'
 import type { ActivityRow } from '../src/db/activity.js'
-import { activityDescription, activityTags, activityTitle, timeFull, timeRelative } from '../src/sonolus/activityView.js'
+import { activityDescription, activityTags, activityTitle } from '../src/sonolus/activityView.js'
 import { lineDiff } from '../src/sonolus/lineDiff.js'
-import { labelled, labelledLocalized, labelledText, literal, localized } from '../src/sonolus/text.js'
+import { labelled, labelledLocalized, labelledText, literal, localized, timeFull, timeRelative } from '../src/sonolus/text.js'
 
 const AT = Date.UTC(2026, 11, 19, 6, 0, 0)
 const row = (kind: string, detail: Record<string, unknown> = {}, extra: Partial<ActivityRow> = {}): ActivityRow => ({

@@ -7,6 +7,7 @@ import { statfs } from 'node:fs/promises'
 import type { Queryable } from '../db/database.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 import type { Activity } from './activity.js'
+import { labelled, labelledLocalized, literal, localized, timeRelative } from '../sonolus/text.js'
 
 export const STATUS_POST = 'status'
 
@@ -298,52 +299,87 @@ const duration = (seconds: number) => {
     return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`
 }
 
-/** The status post's description: one fact a line, in English (admins read it). */
+const en = (text: string) => localized({ en: text })
+const number = (n: number) => n.toLocaleString('en-US')
+const count = (n: number, one: string, many = `${one}s`) => `${number(n)} ${n === 1 ? one : many}`
+const used = (part: number, whole: number) => `${size(part)} of ${size(whole)} (${percent(part, whole)})`
+
+/**
+ * The status post's description, laid out like the other admin posts: the health and its problems, then a block per
+ * part (the server, the catalog, maintenance, the database, the bucket, the disks), times as the app shows them.
+ */
 export const statusLines = (r: StatusReport): string[] => {
     const s = r.server
     const c = s.catalog
     const m = s.maintenance
-    return [
-        '#SERVER',
-        `Version ${s.version}, up ${duration(s.uptimeSeconds)}, Node ${s.node}, memory ${size(s.rssBytes)} (heap ${size(s.heapBytes)})`,
-        `Catalog: ${c.songs} songs, ${c.levels} levels (${c.unbuildable} unbuildable, ${c.hidden} hidden songs)`,
-        ...(m
+    const blocks: string[][] = [
+        [
+            en(`${healthName(r.state)} · checked`),
+            timeRelative(r.checkedAt),
+            ...(r.problems.length ? [en('Problems'), ...r.problems.map((p) => literal(`✗ ${p}`))] : []),
+        ],
+        [
+            '#SERVER',
+            labelled('#VERSION', s.version),
+            labelledLocalized({ en: 'Up' }, duration(s.uptimeSeconds)),
+            labelledLocalized({ en: 'Node' }, s.node),
+            labelledLocalized({ en: 'Memory' }, `${size(s.rssBytes)} (heap ${size(s.heapBytes)})`),
+            ...(s.sessions === undefined ? [] : [labelledLocalized({ en: 'Sessions' }, `${number(s.sessions)} active`)]),
+            ...(s.ffmpeg === undefined ? [] : [labelledLocalized({ en: 'ffmpeg' }, s.ffmpeg ? 'Found' : 'Missing')]),
+            ...(s.drive === undefined ? [] : [labelledLocalized({ en: 'Drive' }, s.drive ? 'Answering' : 'Not answering')]),
+        ],
+        [
+            en('Catalog'),
+            literal(`${count(c.songs, 'song')}, ${count(c.levels, 'level')}`),
+            literal(`${number(c.unbuildable)} unbuildable, ${count(c.hidden, 'hidden song')}`),
+        ],
+        m
             ? [
-                  `Maintenance: ${m.running ? 'running' : m.lastRun ? `last ${m.lastOk ? 'finished' : 'FAILED'} ${m.lastRun}` : 'not run since start'}${m.nextRun ? `, next ${m.nextRun}` : ''}`,
+                  '#MAINTENANCE',
+                  ...(m.running
+                      ? [en('Running')]
+                      : m.lastRun
+                        ? [en(m.lastOk ? 'Idle · last run finished' : 'Failed · last run'), timeRelative(Date.parse(m.lastRun))]
+                        : [en('Not run since the server started')]),
+                  ...(m.nextRun ? [en('Next run'), timeRelative(Date.parse(m.nextRun))] : [en('No schedule (admin.maintenanceSchedule)')]),
               ]
-            : []),
-        ...(s.sessions === undefined ? [] : [`Sessions: ${s.sessions} active`]),
-        ...(s.ffmpeg === undefined ? [] : [`ffmpeg: ${s.ffmpeg ? 'found' : 'NOT FOUND'}`]),
-        ...(s.drive === undefined ? [] : [`Drive: ${s.drive ? 'answering' : 'NOT ANSWERING'}`]),
-        ...(r.database
+            : [],
+        r.database
             ? [
-                  '',
+                  en('Database'),
                   r.database.ok
-                      ? `Database: OK, ${r.database.latencyMs} ms; ${size(r.database.sizeBytes)} of ${size(r.database.limitBytes)} (${percent(r.database.sizeBytes, r.database.limitBytes)})`
-                      : `Database: FAILING (${r.database.error})`,
+                      ? en(`OK · ${number(r.database.latencyMs)} ms`)
+                      : labelledLocalized({ en: 'Failing' }, r.database.error ?? 'no answer'),
+                  labelledLocalized({ en: 'Size' }, used(r.database.sizeBytes, r.database.limitBytes)),
                   ...(r.database.largest.length
-                      ? [`Largest: ${r.database.largest.map((t) => `${t.table} ${size(t.bytes)}`).join(', ')}`]
+                      ? [labelledLocalized({ en: 'Largest' }, r.database.largest.map((t) => `${t.table} ${size(t.bytes)}`).join(', '))]
                       : []),
                   ...(Object.keys(r.database.rows).length
                       ? [
-                            `Rows (estimated): ${Object.entries(r.database.rows)
-                                .map(([t, n]) => `${t} ${n}`)
-                                .join(', ')}`,
+                            labelledLocalized(
+                                { en: 'Rows (estimated)' },
+                                Object.entries(r.database.rows)
+                                    .map(([t, n]) => `${t} ${number(n)}`)
+                                    .join(', '),
+                            ),
                         ]
                       : []),
-                  ...(r.database.lastMigration ? [`Last migration: ${r.database.lastMigration}`] : []),
+                  ...(r.database.lastMigration ? [labelledLocalized({ en: 'Last migration' }, r.database.lastMigration)] : []),
               ]
-            : []),
-        ...(r.bucket
+            : [],
+        r.bucket
             ? [
-                  '',
-                  `Bucket: ${r.bucket.ok ? 'OK' : 'FAILING'}${r.bucket.writable === undefined ? '' : r.bucket.writable ? ', writable' : ', NOT WRITABLE'}; ${size(r.bucket.bytes)} of ${size(r.bucket.limitBytes)} (${percent(r.bucket.bytes, r.bucket.limitBytes)})`,
-                  ...r.bucket.byKind.map((k) => `${k.kind}: ${k.files} files, ${size(k.bytes)}`),
+                  en('Bucket'),
+                  en(
+                      `${r.bucket.ok ? 'OK' : 'Failing'}${r.bucket.writable === undefined ? '' : r.bucket.writable ? ' · writable' : ' · not writable'}`,
+                  ),
+                  labelledLocalized({ en: 'Size' }, used(r.bucket.bytes, r.bucket.limitBytes)),
+                  ...r.bucket.byKind.map((k) => literal(`${k.kind}: ${count(k.files, 'file')}, ${size(k.bytes)}`)),
               ]
-            : []),
-        ...(r.disks.length ? ['', ...r.disks.map((d) => `Disk ${d.label}: ${size(d.freeBytes)} free of ${size(d.totalBytes)}`)] : []),
-        ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
-        '',
-        `Checked ${new Date(r.checkedAt).toISOString()}`,
+            : [],
+        r.disks.length
+            ? [en('Disks'), ...r.disks.map((d) => labelledLocalized({ en: d.label }, `${size(d.freeBytes)} free of ${size(d.totalBytes)}`))]
+            : [],
     ]
+    return blocks.filter((block) => block.length > 0).flatMap((block, i) => (i === 0 ? block : ['', ...block]))
 }
