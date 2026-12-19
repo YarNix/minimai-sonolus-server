@@ -3,7 +3,7 @@
 import { GRADES } from 'sonolus-minimai-engine'
 
 import type { Database, Queryable } from './database.js'
-import { bannedSql } from './players.js'
+import { boardRecord, countBoardRecords } from './leaderboards.js'
 import { dropBestFrom, gradeRank } from './results.js'
 
 export type Moderated = { playerId: string; leaderboardId: number }
@@ -160,30 +160,16 @@ export type RemovedRecord = {
  */
 export const removeRecord = (db: Database, playerId: string, boardId: number): Promise<RemovedRecord | undefined> =>
     db.transaction(async (tx) => {
-        // Its place as the board shows it: among players who aren't banned.
-        const [r] = await tx.query<{
-            level_name: string
-            achievement_units: number
-            dx_score: number
-            max_combo: number
-            grade: string
-            banned: boolean
-            rank: string | number
-            of: string | number
-        }>(
-            `select b.level_name, s.achievement_units, s.dx_score, s.max_combo, s.grade, ${bannedSql('me')} as banned,
-                    1 + (select count(*) from best_scores o join players op on op.id = o.player_id
-                          where o.leaderboard_id = s.leaderboard_id and not ${bannedSql('op')}
-                            and (o.achievement_units > s.achievement_units
-                                 or (o.achievement_units = s.achievement_units and o.dx_score > s.dx_score))) as rank,
-                    (select count(*) from best_scores o join players op on op.id = o.player_id
-                      where o.leaderboard_id = s.leaderboard_id and not ${bannedSql('op')}) as of
-               from best_scores s join leaderboards b on b.id = s.leaderboard_id join players me on me.id = s.player_id
+        const [r] = await tx.query<{ level_name: string; achievement_units: number; dx_score: number; max_combo: number; grade: string }>(
+            `select b.level_name, s.achievement_units, s.dx_score, s.max_combo, s.grade
+               from best_scores s join leaderboards b on b.id = s.leaderboard_id
               where s.player_id = $1 and s.leaderboard_id = $2 and s.replay_id is null
                 for update of s`,
             [playerId, boardId],
         )
         if (!r) return undefined
+        // Its place as the board shows it, by the board's own ranking; none for a banned player, whom it leaves out.
+        const [shown, of] = await Promise.all([boardRecord(tx, boardId, playerId), countBoardRecords(tx, boardId)])
         // Still without a replay: a play that just landed may have given it one, and that goes by deleting the replay.
         const deleted = await tx.query(
             'delete from best_scores where player_id = $1 and leaderboard_id = $2 and replay_id is null returning 1',
@@ -196,6 +182,6 @@ export const removeRecord = (db: Database, playerId: string, boardId: number): P
             dxScore: r.dx_score,
             maxCombo: r.max_combo,
             grade: r.grade,
-            ...(r.banned ? {} : { place: { rank: Number(r.rank), of: Number(r.of) } }),
+            ...(shown ? { place: { rank: shown.rank, of } } : {}),
         }
     })

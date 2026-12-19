@@ -223,6 +223,18 @@ describe('deleted replays and retention', () => {
 })
 
 describe('records without a replay', () => {
+    it('place a removed record as the board ranks it: by achievement, then DX score, a shared score sharing its rank', async () => {
+        const { db, boards, play } = await setUp()
+        await play('p2', 995_000, { dx: 100 })
+        await play(MOD, 990_000, { dx: 200 })
+        await play('p1', 990_000, { dx: 100 })
+        await db.query('update best_scores set replay_id = null')
+        assert.deepEqual((await removeRecord(db, 'p1', boards.a!))?.place, { rank: 3, of: 3 })
+        await play('p1', 990_000, { dx: 200 })
+        await db.query('update best_scores set replay_id = null')
+        assert.deepEqual((await removeRecord(db, 'p1', boards.a!))?.place, { rank: 2, of: 3 }, 'tied with the record above')
+        await db.close()
+    })
     it("place a removed record among the players the board shows: a banned player's record isn't counted, and a banned player has no place", async () => {
         const { db, boards, play } = await setUp()
         await play('p2', 995_000)
