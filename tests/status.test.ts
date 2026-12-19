@@ -190,7 +190,7 @@ describe('the status post and /healthz', () => {
             headers: { ...(session ? { 'sonolus-session': session } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
         })
 
-    it('shows the status post to moderators and admins, with Check now for admins only', async () => {
+    it('shows the status post to moderators and admins from the #STATUS button, with Check now for admins only', async () => {
         const seen = (await (await request(`/sonolus/posts/${STATUS_POST}`, mod)).json()) as {
             item: { title: string; tags: { title: string }[] }
             description: string
@@ -206,8 +206,18 @@ describe('the status post and /healthz', () => {
         assert.equal((await request(`/sonolus/posts/${STATUS_POST}`, player)).status, 404)
         assert.equal((await request(`/sonolus/posts/${STATUS_POST}/submit`, mod, JSON.stringify({ values: 'type=refresh' }))).status, 404)
         assert.equal((await request(`/sonolus/posts/${STATUS_POST}/submit`, admin, JSON.stringify({ values: 'type=refresh' }))).status, 200)
+        // It opens from its own home button, not from the post list.
+        type Button = { title?: string; icon?: string; itemName?: string }
+        const buttons = async (session: string) =>
+            ((await (await request('/sonolus/info', session)).json()) as { buttons: Button[] }).buttons
+        const button = (await buttons(mod)).find((b) => b.itemName === STATUS_POST)
+        assert.deepEqual([button?.title, button?.icon], ['#STATUS', 'heart'])
+        assert.equal(
+            (await buttons(player)).find((b) => b.itemName === STATUS_POST),
+            undefined,
+        )
         const info = (await (await request('/sonolus/posts/info', mod)).json()) as { sections: { items: { name: string }[] }[] }
-        assert.ok(info.sections.some((s) => s.items.some((i) => i.name === STATUS_POST)))
+        assert.ok(!info.sections.some((s) => s.items.some((i) => i.name === STATUS_POST)))
     })
     it('answers /healthz 200 while up, and 503 when down, with the running commit and no other details', async () => {
         const up = await request('/healthz')

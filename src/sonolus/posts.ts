@@ -1,6 +1,7 @@
 // The Posts screen (`sonolus.post`): announcements admins write and every player reads, with a badge of the player's
-// unread ones on the Posts button; and, for admins and moderators, the server's own posts (maintenance, status, the
-// log) and the activity log's rows as posts (`log-<id>`), found with the Activity search.
+// unread ones on the Posts button. For admins and moderators: the server's own posts (maintenance, status), opened by
+// name from their home buttons, and the log page (`infoType` log) of the activity log's rows as posts (`log-<id>`),
+// found with the Activity search.
 import type { Srl } from '@sonolus/core'
 import type { PostItemModel } from '@sonolus/express'
 
@@ -17,7 +18,7 @@ const PER_PAGE = 20
 const NEWEST_SIZE = 5
 const TITLE_LIMIT = 100
 const BODY_LIMIT = 4000
-/** The log post's section: the newest rows a viewer may read. */
+/** The log page's section: the newest rows a viewer may read. */
 const LOG_SECTION_SIZE = 20
 /** The log lines an activity post shows (a maintenance run's last ones). */
 const LOG_LINES_SHOWN = 30
@@ -99,7 +100,7 @@ type FormValue = { type: string; options: Record<string, unknown> }
 
 /** The post group, typed loosely: its forms come from the constructor, whose types this module doesn't need. */
 export type PostGroup = {
-    infoHandler: (ctx: { session?: string }) => unknown
+    infoHandler: (ctx: { session?: string; type?: string }) => unknown
     listHandler: (ctx: { session?: string; search: FormValue; page: number }) => unknown
     detailsHandler: (ctx: { session?: string; itemName: string }) => unknown
     createHandler?: (ctx: { session?: string; value: FormValue }) => unknown
@@ -125,7 +126,7 @@ export type PostsDeps = {
     may: (user: SessionUser | undefined, permission: Permission) => boolean
     /** The posts at startup (`loadPosts`), newest first. */
     posts: Post[]
-    /** The server's posts (maintenance, status), in the Admin section for those they allow. The log post is added here. */
+    /** The server's posts (maintenance, status), opened by name for those they allow. */
     specials?: SpecialPost[]
     banner?: unknown
     /** The image every post shows: posts have none of their own. */
@@ -136,7 +137,8 @@ export type PostsDeps = {
     record?: (e: ActivityEvent) => void
 }
 
-export const LOG_POST = 'log'
+/** The log page's `infoType`: the #LOG button opens the post info with it. */
+export const LOG_PAGE = 'log'
 export const postName = (id: number) => `post-${id}`
 const idOf = (prefix: string, name: string) => {
     const digits = new RegExp(`^${prefix}-([1-9][0-9]{0,15})$`).exec(name)?.[1]
@@ -228,34 +230,30 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
         db ? kindsVisibleTo({ all: deps.may(user, 'activity.all'), moderation: deps.may(user, 'activity.moderation') }) : []
     const readsLog = (user: SessionUser | undefined) => visibleKinds(user)?.length !== 0
 
-    const logPost: SpecialPost = {
-        name: LOG_POST,
-        allowed: readsLog,
-        item: () => ({ name: LOG_POST, version: 1, title: '#LOG', time: Date.now(), author: '#SERVER', tags: [] }),
-        details: async (user) => {
-            const kinds = visibleKinds(user)
-            const rows = await listActivity(db!, { ...(kinds ? { kinds } : {}), limit: LOG_SECTION_SIZE })
-            return {
-                description: localized({
-                    en: 'What admins, moderators and the server did, newest first.',
-                    ja: '管理者・モデレーター・サーバーの操作履歴（新しい順）。',
-                }),
-                sections: [
-                    {
-                        title: '#NEWEST',
-                        itemType: 'post',
-                        items: rows.map(toActivityModel),
-                        search: { value: { type: 'activity', rawOptions: {} } },
-                    },
-                ],
-            }
-        },
-    }
-    const specials = [...(deps.specials ?? []), logPost]
+    const specials = deps.specials ?? []
     const specialFor = (name: string) => specials.find((s) => s.name === name)
 
-    group.infoHandler = async ({ session }) => {
+    /** The log page: the newest rows a viewer may read, linked to the Activity search; nothing for anyone else. */
+    const logPage = async (user: SessionUser | undefined) => {
+        if (!readsLog(user)) return { searches: {}, sections: [] }
+        const kinds = visibleKinds(user)
+        const rows = await listActivity(db!, { ...(kinds ? { kinds } : {}), limit: LOG_SECTION_SIZE })
+        return {
+            searches: { activity: true },
+            sections: [
+                {
+                    title: '#NEWEST',
+                    itemType: 'post' as const,
+                    items: rows.map(toActivityModel),
+                    search: { value: { type: 'activity' as const, rawOptions: {} } },
+                },
+            ],
+        }
+    }
+
+    group.infoHandler = async ({ session, type }) => {
         const user = await userOf(session)
+        if (type === LOG_PAGE) return logPage(user)
         const pinned = posts.filter((p) => p.pinnedAt).sort((a, b) => b.pinnedAt!.getTime() - a.pinnedAt!.getTime())
         const unread = unreadFor(user)
         const newest = posts.filter((p) => !p.pinnedAt).slice(0, NEWEST_SIZE)
@@ -265,15 +263,13 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             itemType: 'post' as const,
             items: items.map(toPost),
         })
-        const admin = user ? specials.filter((s) => s.allowed(user)).map((s) => s.item()) : []
         return {
             ...(db && deps.may(user, 'posts.write') ? { creates: { post: true } } : {}),
-            searches: readsLog(user) ? { activity: true } : {},
+            searches: {},
             sections: [
                 ...(pinned.length ? [section('#PINNED', pinned, 'pin')] : []),
                 ...(unread.length ? [section('#NOTIFICATION', unread, 'bell')] : []),
                 ...(newest.length ? [{ ...section('#NEWEST', newest), search: { value: { type: 'newest', rawOptions: {} } } }] : []),
-                ...(admin.length ? [{ title: { en: 'Admin' }, itemType: 'post' as const, items: admin }] : []),
             ],
             ...(deps.banner ? { banner: deps.banner } : {}),
         }
@@ -425,8 +421,8 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             const unread = unreadFor(user).length
             return { type: 'post' as const, title: '#POST', icon: 'post' as const, ...(unread ? { badgeCount: unread } : {}) }
         },
-        /** The #LOG button, for those who may read the log. */
+        /** The #LOG button, opening the log page, for those who may read the log. */
         logButton: (user: SessionUser | undefined) =>
-            readsLog(user) ? { type: 'post' as const, title: '#LOG', icon: 'book' as const, itemName: LOG_POST } : undefined,
+            readsLog(user) ? { type: 'post' as const, title: '#LOG', icon: 'book' as const, infoType: LOG_PAGE } : undefined,
     }
 }

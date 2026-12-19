@@ -16,6 +16,7 @@ import { DbSessions } from '../src/db/sessions.js'
 import { simaiConverter } from '../src/converter/index.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
+import type { Status } from '../src/admin/status.js'
 import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const setUp = async () => {
@@ -151,6 +152,8 @@ describe('the activity log in the app', () => {
     let player: string
     let sessions: DbSessions
     const sample = { catalog: undefined as unknown as Awaited<ReturnType<typeof ingestSample>>['catalog'] }
+    /** What the catalog admin reports as staged: set by a test to show the #SERVER badge. */
+    let staged: { runId: string; builtAt: string; diff: never; guards: [] } | undefined
 
     before(async () => {
         const ingested = await ingestSample()
@@ -177,10 +180,13 @@ describe('the activity log in the app', () => {
                 maintenance: new Maintenance(() => []),
                 reloadCatalog: async () => 0,
                 log: () => undefined,
+                catalog: { staged: async () => staged, applied: async () => [], discard: async () => void (staged = undefined) },
             },
             hiddenSongs: new Set(),
             posts: [],
             activity,
+            // The status post only needs an item here: no test opens it.
+            status: { current: () => undefined, report: async () => undefined } as unknown as Status,
         })
         const server = app.listen(0)
         base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -203,11 +209,14 @@ describe('the activity log in the app', () => {
     }
     const submit = (path: string, values: string, session: string) => request(`${path}/submit`, session, JSON.stringify({ values }))
     const kinds = async () => (await listActivity(db, { limit: 50 })).map((r) => r.kind)
-    const logButton = async (session?: string) =>
-        (
-            await get<{ buttons: { type: string; title?: string; icon?: string; itemName?: string }[] }>('/sonolus/info', session)
-        ).buttons.find((b) => b.itemName === 'log')
-    const logged = async (session: string) => (await get<{ sections: Section[] }>('/sonolus/posts/log', session)).sections
+    type Button = { type: string; title?: string; icon?: string; itemName?: string; infoType?: string; badgeCount?: number }
+    const buttons = async (session?: string) => (await get<{ buttons: Button[] }>('/sonolus/info', session)).buttons
+    const logButton = async (session?: string) => (await buttons(session)).find((b) => b.infoType === 'log')
+    /** The admin screens' buttons: those that open one post or a page of their own. */
+    const adminButtons = async (session?: string) => (await buttons(session)).filter((b) => b.itemName || b.infoType)
+    type Info = { searches: { type: string }[]; sections: Section[] }
+    const logPage = (session?: string) => get<Info>('/sonolus/posts/info?type=log', session)
+    const logged = async (session: string) => (await logPage(session)).sections
 
     it("writes a row for each admin's and moderator's action, with who did it", async () => {
         const level = sample.catalog.songs[0]!.charts[0]!.name
@@ -220,13 +229,61 @@ describe('the activity log in the app', () => {
         const [, ban] = await listActivity(db, { limit: 50 })
         assert.deepEqual([ban?.actorName, ban?.target, ban?.detail.reason], ['mod', PLAYER_ID, 'cheating'])
     })
-    it('gives moderators and admins the #LOG button, and nobody else', async () => {
+    it('gives moderators and admins the #LOG button, opening the log page, and nobody else', async () => {
         const button = await logButton(mod)
-        assert.deepEqual([button?.title, button?.icon], ['#LOG', 'book'])
+        assert.deepEqual([button?.title, button?.icon, button?.infoType, button?.itemName], ['#LOG', 'book', 'log', undefined])
         assert.ok(await logButton(admin))
         assert.equal(await logButton(player), undefined)
         assert.equal(await logButton(), undefined)
-        assert.equal((await request('/sonolus/posts/log', player)).status, 404)
+    })
+    it('puts #SERVER, #STATUS and #LOG on the home screen, in that order, for an admin', async () => {
+        assert.deepEqual(
+            (await adminButtons(admin)).map((b) => [b.title, b.icon, b.itemName ?? b.infoType]),
+            [
+                ['#SERVER', 'customServer', 'maintenance'],
+                ['#STATUS', 'heart', 'status'],
+                ['#LOG', 'book', 'log'],
+            ],
+        )
+    })
+    it('gives a moderator #STATUS and #LOG, and a player none', async () => {
+        assert.deepEqual(
+            (await adminButtons(mod)).map((b) => b.title),
+            ['#STATUS', '#LOG'],
+        )
+        assert.deepEqual(await adminButtons(player), [])
+        assert.deepEqual(await adminButtons(), [])
+    })
+    it('badges #SERVER while a catalog is staged', async () => {
+        const server = async () => (await adminButtons(admin)).find((b) => b.title === '#SERVER')
+        assert.equal((await server())?.badgeCount, undefined)
+        staged = { runId: 'r1', builtAt: '2026-12-19T00:00:00Z', diff: undefined as never, guards: [] }
+        assert.equal((await server())?.badgeCount, 1)
+        staged = undefined
+        assert.equal((await server())?.badgeCount, undefined)
+    })
+    it('opens the log page with the Activity search, and nothing for a player or a signed-out one', async () => {
+        const page = await logPage(admin)
+        assert.deepEqual(
+            page.searches.map((x) => x.type),
+            ['activity'],
+        )
+        assert.deepEqual(
+            page.sections.map((x) => [x.title, x.searchValues]),
+            [['#NEWEST', 'type=activity']],
+        )
+        for (const session of [player, undefined]) assert.deepEqual(await logPage(session), { searches: [], sections: [] })
+    })
+    it('lists no Admin section and no Activity search on Posts, and the old log post is gone', async () => {
+        for (const session of [admin, mod]) {
+            const posts = await get<Info>('/sonolus/posts/info', session)
+            assert.deepEqual(
+                posts.sections.filter((x) => (x.title as unknown) === 'Admin' || JSON.stringify(x.title).includes('Admin')),
+                [],
+            )
+            assert.ok(!posts.searches.some((x) => x.type === 'activity'))
+        }
+        assert.equal((await request('/sonolus/posts/log', admin)).status, 404)
     })
     it('lists in the log what each may read: moderation for moderators, everything for admins', async () => {
         const titles = (sections: Section[]) => sections[0]!.items.map((i) => i.title)
@@ -260,9 +317,11 @@ describe('the activity log in the app', () => {
         assert.deepEqual(await find('failed=1'), [])
         assert.equal((await find('group=songs', mod)).length, 0, 'moderators: moderation only')
         assert.deepEqual(await find('', player), [])
-        const forms = (await get<{ searches: { type: string }[] }>('/sonolus/posts/info', mod)).searches.map((x) => x.type)
-        assert.deepEqual(forms, ['activity'])
-        assert.deepEqual((await get<{ searches: { type: string }[] }>('/sonolus/posts/info', player)).searches, [])
+        assert.deepEqual(
+            (await logPage(mod)).searches.map((x) => x.type),
+            ['activity'],
+        )
+        assert.deepEqual((await logPage(player)).searches, [])
     })
 })
 

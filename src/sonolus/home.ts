@@ -57,7 +57,7 @@ export const installHome = (parts: HomeParts) => {
     /** Whether a catalog is staged, as the server post last found: its tag. */
     let stagedNow = false
 
-    // Posts: announcements for everyone (with a database), and the server post for admins.
+    // Posts: announcements for everyone (with a database); the server and status posts open from their own buttons.
     const postsScreen = installPosts(sonolus.post as unknown as PostGroup, {
         ...(db ? { db } : {}),
         ...(sessions ? { sessions } : {}),
@@ -135,26 +135,41 @@ export const installHome = (parts: HomeParts) => {
     })
 
     const packTypes = (['skin', 'background', 'effect', 'particle', 'engine'] as const).filter((type) => sonolus[type].items.length > 0)
-    sonolus.serverInfoHandler = async ({ session }) => ({
-        title: sonolus.title,
-        description: sonolus.description,
-        buttons: [
-            ...(sessions ? [{ type: 'authentication' as const }] : []),
-            ...[postsScreen.button(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),
-            { type: 'playlist' },
-            { type: 'level' },
-            { type: 'replay' },
-            ...packTypes.map((type) => ({ type })),
-            ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
-            ...(admin && may(session && sessions ? await sessions.user(session) : undefined, 'catalog')
-                ? [{ type: 'post' as const, title: '#SERVER', icon: 'customServer' as const, itemName: ADMIN_POST }]
-                : []),
-            ...[postsScreen.logButton(session && sessions ? await sessions.user(session) : undefined)].filter((b) => b !== undefined),
-            { type: 'configuration' },
-        ],
-        configuration: { options: sonolus.configuration.options },
-        banner: sonolus.banner,
-    })
+    /** The #SERVER button, badged while a catalog waits for review (the app refreshes badges when home reloads). */
+    const serverButton = async () => {
+        const staged = admin?.catalog ? (await admin.catalog.staged()) !== undefined : false
+        return {
+            type: 'post' as const,
+            title: '#SERVER',
+            icon: 'customServer' as const,
+            itemName: ADMIN_POST,
+            ...(staged ? { badgeCount: 1 } : {}),
+        }
+    }
+    sonolus.serverInfoHandler = async ({ session }) => {
+        const user = session && sessions ? await sessions.user(session) : undefined
+        return {
+            title: sonolus.title,
+            description: sonolus.description,
+            buttons: [
+                ...(sessions ? [{ type: 'authentication' as const }] : []),
+                ...[postsScreen.button(user)].filter((b) => b !== undefined),
+                { type: 'playlist' },
+                { type: 'level' },
+                { type: 'replay' },
+                ...packTypes.map((type) => ({ type })),
+                ...(deps.results ? [{ type: 'user' as const, title: '#USER', icon: 'player' as const }] : []),
+                ...(admin && may(user, 'catalog') ? [await serverButton()] : []),
+                ...(deps.status && may(user, 'status.read')
+                    ? [{ type: 'post' as const, title: '#STATUS', icon: 'heart' as const, itemName: STATUS_POST }]
+                    : []),
+                ...[postsScreen.logButton(user)].filter((b) => b !== undefined),
+                { type: 'configuration' },
+            ],
+            configuration: { options: sonolus.configuration.options },
+            banner: sonolus.banner,
+        }
+    }
 
     // Sign-in; a banned player is refused, told why and until when.
     if (sessions)

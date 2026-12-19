@@ -182,7 +182,7 @@ describe('posts in the app', () => {
         const engine = (await get<{ items: Item[] }>('/sonolus/engines/list')).items[0]!
         assert.ok(engine.thumbnail)
         assert.deepEqual(welcome.item.thumbnail, engine.thumbnail)
-        const announced = (await info(admin)).sections.filter((s) => s.title !== 'Admin').flatMap((s) => s.items)
+        const announced = (await info(admin)).sections.flatMap((s) => s.items)
         assert.ok(announced.length > 0)
         assert.deepEqual(
             announced.filter((i) => !i.thumbnail).map((i) => i.title),
@@ -273,12 +273,12 @@ describe('posts in the app', () => {
         }
         assert.equal((await create({ title: 'nope' }, '')).status, 401)
     })
-    it('keeps the server post for admins: its own button, and the Admin section', async () => {
+    it('keeps the server post for admins behind its own button, and out of the post list', async () => {
         const server = (await get<{ buttons: Button[] }>('/sonolus/info', admin)).buttons.find((b) => b.itemName === ADMIN_POST)
         assert.deepEqual([server?.title, server?.icon], ['#SERVER', 'customServer'])
         assert.equal((await open(ADMIN_POST, admin)).item.name, ADMIN_POST)
-        assert.ok((await info(admin)).sections.some((s) => s.items.some((i) => i.name === ADMIN_POST)))
-        assert.ok(!(await info(reader)).sections.some((s) => s.items.some((i) => i.name === ADMIN_POST)))
+        for (const session of [admin, reader])
+            assert.ok(!(await info(session)).sections.some((s) => s.items.some((i) => i.name === ADMIN_POST)))
         assert.equal((await request(`/sonolus/posts/${ADMIN_POST}`, reader)).status, 404)
     })
 })
