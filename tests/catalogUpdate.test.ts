@@ -51,6 +51,13 @@ const setUp = async () => {
     return { config, db, build, target }
 }
 
+/** The catalog without one level. */
+const without = (catalog: Catalog, name: string): Catalog => {
+    const next = structuredClone(catalog)
+    for (const song of next.songs) song.charts = song.charts.filter((c) => c.name !== name)
+    return next
+}
+
 /** A built chart with notes, to play and change. */
 const playable = (catalog: Catalog) => catalog.songs.flatMap((s) => s.charts).find((c) => c.notesHash && !c.unbuildable)!
 
@@ -105,6 +112,11 @@ describe('the catalog update', () => {
         await applyCatalog(target, { runId: 'r1', catalog: withoutEasy, notesCheck: built.notesCheck })
         const diff = await diffCatalog(withoutEasy, built.catalog, db)
         assert.equal(diff.newLevels, easy.length)
+        assert.deepEqual(
+            diff.addedLevels,
+            easy.map((c) => c.name),
+        )
+        assert.deepEqual(diff.removedLevels, [])
         assert.deepEqual(diff.notesChanged, [])
         assert.deepEqual(diff.newSongs, [])
         const checks = { before: { ...built.notesCheck, noOfficial: built.notesCheck.noOfficial - easy.length }, after: built.notesCheck }
@@ -254,6 +266,27 @@ describe('catalog update runs', () => {
         assert.equal(await readStaged(r.target.dir), undefined, 'a newer catalog applied: the staged one goes')
         await r.db.close()
     })
+    it('records the levels a run changed in its log row, a staged catalog saved before the lists too', async () => {
+        const r = await runner()
+        await r.run({ kind: 'update', apply: 'always' })
+        const [first] = await listActivity(r.db, { kinds: ['catalog.apply'], limit: 1 })
+        const levels = first!.detail.levels as Record<string, { name: string }[]>
+        assert.equal(levels.added!.length, r.served()!.songs.flatMap((s) => s.charts).length, 'the first catalog adds every level')
+        assert.equal('archived' in first!.detail, false)
+        // A staged catalog saved before the diff named its levels: applying it works them out.
+        r.setServed(without(r.served()!, r.served()!.songs[0]!.charts[0]!.name))
+        await r.run({ kind: 'build' })
+        const staged = (await readStaged(r.target.dir))!
+        const { addedLevels: _a, removedLevels: _r, ...oldDiff } = staged.diff
+        await writeStaged(r.target.dir, { ...staged, diff: oldDiff as typeof staged.diff })
+        assert.equal((await r.run({ kind: 'applyStaged' })).ok, true)
+        const [second] = await listActivity(r.db, { kinds: ['catalog.apply'], limit: 1 })
+        assert.deepEqual(
+            (second!.detail.levels as Record<string, { name: string }[]>).added!.map((l) => l.name),
+            [staged.catalog.songs[0]!.charts[0]!.name],
+        )
+        await r.db.close()
+    })
     it('rolls back to an applied catalog, and re-ingests one song into the catalog served', async () => {
         const r = await runner()
         await r.run({ kind: 'update', apply: 'always' })
@@ -309,6 +342,8 @@ describe('the server post: the catalog update', () => {
                                       removedSongs: [],
                                       notesChanged: [],
                                       newLevels: 3,
+                                      addedLevels: [],
+                                      removedLevels: [],
                                       dataChanged: 0,
                                       newlyUnbuildable: [],
                                       fixed: [],

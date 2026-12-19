@@ -131,6 +131,8 @@ describe('the catalog blocks', () => {
         removedSongs: [],
         notesChanged: [],
         newLevels: 3,
+        addedLevels: [],
+        removedLevels: [],
         dataChanged: 0,
         newlyUnbuildable: [],
         fixed: [],

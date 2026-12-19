@@ -17,6 +17,7 @@ import type { NotesCheck } from '../ingest/ingest.js'
 import { type IngestOptions, runIngest } from '../ingest/run.js'
 import type { ObjectStore } from '../storage/objectStore.js'
 import type { Activity, Actor } from './activity.js'
+import { levelChangesOf, levelNamesDiff } from './levelChanges.js'
 import type { MaintenanceJob, MaintenanceStep } from './maintenance.js'
 
 /** Applied catalogs kept for rolling back. */
@@ -40,6 +41,9 @@ export type CatalogDiff = {
     /** Levels known before on other notes or rules: their open board would be archived, with its records. */
     notesChanged: { level: string; board?: number; records: number }[]
     newLevels: number
+    /** The names of the levels added and removed. A staged diff saved before these were kept has neither. */
+    addedLevels: string[]
+    removedLevels: string[]
     /** Levels whose data changes with the same notes. */
     dataChanged: number
     newlyUnbuildable: string[]
@@ -56,6 +60,7 @@ export const diffCatalog = async (previous: Catalog | undefined, next: Catalog, 
     const before = new Map((previous?.songs ?? []).map((s) => [s.songKey, s]))
     const after = new Map(next.songs.map((s) => [s.songKey, s]))
     const oldCharts = chartsOf(previous)
+    const names = levelNamesDiff(previous, next)
     const changed: string[] = []
     let newLevels = 0
     let dataChanged = 0
@@ -98,6 +103,8 @@ export const diffCatalog = async (previous: Catalog | undefined, next: Catalog, 
             return { level, ...(b ? { board: Number(b.id) } : {}), records: b ? Number(b.records) : 0 }
         }),
         newLevels,
+        addedLevels: names.added,
+        removedLevels: names.removed,
         dataChanged,
         newlyUnbuildable,
         fixed,
@@ -271,10 +278,16 @@ export const catalogSteps =
         ) => deps.activity?.write({ actor, kind, title, ...more })
         const boardChangesLine = (s: { archived: string[]; reopened: string[] }) =>
             `boards: ${s.archived.length} archived, ${s.reopened.length} reopened`
-        const apply = async (c: { runId: string; catalog: Catalog; levelData?: ResourceRow[]; notesCheck?: NotesCheck }) => {
+        /** Applies a catalog over the one served; returns its board changes and the levels it changed, for the log. */
+        const apply = async (
+            c: { runId: string; catalog: Catalog; levelData?: ResourceRow[]; notesCheck?: NotesCheck },
+            diff: Pick<CatalogDiff, 'newlyUnbuildable' | 'fixed'>,
+        ) => {
+            const before = deps.served()
             const boardChanges = await applyCatalog(target, c)
             deps.reload(c.catalog)
-            return boardChanges
+            const names = { ...levelNamesDiff(before, c.catalog), newlyUnbuildable: diff.newlyUnbuildable, fixed: diff.fixed }
+            return { ...boardChanges, levels: levelChangesOf(before, c.catalog, names, boardChanges) }
         }
         const songData: MaintenanceStep[] = deps.songData ? [{ name: 'song data', run: deps.songData }] : []
 
@@ -324,11 +337,11 @@ export const catalogSteps =
                             })
                             return `staged for review: ${why}`
                         }
-                        const boardChanges = await apply(s)
+                        const boardChanges = await apply(s, s.diff)
                         await discardStaged(dir)
                         await note('catalog.apply', `Catalog applied: ${s.catalog.songs.length} songs, ${boardChangesLine(boardChanges)}`, {
                             summary: describeCatalogDiff(s.diff).join('\n'),
-                            detail: { runId: s.runId, ...boardChanges },
+                            detail: { runId: s.runId, levels: boardChanges.levels },
                         })
                         return `applied: ${boardChangesLine(boardChanges)}`
                     },
@@ -342,14 +355,14 @@ export const catalogSteps =
                     run: async () => {
                         const s = await readStaged(dir)
                         if (!s) throw new Error('nothing is staged')
-                        const boardChanges = await apply(s)
+                        const boardChanges = await apply(s, s.diff)
                         await discardStaged(dir)
                         await note(
                             'catalog.apply',
                             `Staged catalog applied: ${s.catalog.songs.length} songs, ${boardChangesLine(boardChanges)}`,
                             {
                                 summary: describeCatalogDiff(s.diff).join('\n'),
-                                detail: { runId: s.runId, ...boardChanges },
+                                detail: { runId: s.runId, levels: boardChanges.levels },
                             },
                         )
                         return `applied ${s.runId}: ${boardChangesLine(boardChanges)}`
@@ -364,10 +377,10 @@ export const catalogSteps =
                         const a = await readApplied(dir, job.runId)
                         if (!a) throw new Error(`no applied catalog ${job.runId}`)
                         const diff = await diffCatalog(deps.served(), a.catalog, deps.db)
-                        const boardChanges = await apply(a)
+                        const boardChanges = await apply(a, diff)
                         await note('catalog.rollback', `Catalog rolled back to ${a.runId}: ${boardChangesLine(boardChanges)}`, {
                             summary: describeCatalogDiff(diff).join('\n'),
-                            detail: { runId: a.runId, ...boardChanges },
+                            detail: { runId: a.runId, levels: boardChanges.levels },
                         })
                         return `rolled back to ${a.runId}: ${boardChangesLine(boardChanges)}`
                     },
@@ -390,11 +403,11 @@ export const catalogSteps =
                     const errors = validateCatalog(next)
                     if (errors.length) throw new Error(`the catalog with it is invalid: ${errors.slice(0, 3).join('; ')}`)
                     const diff = await diffCatalog(current, next, deps.db)
-                    const boardChanges = await apply({ runId: newRunId(), catalog: next, levelData: built.levelData })
+                    const boardChanges = await apply({ runId: newRunId(), catalog: next, levelData: built.levelData }, diff)
                     await note('song.reingest', `${song.title} re-ingested: ${boardChangesLine(boardChanges)}`, {
                         target: song.songKey,
                         summary: describeCatalogDiff(diff).join('\n'),
-                        detail: { folderId: job.folderId, ...boardChanges },
+                        detail: { folderId: job.folderId, levels: boardChanges.levels },
                     })
                     return `${song.songKey}: ${boardChangesLine(boardChanges)}`
                 },
