@@ -17,6 +17,7 @@ import { simaiConverter } from '../src/converter/index.js'
 import { createBuilders } from '../src/files/builders.js'
 import { createApp } from '../src/sonolus/server.js'
 import type { Status } from '../src/admin/status.js'
+import { localized } from '../src/sonolus/text.js'
 import { copyPack, ingestSample, migratedDatabase } from './support.js'
 
 const setUp = async () => {
@@ -196,7 +197,7 @@ describe('the activity log in the app', () => {
 
     type User = { name: string; title: string; handle?: string; tags: unknown[]; source?: string }
     type Item = { name: string; title: string; author: string; authorUser?: User; tags: { title: string }[] }
-    type Section = { title: string; items: Item[]; searchValues?: string }
+    type Section = { title: string; itemType?: string; items: Item[]; searchValues?: string }
     const request = (path: string, session?: string, body?: string) =>
         fetch(`${base()}${path}`, {
             ...(body ? { method: 'POST', body } : {}),
@@ -340,6 +341,89 @@ describe('the activity log in the app', () => {
         assert.equal(hide?.detail.songTitle, sample.catalog.songs[0]!.title)
         const [ban] = await listActivity(db, { kinds: ['player.ban'], limit: 1 })
         assert.equal(ban?.detail.playerName, 'player#player')
+    })
+
+    /** A log row's sections, as an admin (or `session`) opens it. */
+    const sectionsOf = async (id: number, session = admin) =>
+        (await get<{ sections: Section[] }>(`/sonolus/posts/log-${id}`, session)).sections
+    const shape = (sections: Section[]) => sections.map((x) => [x.title, x.itemType, x.items.map((i) => i.name)])
+    const row = (kind: string, target: string | undefined, detail: Record<string, unknown> = {}) =>
+        insertActivity(db, { actorKind: 'admin', actorId: ADMIN_ID, kind, ...(target ? { target } : {}), title: kind, detail })
+    const en = (text: string) => localized({ en: text })
+
+    it('opens the post a post entry changed, and nothing once the post is gone', async () => {
+        const created = await request('/sonolus/posts/create', admin, JSON.stringify({ values: 'type=post&title=Linked' }))
+        const name = ((await created.json()) as { shouldNavigateToItem: string }).shouldNavigateToItem
+        const [create] = await listActivity(db, { kinds: ['post.create'], limit: 1 })
+        assert.deepEqual(shape(await sectionsOf(create!.id)), [['#POST', 'post', [name]]])
+        assert.equal((await submit(`/sonolus/posts/${name}`, 'type=delete', admin)).status, 200)
+        assert.deepEqual(await sectionsOf(create!.id), [])
+        const [deleted] = await listActivity(db, { kinds: ['post.delete'], limit: 1 })
+        assert.deepEqual(await sectionsOf(deleted!.id), [])
+    })
+    it("opens a song entry's song, a hidden one tagged for staff", async () => {
+        const song = sample.catalog.songs[0]!
+        const [hide] = await listActivity(db, { kinds: ['song.hide'], limit: 1 })
+        const sections = await sectionsOf(hide!.id)
+        assert.deepEqual(shape(sections), [[en('Song'), 'playlist', [song.songKey]]])
+        assert.ok(sections[0]!.items[0]!.tags.length > 0)
+    })
+    it("opens a board entry's level, and a refused edit's level", async () => {
+        const level = sample.catalog.songs[1]!.charts[0]!.name
+        assert.deepEqual(shape(await sectionsOf(await row('board.archive', level, { board: 1 }))), [['#LEVEL', 'level', [level]]])
+        assert.deepEqual(shape(await sectionsOf(await row('level.data', level))), [['#LEVEL', 'level', [level]]])
+    })
+    it("opens a ban's player, for a moderator too", async () => {
+        const [ban] = await listActivity(db, { kinds: ['player.ban'], limit: 1 })
+        assert.deepEqual(shape(await sectionsOf(ban!.id, mod)), [['#PLAYER', 'user', [PLAYER_ID]]])
+    })
+    it("opens a removed record's player and level, and an old row's player only", async () => {
+        const level = sample.catalog.songs[1]!.charts[0]!.name
+        assert.deepEqual(shape(await sectionsOf(await row('record.remove', PLAYER_ID, { board: 1, level }))), [
+            ['#PLAYER', 'user', [PLAYER_ID]],
+            ['#LEVEL', 'level', [level]],
+        ])
+        assert.deepEqual(shape(await sectionsOf(await row('record.remove', PLAYER_ID, { board: 1 }))), [['#PLAYER', 'user', [PLAYER_ID]]])
+    })
+    it('leaves out a section whose thing is gone: a replay that no longer exists, a level no longer served', async () => {
+        assert.deepEqual(shape(await sectionsOf(await row('replay.delete', '999999', { player: PLAYER_ID }), mod)), [
+            ['#PLAYER', 'user', [PLAYER_ID]],
+        ])
+        assert.deepEqual(await sectionsOf(await row('board.reopen', 'not-a-level', { board: 2 })), [])
+    })
+    it("shows a catalog run's levels in sections, five each, in order, linked to the whole list", async () => {
+        const served = sample.catalog.songs.flatMap((song) => song.charts.map((chart) => ({ song, chart })))
+        const ref = ({ song, chart }: (typeof served)[number]) => ({
+            name: chart.name,
+            title: song.title,
+            artist: song.artist,
+            difficulty: 'Master',
+            level: chart.level,
+        })
+        const gone = (n: number) => ({ name: `gone-${n}`, title: `Gone ${n}`, artist: 'A', difficulty: 'Expert', level: '9' })
+        const id = await row('catalog.apply', undefined, {
+            runId: 'r',
+            levels: { added: [...served.slice(0, 5).map(ref), gone(1), gone(2)], removed: [gone(3)], archived: [ref(served[0]!)] },
+        })
+        const sections = await sectionsOf(id)
+        assert.deepEqual(
+            sections.map((x) => [x.title, x.itemType, x.items.length]),
+            [
+                [en('New levels'), 'level', 5],
+                [en('Removed levels'), 'level', 1],
+                [en('Archived boards'), 'level', 1],
+            ],
+        )
+        assert.deepEqual(
+            sections.map((x) => new URLSearchParams(x.searchValues).get('list')),
+            ['added', 'removed', 'archived'],
+        )
+        assert.ok(sections.every((x) => new URLSearchParams(x.searchValues).get('type') === 'catalogRun'))
+        assert.ok(sections.every((x) => new URLSearchParams(x.searchValues).get('log') === String(id)))
+        const removed = sections[1]!.items[0]!
+        assert.deepEqual([removed.name, removed.title], ['gone-3', 'Gone 3'])
+        assert.ok(removed.tags.some((t) => t.title === en('Removed')))
+        assert.deepEqual(await sectionsOf(await row('catalog.apply', undefined, { runId: 'old', archived: ['x'], reopened: [] })), [])
     })
 })
 

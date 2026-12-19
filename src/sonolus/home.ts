@@ -21,6 +21,9 @@ import type { AppDeps } from './appDeps.js'
 import type { Admin } from './parts/admin.js'
 import type { Auth } from './parts/auth.js'
 import type { Database } from '../db/database.js'
+import { createActivitySections } from './activitySections.js'
+import type { CatalogState } from './parts/catalog.js'
+import type { Items } from './parts/items.js'
 import type { SonolusApp } from './parts/sonolus.js'
 
 /** What this screen uses. */
@@ -28,6 +31,8 @@ export type HomeParts = {
     sonolus: SonolusApp
     auth: Auth
     adminTools: Admin
+    catalogState: CatalogState
+    items: Items
     db?: Database
     deps: Pick<AppDeps, 'posts' | 'results' | 'status'>
 }
@@ -75,6 +80,7 @@ export const installHome = (parts: HomeParts) => {
         banner: sonolus.banner,
         thumbnail: serverThumbnail(sonolus),
         record,
+        sectionsFor: createActivitySections({ catalogState: parts.catalogState, items: parts.items, ...(db ? { db } : {}), may }),
         ...(admin
             ? {
                   log: admin.log,

@@ -914,6 +914,21 @@ describe('the Players screen and profiles', () => {
                 )
             assert.deepEqual(await byAuthor('player'), [mine])
             assert.deepEqual(await byAuthor('other'), [])
+            // Its log entry opens the deleted replay and its player, for a moderator; and keeps who and which level.
+            const [entry] = await listActivity(s.db, { kinds: ['replay.delete'], limit: 1 })
+            const song = catalog.songs.find((x) => x.charts.includes(target))!
+            assert.deepEqual([entry!.detail.playerName, entry!.detail.levelLabel], ['player#player', levelLabel(song, target)])
+            const log = await get<{ sections: { title: string; itemType: string; items: { name: string }[] }[] }>(
+                `/sonolus/posts/log-${entry!.id}`,
+                mod,
+            )
+            assert.deepEqual(
+                log.sections.map((x) => [x.title, x.itemType, x.items.map((i) => i.name)]),
+                [
+                    ['#REPLAY', 'replay', [mine]],
+                    ['#PLAYER', 'user', [PLAYER]],
+                ],
+            )
             const form = (await get<{ searches: Form[] }>('/sonolus/replays/info', mod)).searches.find((x) => x.type === 'deleted')!
             assert.deepEqual(
                 form.options.map((o) => o.query),

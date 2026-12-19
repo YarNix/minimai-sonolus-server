@@ -85,6 +85,19 @@ const unique = <T>(values: (T | undefined)[]) => [...new Set(values.filter((v): 
  * The search form, with the categories, versions, levels and utage kinds the catalog has. An empty
  * multi selection means any; ranges at their ends do not filter (so charts with no level or BPM show).
  */
+/**
+ * One list of levels a catalog run changed (`list`, from its activity row `log`): what a log post's section links to.
+ * Never offered. The post group has it too, because a section's link is written with its own group's forms.
+ */
+export const CATALOG_RUN_SEARCH = {
+    title: '#LOG',
+    requireConfirmation: false,
+    options: {
+        log: { name: '#LOG', required: false, type: 'text', def: '', placeholder: '#LOG', limit: 20, shortcuts: [] as string[] },
+        list: { name: '#LIST', required: false, type: 'text', def: '', placeholder: '#LIST', limit: 20, shortcuts: [] as string[] },
+    },
+} as const
+
 export const createSearches = (catalog: Catalog) => {
     const entries = toEntries(catalog.songs)
     const songs = unique(entries.map((e) => e.song))
@@ -185,6 +198,7 @@ export const createSearches = (catalog: Catalog) => {
                 ]),
             },
         },
+        catalogRun: CATALOG_RUN_SEARCH,
         /** Playlists, for admins and moderators: hidden songs and songs with a level that doesn't build. */
         hidden: {
             title: { en: 'Hidden', ja: '非表示' },

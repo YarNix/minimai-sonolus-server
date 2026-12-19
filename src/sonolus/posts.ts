@@ -12,6 +12,7 @@ import { type ActivityRow, activityById, countActivity, listActivity } from '../
 import type { Database } from '../db/database.js'
 import { type Post, createPost, deletePost, editPost, loadPosts, markRead, setPinned, unreadPosts } from '../db/posts.js'
 import { activityDescription, activityTags, activityTitle } from './activityView.js'
+import { CATALOG_RUN_SEARCH } from './forms.js'
 import { localized } from './text.js'
 import { authorUserOf } from './userItem.js'
 
@@ -52,6 +53,7 @@ const GROUP_TITLES: Record<ActivityGroup, string> = {
  */
 export const POST_SEARCHES = {
     newest: { title: '#NEWEST', requireConfirmation: false, options: {} },
+    catalogRun: CATALOG_RUN_SEARCH,
     activity: {
         title: '#LOG',
         icon: 'book' as const,
@@ -134,6 +136,8 @@ export type PostsDeps = {
     log?: (line: string) => void
     /** Writes each change to a post to the activity log. */
     record?: (e: ActivityEvent) => void
+    /** What an activity row changed, as sections (its song, level, player, replay, a catalog run's levels). */
+    sectionsFor?: (row: ActivityRow, viewer: SessionUser) => Promise<unknown[]>
 }
 
 /** The log page's `infoType`: the #LOG button opens the post info with it. */
@@ -310,13 +314,22 @@ export const installPosts = (group: PostGroup, deps: PostsDeps) => {
             const visible = visibleKinds(user)
             const row = visible?.length === 0 ? undefined : await activityById(db!, activityId)
             if (!row || (visible && !visible.includes(row.kind))) return 404
+            // A post's entry opens the post while it's there; the others open what the screens resolve for them.
+            const post = row.kind.startsWith('post.') && row.target ? postOf(row.target) : undefined
+            const sections = row.kind.startsWith('post.')
+                ? post
+                    ? [{ title: '#POST', itemType: 'post', items: [toPost(post)] }]
+                    : []
+                : user
+                  ? ((await deps.sectionsFor?.(row, user)) ?? [])
+                  : []
             return {
                 item: toActivityModel(row),
                 description: activityDescription(row),
                 actions: {},
                 hasCommunity: false,
                 leaderboards: [],
-                sections: [],
+                sections,
             }
         }
         const post = postOf(itemName)

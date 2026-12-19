@@ -6,12 +6,14 @@ import { databaseEngineItem } from 'sonolus-minimai-engine'
 import { staffTags } from '../../admin/sonolus.js'
 import type { Playlist } from '../../catalog/playlists.js'
 import type { Chart, Song } from '../../catalog/schema.js'
-import type { Entry, StaffOnly } from '../../catalog/search.js'
+import { type Entry, type StaffOnly, parseRating } from '../../catalog/search.js'
+import type { LevelRef } from '../../admin/levelChanges.js'
 import type { Config } from '../../config.js'
 import type { Publisher } from '../../files/publish.js'
 import type { ResourceIndex } from '../../files/route.js'
 import type { Searches } from '../forms.js'
 import { type Bests, type ItemDeps, toLevelModel, toPlaylistModel } from '../levelItem.js'
+import { literal, localized } from '../text.js'
 import type { CatalogState } from './catalog.js'
 import type { SonolusApp } from './sonolus.js'
 
@@ -25,6 +27,9 @@ export type SectionLink =
 
 /** The pack's skin, effect and particle that levels use, when the pack has them; the background stays the engine's. */
 export const DEFAULT_PACK_ITEM = 'minimai-default'
+/** What a level no longer served has in place of its files. */
+const NO_FILE = { hash: '', url: '' }
+const REMOVED = localized({ en: 'Removed' })
 export const USE_TYPES = ['skin', 'effect', 'particle'] as const
 
 export type ItemsDeps = {
@@ -96,8 +101,12 @@ export const createItems = (deps: ItemsDeps) => {
         value && value.length <= 100 ? { [name]: value } : undefined
     const songsOf = (matched: Entry[]) => [...new Set(matched.map((e) => e.song))]
 
-    /** The search forms a request may see: the #MISCELLANEOUS and Hidden searches are for admins and moderators. */
-    const levelSearchesFor = (sees: boolean) => (sees ? sonolus.level.searches : { ...sonolus.level.searches, problems: false })
+    /**
+     * The search forms a request may see: the #MISCELLANEOUS and Hidden searches are for admins and moderators, and a
+     * catalog run's list is never offered (a log post's section links to it).
+     */
+    const levelSearchesFor = (sees: boolean) =>
+        sees ? { ...sonolus.level.searches, catalogRun: false } : { ...sonolus.level.searches, problems: false, catalogRun: false }
     const playlistSearchesFor = (sees: boolean) => (sees ? sonolus.playlist.searches : { ...sonolus.playlist.searches, hidden: false })
     /** Why a level is listed in the #MISCELLANEOUS search, for those who may see it: its problems, as lines. */
     const problemLines = (chart: Chart) => [
@@ -123,6 +132,44 @@ export const createItems = (deps: ItemsDeps) => {
         const item = playlistModel(playlist, bests)
         return { ...item, tags: [...staffTags(staffOnlyOf(playlist.songs)), ...item.tags] }
     }
+    /** A level by name as staff see it: served, or staff-only with its problems; undefined when the catalog hasn't it. */
+    const levelItemOf = (name: string): LevelItemModel | undefined => {
+        const view = catalogState.current()
+        const served = view.byName.get(name)
+        if (served) return levelModel(served)
+        const staffOnly = view.staffOnlyByName.get(name)
+        return staffOnly
+            ? problemLevelModel(staffOnly, { ...staffOnly.staffOnly, notesDiff: staffOnly.chart.notesDiff !== undefined })
+            : undefined
+    }
+    /** A song (by its key) as staff see it: its playlist, tagged when hidden; undefined when the catalog hasn't it. */
+    const songItemOf = (songKey: string): PlaylistItemModel | undefined => {
+        const view = catalogState.current()
+        const served = view.playlistsByName.get(songKey)
+        if (served) return playlistModel(served)
+        const staffOnly = view.staffOnlyPlaylistsByName.get(songKey)
+        return staffOnly ? staffOnlyPlaylistModel(staffOnly) : undefined
+    }
+    /** A level a catalog run kept: the level itself while the catalog has it, else what the run kept, tagged Removed. */
+    const levelRefModel = (ref: LevelRef): LevelItemModel =>
+        levelItemOf(ref.name) ?? {
+            name: ref.name,
+            version: 1,
+            rating: parseRating(ref.level),
+            title: ref.title,
+            artists: ref.artist,
+            author: 'Unknown',
+            tags: [{ title: REMOVED, icon: 'delete' }, { title: literal(ref.difficulty) }, { title: literal(ref.level) }],
+            engine: itemDeps.engine,
+            useSkin: { useDefault: true },
+            useBackground: { useDefault: true },
+            useEffect: { useDefault: true },
+            useParticle: { useDefault: true },
+            // It has no files any more: the app shows its name and tags, and opening it finds nothing.
+            cover: NO_FILE,
+            bgm: NO_FILE,
+            data: NO_FILE,
+        }
     return {
         itemDeps,
         levelModel,
@@ -142,6 +189,9 @@ export const createItems = (deps: ItemsDeps) => {
         problemLines,
         staffOnlyOf,
         problemLevelModel,
+        levelItemOf,
+        songItemOf,
+        levelRefModel,
         staffOnlyPlaylistModel,
     }
 }

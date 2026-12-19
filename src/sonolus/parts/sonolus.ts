@@ -17,8 +17,8 @@ export const RESULT_SUBMITS = { replay: { title: '#SUBMIT', requireConfirmation:
 
 /** The levels' search forms: all but the playlists' Hidden search. */
 export const levelForms = ({ hidden: _hidden, ...forms }: Searches) => forms
-/** The playlists' search forms: all but the levels' #MISCELLANEOUS search. */
-export const playlistForms = ({ problems: _problems, ...forms }: Searches) => forms
+/** The playlists' search forms: all but the levels' #MISCELLANEOUS search and their catalog run lists. */
+export const playlistForms = ({ problems: _problems, catalogRun: _catalogRun, ...forms }: Searches) => forms
 
 export type SonolusDeps = {
     config: Pick<Config, 'address' | 'packDir'> & Partial<Pick<Config, 'engine'>>
