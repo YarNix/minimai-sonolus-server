@@ -170,6 +170,8 @@ switch_to() {
     say "checking out ${to:0:7}"
     git checkout --quiet --detach "$to" || return 1
     # The web UI's source (vendor/sonolus-server-web): only the web UI needs it, so a failure doesn't stop the deploy.
+    # An existing clone keeps the submodule's old URL in .git/config; sync copies the one in .gitmodules.
+    git submodule sync --quiet >>"$LOG" 2>&1 || say "the web UI's submodule URL didn't sync"
     git submodule update --init --quiet >>"$LOG" 2>&1 || say "the web UI's submodule didn't update: its build waits"
     if ! git diff --quiet "$from" "$to" -- package.json package-lock.json; then
         say "installing"
