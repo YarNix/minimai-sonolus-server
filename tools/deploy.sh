@@ -17,12 +17,17 @@
 # again: maintenance catches up through its missed-run check, cleanup at its next schedule. A rollback runs the old code
 # on the schema the new version migrated, which is why migrations are additive only.
 #
+# A deploy runs the target commit's deploy.sh: when it differs from this one, this one hands over to it (as
+# data/deploy.next.sh) before doing anything, with the same words, so every deploy.sh must keep taking them.
+#
 # Everything is in main(), read whole before it runs: a checkout may replace this file while it runs. A dropped SSH
 # connection doesn't stop it (hangups and broken pipes are ignored); every line also goes to data/deploy.log.
 set -euo pipefail
 
 main() {
     local dir=${DEPLOY_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+    local self
+    self=$(realpath "${BASH_SOURCE[0]}")
     local wait=${DEPLOY_WAIT:-1800} poll=${DEPLOY_POLL:-30} health_wait=${DEPLOY_HEALTH_WAIT:-90}
     cd "$dir"
     trap '' HUP PIPE
@@ -56,8 +61,11 @@ main() {
     mkdir -p data
     LOG=$dir/data/deploy.log
     say "${words[*]}"
-    exec 9>data/deploy.lock
-    flock -n 9 || die "another deploy is running"
+    # A hand-over keeps the lock: fd 9 stays open across exec.
+    if [[ -z ${DEPLOY_REEXEC:-} || ! -e /proc/self/fd/9 ]]; then
+        exec 9>data/deploy.lock
+        flock -n 9 || die "another deploy is running"
+    fi
 
     # The server's own settings (CONFIG, as the server reads it), and its address: loopback unless it listens on one
     # address only.
@@ -73,11 +81,24 @@ main() {
     previous=$(git rev-parse HEAD)
     if [[ $action == deploy ]]; then
         [[ -z $(git status --porcelain --untracked-files=no) ]] || die "the checkout has local changes"
-        say "fetching"
-        git fetch --quiet --tags --force origin
-        sha=$(resolve "$ref") || die "no such tag, commit or branch: $ref"
+        if [[ -n ${DEPLOY_REEXEC:-} ]]; then
+            # Handed over: the commit the deploy before resolved, so a branch that moved since isn't resolved again.
+            [[ $DEPLOY_REEXEC =~ ^[0-9a-f]{40}$ ]] || die "DEPLOY_REEXEC isn't a commit"
+            sha=$DEPLOY_REEXEC
+        else
+            say "fetching"
+            git fetch --quiet --tags --force origin
+            sha=$(resolve "$ref") || die "no such tag, commit or branch: $ref"
+        fi
         git merge-base --is-ancestor "$sha" origin/master || die "$ref is not on master"
         git cat-file -e "$sha:tools/deploy.sh" 2>/dev/null || die "$ref has no tools/deploy.sh: the deploy after it couldn't run"
+        # Hand over to the target's deploy.sh when it differs, before the drain: nothing has changed yet, so a broken one
+        # stops here with the old version still running.
+        if [[ -z ${DEPLOY_REEXEC:-} ]] && ! git show "$sha:tools/deploy.sh" | cmp -s - "$self"; then
+            git show "$sha:tools/deploy.sh" >data/deploy.next.sh || die "couldn't write ${sha:0:7}'s deploy.sh"
+            say "running ${sha:0:7}'s deploy.sh"
+            DEPLOY_REEXEC=$sha DEPLOY_DIR=$dir exec bash data/deploy.next.sh "${words[@]}"
+        fi
     else
         sha=$previous
     fi
