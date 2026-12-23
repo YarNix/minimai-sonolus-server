@@ -13,7 +13,7 @@ Note: This project is not affiliated with the big S, four letters company.
 - **Player rating:** each player's rating from their best 15 levels of the newest versions and best 35 of the others, as the arcade counts it, shown on their profile with the 50 levels behind it, and a ranking by rating.
 - **Moderation:** roles for admins and moderators, bans, deleting and restoring replays, removing records, a search for hidden levels, levels that don't build and levels whose note counts differ from the official ones, and an activity log of what admins, moderators and the server did.
 - **Administration in the app:** announcements, editing and hiding songs, archiving leaderboards, reviewed catalog updates with roll back, and a status page.
-- **Web UI:** Sonolus's own web interface, built and served at `/`.
+- **Web UI:** Sonolus's web interface, built and served at `/`, with a Watch button that plays a level or replay in the browser.
 
 ## Deployment
 
@@ -62,7 +62,11 @@ To make yourself an admin, sign in once, then give your player the role in the d
     git submodule update --init
     npm run web:build
 
-builds Sonolus's web UI (the submodule `vendor/sonolus-server-web`) into `sonolusShare.publicPath`, which the server serves at `/`. Updating the web UI is moving the submodule to a newer commit. Or set `sonolusShare` to redirect browsers to `open.sonolus.com` instead, with nothing to build.
+builds the web UI (the submodule `vendor/sonolus-server-web`) into `sonolusShare.publicPath`, which the server serves at `/`. Updating the web UI is moving the submodule to a newer commit. Or set `sonolusShare` to redirect browsers to `open.sonolus.com` instead, with nothing to build.
+
+The submodule is [a fork](https://github.com/YarNix/sonolus-server-web/tree/watch) of Sonolus's web UI that adds a watch page for levels and replays, in the browser, with the player from [Next RUSH preview](https://github.com/UntitledCharts/sonolus-next-rush-preview).
+
+With a public bucket, the watch page reads music, level data and replays from the bucket's address, so the bucket needs a CORS rule allowing `GET` and `HEAD` from the server's address. Without one, Watch can't load files from the bucket.
 
 ### Try it on the fixtures
 
