@@ -92,6 +92,8 @@ export const createHttp = (parts: HttpParts) => {
         // index.html is looked for on each request; until then the request goes on, to a plain 404.
         const spa = new SonolusSpaShare(deps.share.publicPath).router
         const index = join(deps.share.publicPath, 'index.html')
+        // The web UI's watch pages, which the share doesn't know: the page as for an item's, not a 404.
+        app.get(['/levels/:name/watch', '/replays/:name/watch'], (_req, res, next) => (existsSync(index) ? res.sendFile(index) : next()))
         app.use((req, res, next) => (existsSync(index) ? spa(req, res, next) : next()))
     }
     if (deps.share?.mode === 'redirect') app.use(new SonolusRedirectShare(deps.share.root).router)

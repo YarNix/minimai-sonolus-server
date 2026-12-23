@@ -1,5 +1,5 @@
 // Link previews: an item's page (`/levels/<name>`, `/posts/post-1`...) is the web UI's index.html with the item's Open
-// Graph tags in place of the generic ones. Chat apps' preview bots run no JavaScript, so the server writes them.
+// Graph tags in place of the generic ones. A level's or replay's watch page (`/levels/<name>/watch`) previews as the item. Chat apps' preview bots run no JavaScript, so the server writes them.
 // Answered before SonolusSpaShare, which serves anything that falls through (an unknown or hidden item: generic tags).
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -27,6 +27,8 @@ export const OG_TYPES = [
     'engines',
 ] as const
 export type OgType = (typeof OG_TYPES)[number]
+/** The types the web UI has a watch page for. */
+const WATCH_TYPES = ['levels', 'replays'] as const
 
 /** The tags a page gets. No description keeps the page's own; a null image removes it. */
 export type OpenGraph = { title: string; description?: string; image: string | null; url: string }
@@ -106,16 +108,17 @@ export const openGraphRouter = (deps: OpenGraphDeps) => {
     }
     const absolute = (url: string) => (/^https?:\/\//.test(url) ? url : `${deps.address}${url.startsWith('/') ? '' : '/'}${url}`)
 
-    const handle = async (req: Request<{ type: string; name: string }>, res: Response, next: NextFunction) => {
+    const handle = async (req: Request<{ type: string; name: string }>, res: Response, next: NextFunction, watch = false) => {
         const { type, name } = req.params
         if (!(OG_TYPES as readonly string[]).includes(type)) return next()
+        if (watch && !(WATCH_TYPES as readonly string[]).includes(type)) return next()
         try {
             const html = await index()
             if (!html) return next()
             const preview = await deps.preview(type as OgType, name, await i18n())
             if (!preview) return next()
             const image = preview.image === null ? null : absolute(preview.image ?? '/thumbnail.png')
-            const url = `${deps.address}/${type}/${encodeURIComponent(name)}`
+            const url = `${deps.address}/${type}/${encodeURIComponent(name)}${watch ? '/watch' : ''}`
             res.type('html').send(withOpenGraph(html, { title: preview.title, description: preview.description, image, url }))
         } catch (error) {
             deps.log?.(`link preview ${req.originalUrl}: ${error instanceof Error ? error.message : String(error)}`)
@@ -124,6 +127,7 @@ export const openGraphRouter = (deps: OpenGraphDeps) => {
     }
     const router = Router()
     router.get('/:type/:name', (req, res, next) => void handle(req, res, next).catch(next))
+    router.get('/:type/:name/watch', (req, res, next) => void handle(req, res, next, true).catch(next))
     return router
 }
 

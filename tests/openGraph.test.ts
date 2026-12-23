@@ -164,6 +164,24 @@ describe('openGraphRouter', () => {
         assert.match(lines[0]!, /\/levels\/boom/)
         s.close()
     })
+    it('previews a level’s and a replay’s watch link like the item, at the watch link', async () => {
+        const asked: string[] = []
+        const s = await serve(async (type, name) => (asked.push(`${type}/${name}`), { title: name, image: '/files/cover' }))
+        for (const type of ['levels', 'replays']) {
+            const html = await (await fetch(`${s.base}/${type}/a%20b/watch`)).text()
+            assert.equal(meta(html, 'og:title'), 'a b', type)
+            assert.equal(meta(html, 'og:image'), 'http://localhost/files/cover', type)
+            assert.equal(meta(html, 'og:url'), `http://localhost/${type}/a%20b/watch`, type)
+        }
+        assert.deepEqual(asked, ['levels/a b', 'replays/a b'])
+        s.close()
+    })
+    it('gives other types’ watch paths the generic page', async () => {
+        const s = await serve(async (_type, name) => ({ title: name }))
+        for (const path of ['/skins/x/watch', '/posts/x/watch', '/users/x/watch', '/levels/x/watch/y'])
+            assert.equal((await fetch(`${s.base}${path}`)).status, 299, path)
+        s.close()
+    })
     it('falls through when index.html is empty, and shows a rewritten one without a restart', async () => {
         const s = await serve(async (_type, name) => ({ title: name }))
         const index = join(s.dir, 'index.html')
@@ -235,6 +253,14 @@ describe('link previews in the app', async () => {
         assert.match(meta(html, 'og:image') ?? '', /^https?:\/\//)
         assert.equal(meta(html, 'og:url'), `http://localhost/levels/${encodeURIComponent(shownChart.name)}`)
     })
+    it('previews a level’s watch link like the level', async () => {
+        const level = await page(`/levels/${shownChart.name}`)
+        const watch = await page(`/levels/${shownChart.name}/watch`)
+        assert.equal(watch.status, 200)
+        assert.equal(meta(watch.html, 'og:title'), meta(level.html, 'og:title'))
+        assert.equal(meta(watch.html, 'og:image'), meta(level.html, 'og:image'))
+        assert.equal(meta(watch.html, 'og:url'), `http://localhost/levels/${encodeURIComponent(shownChart.name)}/watch`)
+    })
     it('previews a post', async () => {
         const created = await fetch(`${base}/sonolus/posts/create`, {
             method: 'POST',
@@ -269,5 +295,11 @@ describe('link previews in the app', async () => {
         assert.equal(unknown.status, 200)
         assert.ok(isGeneric(unknown.html))
         assert.ok(isGeneric((await page(`/levels/${hiddenChart.name}`, admin)).html))
+    })
+    it('hides a watch link’s level as its own page does', async () => {
+        const watch = await page(`/levels/${hiddenChart.name}/watch`)
+        assert.equal(watch.status, 200)
+        assert.ok(isGeneric(watch.html))
+        assert.ok(isGeneric((await page('/levels/no-such-level/watch')).html))
     })
 })
