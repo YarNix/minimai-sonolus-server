@@ -66,12 +66,24 @@ describe('Sonolus server over the sample catalog', async () => {
         assertServerInfo(await json('/sonolus/info'))
     })
 
-    it('serves a robots.txt that allows only the front page and no AI training', async () => {
+    it('serves a robots.txt that allows the front page and the posts, engines, resources and players only, and no AI training', async () => {
         const res = await fetch(`${base()}/robots.txt`)
         assert.equal(res.status, 200)
         assert.match(res.headers.get('content-type') ?? '', /^text\/plain/)
-        const lines = (await res.text()).split('\n')
-        assert.deepEqual(lines.slice(0, 4), ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /'])
+        assert.deepEqual((await res.text()).split('\n'), [
+            'User-agent: *',
+            'Content-Signal: search=yes, ai-train=no',
+            'Allow: /$',
+            'Allow: /posts/',
+            'Allow: /engines/',
+            'Allow: /skins/',
+            'Allow: /particles/',
+            'Allow: /effects/',
+            'Allow: /backgrounds/',
+            'Allow: /users/',
+            'Disallow: /',
+            '',
+        ])
     })
 
     it('lists every available chart on one page', async () => {

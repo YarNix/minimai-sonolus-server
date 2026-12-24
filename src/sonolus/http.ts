@@ -15,8 +15,15 @@ import { redirectTo } from '../files/route.js'
 import type { AppDeps } from './appDeps.js'
 import { openGraphRouter, sonolusPreviews } from './openGraph.js'
 
-/** Block anything beside the base /. No AI training */
-export const ROBOTS_TXT = ['User-agent: *', 'Content-Signal: search=yes, ai-train=no', 'Allow: /$', 'Disallow: /', ''].join('\n')
+/** The front page, and posts', engines', resources' and players' pages; nothing else (levels and playlists stay out). No AI training. */
+export const ROBOTS_TXT = [
+    'User-agent: *',
+    'Content-Signal: search=yes, ai-train=no',
+    'Allow: /$',
+    ...['posts', 'engines', 'skins', 'particles', 'effects', 'backgrounds', 'users'].map((type) => `Allow: /${type}/`),
+    'Disallow: /',
+    '',
+].join('\n')
 
 /** What this screen uses. */
 export type HttpParts = {
