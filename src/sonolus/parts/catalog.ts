@@ -1,6 +1,7 @@
 // The catalog being served: the view built from it (with admins' level data and hidden songs), swapped whole by a
 // reload or a rebuild, and the players' ratings, which read the view. The view is only ever read through `current()`.
 import { validateCatalog } from '../../catalog/load.js'
+import { type RandomCursor, readCursor } from '../../catalog/randomCursor.js'
 import { groupPlaylists } from '../../catalog/playlists.js'
 import { createRelations } from '../../catalog/related.js'
 import type { Catalog, Song } from '../../catalog/schema.js'
@@ -130,7 +131,10 @@ export const createCatalogState = (deps: CatalogStateDeps) => {
         return view.relations.releases((version) => !newSet.has(version ?? ''), count)
     }
     /** Songs in the order of their first matching level, so a level sort ranks a song by its best match. */
-    const find = (query: Query) => runQuery(view.entries, query, view.texts, seed())
+    const find = (query: Query, shuffleSeed = seed()) => runQuery(view.entries, query, view.texts, shuffleSeed)
+    /** Whether a list search shuffles: the search form's with Random on. */
+    const shuffles = (search: { type: string; options: unknown }) =>
+        search.type !== 'newest' && search.type !== 'oldest' && toQuery(search).random
 
     return {
         /** The view served now. Always read through here: a kept copy goes stale at the next reload. */
@@ -159,8 +163,14 @@ export const createCatalogState = (deps: CatalogStateDeps) => {
         newest,
         oldest,
         /** The levels a list shows: the Newest or Oldest form's, else the search form's matches. */
-        listed: (search: { type: string; options: unknown }) =>
-            search.type === 'newest' ? newest(Infinity) : search.type === 'oldest' ? oldest(Infinity) : find(toQuery(search)),
+        listed: (search: { type: string; options: unknown }, shuffleSeed?: number) =>
+            search.type === 'newest' ? newest(Infinity) : search.type === 'oldest' ? oldest(Infinity) : find(toQuery(search), shuffleSeed),
+        /**
+         * A random search's place, from the cursor the app sends back, or a new shuffle's first page without one (or
+         * with one not ours); none for a search that doesn't shuffle.
+         */
+        randomAt: (search: { type: string; options: unknown }, cursor: string | undefined): RandomCursor | undefined =>
+            shuffles(search) ? (readCursor(cursor) ?? { seed: seed(), offset: 0 }) : undefined,
         find,
         seed,
         /** Written by admins' edits, which then rebuild the view (setters for these come later). */

@@ -39,7 +39,7 @@ export type AppDeps = {
     commit?: string
     /** The /admin routes for scripts and the deploy (src/admin/http.ts), answered before the web UI's pages. */
     adminRoutes?: Router
-    /** Seeds random order. Defaults to a new seed per request: every request is a fresh shuffle (pages are independent draws). */
+    /** Seeds random order. Defaults to a new seed per request; a random search's later pages take theirs from the cursor. */
     shuffleSeed?: () => number
     /** Sonolus sign-in; also given by `admin`. Without either the server has no sign-in. */
     sessions?: SessionStore

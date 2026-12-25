@@ -1,5 +1,6 @@
 // The playlist screen, and a song's background, which answers once built.
 
+import { randomPage } from '../catalog/randomCursor.js'
 import { paginate } from '../catalog/search.js'
 import { BACKGROUND_PREFIX, toBackgroundModel } from './levelItem.js'
 import type { Auth } from './parts/auth.js'
@@ -17,7 +18,7 @@ export type PlaylistsParts = {
 
 export const installPlaylists = (parts: PlaylistsParts) => {
     const { sonolus, catalogState, auth } = parts
-    const { seed, newest, oldest, listed } = catalogState
+    const { seed, newest, oldest, listed, randomAt } = catalogState
     const {
         itemDeps,
         playlistModel,
@@ -45,13 +46,18 @@ export const installPlaylists = (parts: PlaylistsParts) => {
         }
     }
 
-    sonolus.playlist.listHandler = async ({ search, page, session }) => {
+    sonolus.playlist.listHandler = async ({ search, page, cursor, session }) => {
         const sees = await seesProblems(session)
         const bests = await bestsFor(session)
         const forms = playlistSearchesFor(sees)
         if (search.type === 'hidden') {
             const { pageCount, items } = paginate(sees ? catalogState.current().staffOnlyPlaylists : [], page)
             return { searches: forms, pageCount, items: items.map((playlist) => staffOnlyPlaylistModel(playlist, bests)) }
+        }
+        const at = randomAt(search, cursor)
+        if (at) {
+            const { items, ...pages } = randomPage(playlistsOf(songsOf(listed(search, at.seed))), at)
+            return { searches: forms, ...pages, items: items.map((playlist) => playlistModel(playlist, bests)) }
         }
         const { pageCount, items } = paginate(playlistsOf(songsOf(listed(search))), page)
         return { searches: forms, pageCount, items: items.map((playlist) => playlistModel(playlist, bests)) }

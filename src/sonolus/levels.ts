@@ -1,6 +1,7 @@
 // The level screen: its sections, lists (the #MISCELLANEOUS search too), details and actions.
 
 import { levelLabel } from '../catalog/schema.js'
+import { randomPage } from '../catalog/randomCursor.js'
 import { paginate } from '../catalog/search.js'
 import { CHANGE_LISTS, type LevelChanges } from '../admin/levelChanges.js'
 import { activityById } from '../db/activity.js'
@@ -32,7 +33,7 @@ const RUN_KINDS = new Set(['catalog.apply', 'catalog.rollback', 'song.reingest']
 
 export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsFor) => {
     const { sonolus, catalogState, auth, adminTools, db } = parts
-    const { overrides, levelOverrides, seed, ratings, newest, oldest, listed } = catalogState
+    const { overrides, levelOverrides, seed, ratings, newest, oldest, listed, randomAt } = catalogState
     const { levelModel, levelSection, levelSearchesFor, problemLines, problemLevelModel, levelRefModel } = parts.items
     const { RANDOM, NEWEST, OLDEST, searchFor, textOption } = parts.items
     const { sessions, may, bestsFor, isAdminRequest, seesProblems, readsActivityKind } = auth
@@ -55,7 +56,7 @@ export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsF
         }
     }
 
-    sonolus.level.listHandler = async ({ search, page, session }) => {
+    sonolus.level.listHandler = async ({ search, page, cursor, session }) => {
         const sees = await seesProblems(session)
         const bests = await bestsFor(session)
         const forms = levelSearchesFor(sees)
@@ -78,6 +79,11 @@ export const installLevels = (parts: LevelsParts, leaderboardsFor: LeaderboardsF
             const found = sees ? catalogState.current().problems.filter((entry) => kinds.some((kind) => entry.problems[kind])) : []
             const { pageCount, items } = paginate(found, page)
             return { searches: forms, pageCount, items: items.map((entry) => problemLevelModel(entry, entry.problems, bests)) }
+        }
+        const at = randomAt(search, cursor)
+        if (at) {
+            const { items, ...pages } = randomPage(listed(search, at.seed), at)
+            return { searches: forms, ...pages, items: items.map((entry) => levelModel(entry, bests)) }
         }
         const { pageCount, items } = paginate(listed(search), page)
         return { searches: forms, pageCount, items: items.map((entry) => levelModel(entry, bests)) }

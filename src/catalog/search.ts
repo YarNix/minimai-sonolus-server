@@ -254,8 +254,8 @@ export const shuffle = <T>(items: T[], seed: number) => {
 }
 
 /**
- * Filters, then sorts, or shuffles when `random` is set; one seed always gives one order. The server passes
- * a new seed per request, so each request (each page too) is a fresh shuffle.
+ * Filters, then sorts, or shuffles when `random` is set; one seed always gives one order. A random search's pages
+ * carry their seed in the cursor, so a new search is a fresh shuffle and its pages follow one order.
  */
 export const runQuery = (entries: Entry[], query: Query, texts: WeakMap<Song, string>, seed = 0) => {
     const matched = filterEntries(entries, query, texts)

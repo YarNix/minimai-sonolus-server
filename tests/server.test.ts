@@ -44,7 +44,7 @@ type Item = {
     bgm: { url: string }
     preview?: { url: string }
 }
-type List = { pageCount: number; items: Item[] }
+type List = { pageCount: number; cursor?: string; items: Item[] }
 
 describe('Sonolus server over the sample catalog', async () => {
     const { catalog, store, sources } = await ingestSample()
@@ -316,6 +316,25 @@ describe('Sonolus server over the sample catalog', async () => {
             shuffled,
             (await list('?type=search&sort=newest')).items.map((i) => i.name),
         )
+    })
+
+    it('pages a random search by a cursor that keeps its shuffle, levels and playlists alike', async () => {
+        const first = await list('?type=search&random=1')
+        assert.equal(first.pageCount, -1, 'cursor pagination')
+        assert.equal(first.cursor, undefined, 'the sample fits on one page')
+        const names = (l: { items: { name: string }[] }) => l.items.map((i) => i.name)
+        // The seed comes from the cursor, not the server's: 8 gives another order than the server's 7.
+        const fromEight = await list('?type=search&random=1&cursor=8.0')
+        assert.notDeepEqual(names(fromEight), names(first))
+        assert.deepEqual(names(await list('?type=search&random=1&cursor=8.2')), names(fromEight).slice(2))
+        // One that isn't ours starts a shuffle of the server's.
+        assert.deepEqual(names(await list('?type=search&random=1&cursor=nonsense')), names(first))
+        const playlists = (query: string) => json<List>(`/sonolus/playlists/list${query}`)
+        const firstSongs = await playlists('?type=search&random=1')
+        assert.equal(firstSongs.pageCount, -1)
+        assert.deepEqual(names(await playlists('?type=search&random=1&cursor=7.1')), names(firstSongs).slice(1))
+        // A sorted search keeps numbered pages.
+        assert.equal((await list('?type=search&sort=newest')).pageCount, 1)
     })
 
     it('answers 502 for files that need ffmpeg, which is not wired yet', async () => {
