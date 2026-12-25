@@ -117,6 +117,18 @@ const verdictParams = (v: Verdict) =>
 /** Records a replay's two files (shared with any replay that has the same file) in the upload's transaction. */
 export const saveReplayFiles = (tx: Queryable, files: ResourceRow[], playerId: string) => saveResources(tx, files, 'replay', playerId)
 
+/**
+ * The player's replay with these two files, deleted by a moderator or not: the same replay sent again, which counts
+ * as that one.
+ */
+export const sameReplay = async (db: Queryable, playerId: string, dataKey: string, configurationKey: string) => {
+    const rows = await db.query<{ id: string | number }>(
+        'select id from replays where player_id = $1 and data_key = $2 and configuration_key = $3 order by id limit 1',
+        [playerId, dataKey, configurationKey],
+    )
+    return rows[0] && Number(rows[0].id)
+}
+
 export const insertReplay = async (db: Queryable, r: ReplayRow) => {
     const rows = await db.query<{ id: string | number }>(
         `insert into replays (player_id, leaderboard_id, level_data_key, data_key, configuration_key, accepted, reason, detail,

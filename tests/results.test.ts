@@ -219,6 +219,30 @@ describe('submitting results, validation logged', () => {
         assert.equal((await s.best())?.achievementUnits, MAX)
         assert.doesNotMatch(s.lines.at(-1)!, /new best/)
     })
+    it('counts the same replay sent again as one', async () => {
+        const stored = (await s.replays()).length
+        const options = { speed: 1.5 }
+        assert.deepEqual(await s.play(() => J.CRITICAL_GREAT!, { options }), [200, 200])
+        assert.deepEqual(await s.play(() => J.CRITICAL_GREAT!, { options }), [200, 200])
+        assert.equal((await s.replays()).length, stored + 1)
+        assert.match(s.lines.at(-1)!, /: the same replay as #\d+, counted once$/)
+        // The same notes with other options: a replay of its own.
+        assert.deepEqual(await s.play(() => J.CRITICAL_GREAT!, { options: { speed: 2 } }), [200, 200])
+        assert.equal((await s.replays()).length, stored + 2)
+    })
+    it('keeps a replay a moderator deleted from coming back when sent again', async () => {
+        const options = { speed: 3 }
+        assert.deepEqual(await s.play(() => J.CRITICAL_GREAT!, { options }), [200, 200])
+        const [last] = await s.db.query<{ id: string | number }>('select id from replays order by id desc limit 1')
+        await s.db.query('update replays set deleted_at = now() where id = $1', [last!.id])
+        const stored = (await s.replays()).length
+        assert.deepEqual(await s.play(() => J.CRITICAL_GREAT!, { options }), [200, 200])
+        assert.equal((await s.replays()).length, stored)
+        const [still] = await s.db.query<{ deleted: boolean }>('select deleted_at is not null as deleted from replays where id = $1', [
+            last!.id,
+        ])
+        assert.equal(still!.deleted, true)
+    })
     it('refuses files that are not the ones submitted, even while logging', async () => {
         const stored = (await s.replays()).length
         assert.deepEqual(await s.play(() => J.MISS!, { tamper: stream(REPLAY_LAYOUT.scoreStreams.baseEarned) }), [200, 400])
@@ -579,6 +603,9 @@ describe('the Players screen and profiles', () => {
         )
         assert.equal((await list('type=joined')).pageCount, 1)
     })
+    /** The profile's first two lines, in English and Japanese only. */
+    const ratingLine = (rating: number) => `##LOCALIZE:${JSON.stringify({ en: `Rating: ${rating}`, ja: `レーティング: ${rating}` })}`
+    const levelsLine = (count: string) => `##LOCALIZE:${JSON.stringify({ en: `Levels Cleared: ${count}`, ja: `クリアした譜面: ${count}` })}`
     it("shows a player's stats and their newest replays, yours with rejected ones too", async () => {
         assert.deepEqual(await s.play(() => J.CRITICAL_PERFECT!), [200, 200])
         assert.deepEqual(await s.playTampered(), [200, 200])
@@ -590,8 +617,8 @@ describe('the Players screen and profiles', () => {
         )
         const rating = levelRating(target.internalLevelValue!, best!.achievement_units, best!.top_grade)
         assert.deepEqual(mine.description.split('\n'), [
-            `#RATING:#SEPARATOR_COLON:${rating}`,
-            `#LEVEL:#SEPARATOR_COLON:1 / ${LEVELS}`,
+            ratingLine(rating),
+            levelsLine(`1 / ${LEVELS}`),
             `SSS+ ${MAX > 1_000_000 ? 1 : 0} | SSS 1 | SS+ 1 | SS 1 | S+ 1 | S 1`,
             'AP+ 1 | AP 1 | FC+ 1 | FC 1',
             '5✧ 1 | 4✧ 1 | 3✧ 1 | 2✧ 1 | 1✧ 1',
@@ -610,13 +637,13 @@ describe('the Players screen and profiles', () => {
         }
         assert.equal(counted.name, target.name)
         assert.match(counted.tags[0]!.title, /^\d+\.\d{4}% SSS/, "the profile player's achievement first")
-        assert.equal(counted.tags[1]!.title, `#RATING:#SEPARATOR_COLON:${rating}`)
+        assert.equal(counted.tags[1]!.title, ratingLine(rating))
         const replays = (d: Details) => d.sections.find((x) => x.title === '#REPLAY')!
         assert.equal(replays(mine).searchValues, `type=player&player=${PLAYER}`)
         const seen = await get<Details>(`/sonolus/users/${PLAYER}`, other)
         assert.equal(replays(seen).items.length, 1, 'only the accepted one for anyone else')
         const fresh = await get<Details>(`/sonolus/users/${OTHER}`)
-        assert.deepEqual(fresh.description.split('\n').slice(0, 2), ['#RATING:#SEPARATOR_COLON:0', `#LEVEL:#SEPARATOR_COLON:0 / ${LEVELS}`])
+        assert.deepEqual(fresh.description.split('\n').slice(0, 2), [ratingLine(0), levelsLine(`0 / ${LEVELS}`)])
         assert.deepEqual(
             fresh.sections.map((x) => x.title),
             ['#REPLAY'],
@@ -630,8 +657,8 @@ describe('the Players screen and profiles', () => {
         try {
             const afterwards = await get<Details>(`/sonolus/users/${PLAYER}`, s.session)
             assert.deepEqual(afterwards.description.split('\n').slice(0, 3), [
-                '#RATING:#SEPARATOR_COLON:0',
-                `#LEVEL:#SEPARATOR_COLON:0 / ${toEntries(next.songs).length}`,
+                ratingLine(0),
+                levelsLine(`0 / ${toEntries(next.songs).length}`),
                 'SSS+ 0 | SSS 0 | SS+ 0 | SS 0 | S+ 0 | S 0',
             ])
         } finally {

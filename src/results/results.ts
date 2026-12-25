@@ -22,6 +22,7 @@ import {
     deletePending,
     findPending,
     insertReplay,
+    sameReplay,
     raiseBest,
     saveReplayFiles,
 } from '../db/results.js'
@@ -191,7 +192,7 @@ export const createResults = (deps: ResultDeps) => {
             { kind: 'replay_data' as const, key: pending.dataHash, body: data },
             { kind: 'replay_configuration' as const, key: pending.configurationHash, body: configuration },
         ]
-        const { board, raised } = await db.transaction(async (tx) => {
+        const { board, raised, sameAs } = await db.transaction(async (tx) => {
             // Stored under the replay file lock, shared: uploads' file writes don't wait for each other (their board
             // rows still take turns), but cleanup, which takes it alone, can't delete a file this upload reuses in between.
             await tx.query(`select pg_advisory_xact_lock_shared(${REPLAY_FILES_LOCK})`)
@@ -202,6 +203,12 @@ export const createResults = (deps: ResultDeps) => {
                 user.id,
             )
             const boardId = await boardForPlay(tx, pending.levelName, level.notesHash, rules, level.notes)
+            // Checked under boardForPlay's lock, so the same replay sent twice at once is still counted once.
+            const same = await sameReplay(tx, user.id, pending.dataHash, pending.configurationHash)
+            if (same !== undefined) {
+                await deletePending(tx, key)
+                return { board: boardId, raised: false, sameAs: same }
+            }
             const replayId = await insertReplay(tx, {
                 playerId: user.id,
                 leaderboardId: boardId,
@@ -211,7 +218,7 @@ export const createResults = (deps: ResultDeps) => {
                 ...verdict,
             })
             await deletePending(tx, key)
-            if (!verdict.accepted) return { board: boardId, raised: false }
+            if (!verdict.accepted) return { board: boardId, raised: false, sameAs: undefined }
             const { achievementUnits, dxScore, maxCombo, grade } = verdict.score
             return {
                 board: boardId,
@@ -224,8 +231,13 @@ export const createResults = (deps: ResultDeps) => {
                     grade,
                     replayId,
                 }),
+                sameAs: undefined,
             }
         })
+        if (sameAs !== undefined) {
+            log(`${who(user)} ${pending.levelName} board #${board}: the same replay as #${sameAs}, counted once`)
+            return {}
+        }
         if (raised) deps.onBestRaised?.(board, user.id)
         for (const f of replayFiles) void deps.publish?.(f.kind, f.key)
         const where = `${pending.levelName} board #${board}`

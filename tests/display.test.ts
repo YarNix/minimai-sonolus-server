@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { dxStars, rankOf, scoreTags } from '../src/scoring/display.js'
+import { dxStars, rankOf, ratingText, scoreTags } from '../src/scoring/display.js'
 
 describe('score display', () => {
+    it('labels a rating in English and Japanese, as Sonolus reads its own #RATING as a level difficulty', () => {
+        assert.equal(ratingText(330), '##LOCALIZE:{"en":"Rating: 330","ja":"レーティング: 330"}')
+    })
     it('ranks achievement at the game thresholds', () => {
         const cases: [number, string][] = [
             [1_010_000, 'SSS+'],

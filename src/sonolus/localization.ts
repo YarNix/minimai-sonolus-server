@@ -43,6 +43,10 @@ export const BPM_TO: Localized = { en: 'Maximum BPM', ja: '最大BPM' }
 export const DX_SCORE_HIGH: Localized = { en: 'DX Score (Descending)', ja: 'でらっくスコア (降順)' }
 export const DX_SCORE_LOW: Localized = { en: 'DX Score (Ascending)', ja: 'でらっくスコア (昇順)' }
 
+/** A player's rating and clears: Sonolus's `#RATING` and `#LEVEL` read as a level's difficulty in some languages. */
+export const RATING: Localized = { en: 'Rating', ja: 'レーティング' }
+export const LEVELS_CLEARED: Localized = { en: 'Levels Cleared', ja: 'クリアした譜面' }
+
 /** Banning a player: the action, its form, and what a banned player and a moderator are shown. */
 export const BAN: Localized = { en: 'Ban', ja: '禁止' }
 export const UNBAN: Localized = { en: 'Unban', ja: '禁止を解除' }

@@ -1,6 +1,8 @@
 // A player's profile stats: clears, then counts by rank, grade and DX stars, each one "this or better".
 import { GRADES, type NoteCounts, totalNotes } from 'sonolus-minimai-engine'
 
+import { LEVELS_CLEARED } from '../sonolus/localization.js'
+import { labelledLocalized } from '../sonolus/text.js'
 import { RANKS, dxStars } from './display.js'
 
 export type ProfileBest = { levelName: string; achievementUnits: number; topGrade: string; topDxScore: number; notes: NoteCounts }
@@ -26,7 +28,7 @@ const line = (counts: [string, number][]) => counts.map(([label, n]) => `${label
 export const statsLines = (bests: readonly ProfileBest[], levelCount: number) => {
     const atLeast = (test: (b: ProfileBest) => boolean) => bests.filter(test).length
     return [
-        `#LEVEL:#SEPARATOR_COLON:${atLeast((b) => b.achievementUnits >= CLEAR)} / ${levelCount}`,
+        labelledLocalized(LEVELS_CLEARED, `${atLeast((b) => b.achievementUnits >= CLEAR)} / ${levelCount}`),
         line(COUNTED_RANKS.map(([min, rank]) => [rank, atLeast((b) => b.achievementUnits >= min)])),
         line(GRADE_LABELS.map(([grade, label]) => [label, atLeast((b) => gradeRank(b.topGrade) <= gradeRank(grade))])),
         line([5, 4, 3, 2, 1].map((stars) => [`${stars}✧`, atLeast((b) => dxStars(b.topDxScore, totalNotes(b.notes)) >= stars)])),

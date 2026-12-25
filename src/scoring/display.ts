@@ -1,6 +1,9 @@
 // A score as the game shows it: achievement with its rank, DX score with its stars, and the clear grade.
 import { SCORE_CONSTANTS } from 'sonolus-minimai-engine'
 
+import { RATING } from '../sonolus/localization.js'
+import { labelledLocalized } from '../sonolus/text.js'
+
 /** Lowest achievement for each rank, in 0.0001% units, highest first. */
 export const RANKS: [number, string][] = [
     [1_005_000, 'SSS+'],
@@ -19,8 +22,8 @@ export const RANKS: [number, string][] = [
     [0, 'D'],
 ]
 
-/** A rating as a tag or a line: `Rating: 330` in the player's language. */
-export const ratingText = (rating: number) => `#RATING:#SEPARATOR_COLON:${rating}`
+/** A rating as a tag or a line: `Rating: 330`, in English or Japanese. */
+export const ratingText = (rating: number) => labelledLocalized(RATING, rating)
 
 /** Lowest share of the maximum DX score for each star count, highest first. */
 const DX_STARS: [number, number][] = [
